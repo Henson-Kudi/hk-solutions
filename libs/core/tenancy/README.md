@@ -1,15 +1,18 @@
 # core/tenancy
 
-Who subscribes, and the businesses they run. Decisions and their reasons: `docs/adr/0024`.
+Who subscribes, the businesses they run, and the places those work in. Decisions and their
+reasons: `docs/adr/0024` (accounts and businesses) and `docs/adr/0025` (branches and
+warehouses).
 
 ```
 Account (the "tenant")   the subscriber: a person or a group
   └─ Business            one legal entity: a country, a currency, one chart, one fiscal year
-       └─ Branch         a location (next part)
+       └─ Branch         a location; every business has a main one
+            └─ Warehouse where stock is kept (the register only)
 ```
 
-Tenancy is delivered in three parts (plan row 3.3). The first is here: **accounts and
-businesses**. Branches and warehouses, then settings with branch overrides, follow.
+Tenancy is delivered in three parts (plan row 3.3). Two are here: **accounts and businesses**,
+and **branches and warehouses**. Settings with branch overrides follow.
 
 | Lib           | Runs on              | What it holds                                                  |
 | ------------- | -------------------- | -------------------------------------------------------------- |
@@ -53,6 +56,28 @@ const business = await businesses.openBusiness({
 Use cases: `createBusiness`, `openBusiness`, `updateBusiness`, `completeSetupStep`,
 `businessName`. None runs offline.
 
+Branches and warehouses are a second service over the same storage:
+
+```ts
+const locations = createLocations({
+  businesses: new PgBusinessRepository(tables),
+  branches: new PgBranchRepository(tables),
+  warehouses: new PgWarehouseRepository(tables),
+  unitOfWork,
+  audit,
+  clock,
+  newId,
+});
+
+// For a request that names a branch, after openBusiness:
+const actor = { userId, isOwner: who.isOwner, permissions: who.permissions, branchIds: who.branchIds };
+const branch = await locations.openBranch({ scope, actor, branchId });
+```
+
+Use cases: `listBranches`, `openBranch`, `createBranch`, `updateBranch`, `archiveBranch`,
+`restoreBranch`, `listWarehouses`, `createWarehouse`, `updateWarehouse`, `archiveWarehouse`,
+`restoreWarehouse`. None runs offline.
+
 Identity's invites need a business's name. Give them tenancy's:
 
 ```ts
@@ -61,7 +86,8 @@ createInvites({ ..., businesses: { nameOf: (scope) => businesses.businessName(sc
 
 ## Rules worth knowing before changing anything
 
-- **`businesses` is tenant-scoped; `tenants` is the only global tenancy table.** A business's
+- **`businesses`, `branches` and `warehouses` are tenant-scoped; `tenants` is the only global
+  tenancy table.** A business's
   row is its own (`id = business_id`), so a business sees one row. Do not add a way to list
   businesses across the wall: identity's `listBusinesses` is the list.
 - **Nothing here checks a country.** Legal forms, currencies, the fiscal year and registration
@@ -78,8 +104,16 @@ createInvites({ ..., businesses: { nameOf: (scope) => businesses.businessName(sc
   only during set-up.**
 - **Tenancy trusts the `Actor` it is given.** It must come from identity's `authorize`, never
   from the request.
+- **Every business has exactly one main branch, and it is never archived.** It is created with
+  the business. Nothing is ever deleted: branches and warehouses are archived, and keep their
+  names and codes.
+- **A member limited to some branches is told "not found" for the others**, never "not
+  allowed". Every use case that takes a branch or a warehouse goes through that check.
+- **"One name, one code" is decided by the unique indexes.** The repository turns the index that
+  refused into the right error. Do not replace that with a read before the write.
 - A new adapter for a repository must pass its conformance suite:
-  `tenantRepositoryConformance`, `businessRepositoryConformance`.
+  `tenantRepositoryConformance`, `businessRepositoryConformance`, `branchRepositoryConformance`,
+  `warehouseRepositoryConformance`.
 
 ## Testing
 

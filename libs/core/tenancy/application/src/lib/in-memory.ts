@@ -1,10 +1,13 @@
 import {
   TENANCY_ERRORS,
+  type Branch,
   type Business,
   type Tenant,
+  type Warehouse,
 } from '@hk/core/tenancy/domain';
 import { DomainError } from '@hk/platform/universal';
 import type {
+  BranchRepository,
   BusinessAccess,
   BusinessRepository,
   BusinessScope,
@@ -12,6 +15,7 @@ import type {
   TenancyAuditEvent,
   TenancyUnitOfWork,
   TenantRepository,
+  WarehouseRepository,
 } from './ports';
 
 /**
@@ -45,16 +49,25 @@ const stale = (): DomainError =>
 interface State {
   tenants: Tenant[];
   businesses: Record<string, Business>;
+  branches: Record<string, Branch[]>;
+  warehouses: Record<string, Warehouse[]>;
 }
 
 export interface InMemoryTenancyStore {
   tenants: TenantRepository;
   businesses: BusinessRepository;
+  branches: BranchRepository;
+  warehouses: WarehouseRepository;
   unitOfWork: TenancyUnitOfWork;
 }
 
 export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
-  let state: State = { tenants: [], businesses: {} };
+  let state: State = {
+    tenants: [],
+    businesses: {},
+    branches: {},
+    warehouses: {},
+  };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
     | { kind: 'tenant'; scope: BusinessScope }
@@ -140,6 +153,123 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     },
   };
 
+  const taken = (code: string, what: string): DomainError =>
+    new DomainError(code, `The business already has ${what}.`, {
+      kind: 'conflict',
+    });
+
+  /** Refuses a name (whatever the case) or a code another item already has. */
+  const mustBeFree = (
+    all: readonly { id: string; name: string; code: string }[],
+    item: { id: string; name: string; code: string },
+    codes: { name: string; code: string },
+    what: string,
+  ): void => {
+    const others = all.filter((other) => other.id !== item.id);
+    if (
+      others.some(
+        (other) => other.name.toLowerCase() === item.name.toLowerCase(),
+      )
+    ) {
+      throw taken(codes.name, `a ${what} with this name`);
+    }
+    if (others.some((other) => other.code === item.code)) {
+      throw taken(codes.code, `a ${what} with this code`);
+    }
+  };
+
+  const byName = (a: { name: string }, b: { name: string }): number =>
+    a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+
+  const branchesOf = (what: string): Branch[] =>
+    (state.branches[keyOf(inTenant(what))] ??= []);
+  const BRANCH_TAKEN = {
+    name: TENANCY_ERRORS.BRANCH_NAME_TAKEN,
+    code: TENANCY_ERRORS.BRANCH_CODE_TAKEN,
+  };
+
+  const branches: BranchRepository = {
+    list: async () =>
+      copy(
+        [...branchesOf('branches.list')].sort((a, b) =>
+          a.isMain === b.isMain ? byName(a, b) : a.isMain ? -1 : 1,
+        ),
+      ),
+    findById: async (branchId) =>
+      copy(
+        branchesOf('branches.findById').find((item) => item.id === branchId) ??
+          null,
+      ),
+    create: async (branch) => {
+      const all = branchesOf('branches.create');
+      if (
+        all.some((item) => item.id === branch.id) ||
+        (branch.isMain && all.some((item) => item.isMain))
+      ) {
+        throw outside('branches.create');
+      }
+      mustBeFree(all, branch, BRANCH_TAKEN, 'branch');
+      all.push(copy(branch));
+    },
+    update: async (branch) => {
+      const all = branchesOf('branches.update');
+      const index = all.findIndex((item) => item.id === branch.id);
+      const current = all[index];
+      if (!current || current.version !== branch.version) throw stale();
+      mustBeFree(all, branch, BRANCH_TAKEN, 'branch');
+      const next: Branch = {
+        ...copy(branch),
+        // What a branch is in never changes.
+        isMain: current.isMain,
+        createdAt: current.createdAt,
+        version: branch.version + 1,
+      };
+      all[index] = next;
+      return copy(next);
+    },
+  };
+
+  const warehousesOf = (what: string): Warehouse[] =>
+    (state.warehouses[keyOf(inTenant(what))] ??= []);
+  const WAREHOUSE_TAKEN = {
+    name: TENANCY_ERRORS.WAREHOUSE_NAME_TAKEN,
+    code: TENANCY_ERRORS.WAREHOUSE_CODE_TAKEN,
+  };
+
+  const warehouses: WarehouseRepository = {
+    list: async () => copy([...warehousesOf('warehouses.list')].sort(byName)),
+    findById: async (warehouseId) =>
+      copy(
+        warehousesOf('warehouses.findById').find(
+          (item) => item.id === warehouseId,
+        ) ?? null,
+      ),
+    create: async (warehouse) => {
+      const all = warehousesOf('warehouses.create');
+      if (all.some((item) => item.id === warehouse.id)) {
+        throw outside('warehouses.create');
+      }
+      mustBeFree(all, warehouse, WAREHOUSE_TAKEN, 'warehouse');
+      all.push(copy(warehouse));
+    },
+    update: async (warehouse) => {
+      const all = warehousesOf('warehouses.update');
+      const index = all.findIndex((item) => item.id === warehouse.id);
+      const current = all[index];
+      if (!current || current.version !== warehouse.version) throw stale();
+      mustBeFree(all, warehouse, WAREHOUSE_TAKEN, 'warehouse');
+      const next: Warehouse = {
+        ...copy(warehouse),
+        // A warehouse does not move between branches.
+        branchId: current.branchId,
+        createdAt: current.createdAt,
+        version: warehouse.version + 1,
+      };
+      all[index] = next;
+      return copy(next);
+    },
+  };
+
   const run = async <T>(
     next: NonNullable<typeof place>,
     action: () => Promise<T>,
@@ -175,6 +305,8 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
   return {
     tenants,
     businesses,
+    branches,
+    warehouses,
     unitOfWork: {
       tenant: (scope, action) => run({ kind: 'tenant', scope }, action),
       system: (action) => run({ kind: 'system' }, action),

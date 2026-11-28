@@ -73,6 +73,7 @@ import {
   ok,
 } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
+import { PgBranchRepository } from './pg-locations';
 import {
   PgBusinessRepository,
   PgTenantRepository,
@@ -198,6 +199,8 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
     await schema.truncate(
       'tenants',
       'businesses',
+      'warehouses',
+      'branches',
       'roles',
       'memberships',
       'user_businesses',
@@ -473,6 +476,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
     ): BusinessesService =>
       createBusinesses({
         ...storage,
+        branches: new PgBranchRepository(schema.tables),
         packs,
         // Identity's own provisioning, joined to the same transaction.
         access: overrides.access ?? access,
@@ -628,6 +632,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
       for (const name of [
         'tenants',
         'businesses',
+        'branches',
         'roles',
         'memberships',
         'user_businesses',

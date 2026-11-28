@@ -2,22 +2,28 @@ import {
   TENANCY_ERRORS,
   TENANCY_RULES,
   isBusinessSetupStep,
+  MAIN_BRANCH,
   lockedIdentityChanges,
-  mayEnterBusiness,
   parseBusinessIdentity,
+  parseLocationName,
   parseTenancyName,
   withSetupStepDone,
+  type Branch,
   type Business,
   type BusinessIdentity,
   type BusinessIdentityInput,
   type Tenant,
 } from '@hk/core/tenancy/domain';
+import type { Clock } from '@hk/platform/universal';
 import {
-  DomainError,
-  type Clock,
-  type DomainErrorKind,
-} from '@hk/platform/universal';
+  businessNotFound,
+  denied,
+  enterBusiness,
+  failure,
+  type Actor,
+} from './entry';
 import type {
+  BranchRepository,
   BusinessAccess,
   BusinessPacks,
   BusinessRepository,
@@ -45,20 +51,12 @@ export const BUSINESS_USE_CASES = {
   businessName: { name: 'core.tenancy.business_name', offline: false },
 } as const;
 
-/**
- * Who is acting, as the gateway established it: core/identity's `authorize`
- * says whether the person is the owner and what they may do, and the
- * gateway passes that on. Tenancy trusts it and does not look it up again.
- */
-export interface Actor {
-  userId: string;
-  isOwner: boolean;
-  permissions: readonly string[];
-}
+export type { Actor } from './entry';
 
 export interface BusinessesOptions {
   tenants: TenantRepository;
   businesses: BusinessRepository;
+  branches: BranchRepository;
   unitOfWork: TenancyUnitOfWork;
   packs: BusinessPacks;
   access: BusinessAccess;
@@ -71,7 +69,8 @@ export interface BusinessesOptions {
 
 export interface BusinessesService {
   /**
-   * Creates a business in status SETUP, with the person as its owner. With
+   * Creates a business in status SETUP, with its main branch and with the
+   * person as its owner. With
    * no `tenantId` it opens a new account for it; with one, the business
    * joins that account, which the person must own.
    */
@@ -84,8 +83,10 @@ export interface BusinessesService {
       tenantId?: string | null;
       /** The new account's name. The business's name when left out. */
       tenantName?: unknown;
+      /** What to call the business's first branch. "Main" when left out. */
+      mainBranchName?: unknown;
     },
-  ): Promise<{ tenant: Tenant; business: Business }>;
+  ): Promise<{ tenant: Tenant; business: Business; mainBranch: Branch }>;
   /**
    * The business a request is for, for someone identity has already let
    * in. Refuses anyone but the owner while the business is being set up.
@@ -121,27 +122,6 @@ export interface BusinessesService {
   businessName(scope: BusinessScope): Promise<string | null>;
 }
 
-const failure = (
-  code: string,
-  message: string,
-  kind: DomainErrorKind,
-  details?: Record<string, string | number | boolean | null>,
-): DomainError => new DomainError(code, message, { kind, details });
-
-const denied = (): DomainError =>
-  failure(
-    TENANCY_ERRORS.ACCESS_DENIED,
-    'You do not have access to do this.',
-    'forbidden',
-  );
-
-const notFound = (): DomainError =>
-  failure(
-    TENANCY_ERRORS.BUSINESS_NOT_FOUND,
-    'The business was not found.',
-    'not-found',
-  );
-
 const identityOf = (business: Business): BusinessIdentity => ({
   name: business.name,
   legalName: business.legalName,
@@ -167,6 +147,7 @@ export const createBusinesses = (
   const {
     tenants,
     businesses,
+    branches,
     unitOfWork,
     packs,
     access,
@@ -177,25 +158,16 @@ export const createBusinesses = (
 
   const nowIso = (): string => clock.now().toISOString();
 
-  /** The business, for someone who may enter it. Runs inside its unit of work. */
-  const entered = async (actor: Actor): Promise<Business> => {
-    const business = await businesses.find();
-    if (!business) throw notFound();
-    if (!mayEnterBusiness(business, actor)) {
-      throw failure(
-        TENANCY_ERRORS.BUSINESS_IN_SETUP,
-        'This business is still being set up. Only its owner can open it for now.',
-        'forbidden',
-      );
-    }
-    return business;
-  };
-
   const createBusiness: BusinessesService['createBusiness'] = async (input) => {
     const pack = packs.find(input.country);
     if (!pack.ok) throw pack.error;
     const identity = parseBusinessIdentity(input, pack.value);
     if (!identity.ok) throw identity.error;
+
+    const branchName = parseLocationName(
+      input.mainBranchName ?? MAIN_BRANCH.name,
+    );
+    if (!branchName.ok) throw branchName.error;
 
     const joining = input.tenantId ?? null;
     const tenantName =
@@ -248,9 +220,19 @@ export const createBusinesses = (
       tenantId: tenant.id,
       businessId: business.id,
     };
+    // Every business has somewhere to work from its first moment.
+    const mainBranch: Branch = {
+      id: newId(),
+      name: branchName.value,
+      code: MAIN_BRANCH.code,
+      isMain: true,
+      status: 'active',
+      createdAt: nowIso(),
+      version: 1,
+    };
 
     // Inside the new business: the account's place for it, the business,
-    // and its owner's access, together or not at all.
+    // its main branch and its owner's access, together or not at all.
     await unitOfWork.tenant(scope, async () => {
       if (existing) {
         if (
@@ -270,6 +252,7 @@ export const createBusinesses = (
         await tenants.create(tenant);
       }
       await businesses.create(business);
+      await branches.create(mainBranch);
       await access.provisionBusiness({ scope, ownerUserId: input.userId });
       await audit?.record(scope, {
         actorUserId: input.userId,
@@ -291,16 +274,19 @@ export const createBusinesses = (
         ? { ...existing, businessCount: existing.businessCount + 1 }
         : tenant,
       business,
+      mainBranch,
     };
   };
 
   const openBusiness: BusinessesService['openBusiness'] = (input) =>
-    unitOfWork.tenant(input.scope, () => entered(input.actor));
+    unitOfWork.tenant(input.scope, () =>
+      enterBusiness(businesses, input.actor),
+    );
 
   const updateBusiness: BusinessesService['updateBusiness'] = (input) =>
     unitOfWork.tenant(input.scope, async () => {
       const { actor, scope } = input;
-      const business = await entered(actor);
+      const business = await enterBusiness(businesses, actor);
       if (!actor.isOwner && !actor.permissions.includes('business:update')) {
         throw denied();
       }
@@ -354,7 +340,7 @@ export const createBusinesses = (
         );
       }
       const business = await businesses.find();
-      if (!business) throw notFound();
+      if (!business) throw businessNotFound();
       // Finishing a step twice changes nothing and records nothing.
       if (business.setupStepsDone.includes(step)) return business;
 

@@ -65,6 +65,13 @@ export const RESOURCES = {
    * what it is. Changing them does.
    */
   business: { product: CORE, actions: ['update'] },
+  /**
+   * The branches of a business. Listing them needs no permission: a member
+   * sees the branches they may work in.
+   */
+  branches: { product: CORE, actions: ['manage'] },
+  /** The register of warehouses. The stock in them belongs to `stock`. */
+  warehouses: { product: CORE, actions: ['manage'] },
 } as const satisfies Record<string, ResourceDef>;
 
 export type ResourceKey = keyof typeof RESOURCES;

@@ -1,4 +1,10 @@
-import type { Business, BusinessPack, Tenant } from '@hk/core/tenancy/domain';
+import type {
+  Branch,
+  Business,
+  BusinessPack,
+  Tenant,
+  Warehouse,
+} from '@hk/core/tenancy/domain';
 import type { Result } from '@hk/platform/universal';
 
 /** One business of one account. */
@@ -69,6 +75,51 @@ export interface BusinessRepository {
 }
 
 /**
+ * The branches of the current business. Every implementation passes
+ * branchRepositoryConformance. Calls run inside TenancyUnitOfWork.tenant.
+ */
+export interface BranchRepository {
+  /** Every branch, archived ones included: the main one first, then by name. */
+  list(): Promise<Branch[]>;
+  findById(branchId: string): Promise<Branch | null>;
+  /**
+   * Stores a branch. Rejects with TENANCY_BRANCH_NAME_TAKEN or
+   * TENANCY_BRANCH_CODE_TAKEN when the business already has one with that
+   * name (whatever the case) or code, and refuses a second main branch.
+   */
+  create(branch: Branch): Promise<void>;
+  /**
+   * Saves a changed branch and returns it at its next version, or rejects
+   * with TENANCY_CHANGED_MEANWHILE when the stored one has moved on. The
+   * same name and code rules as `create`. Whether it is the main branch,
+   * and when it was created, never change.
+   */
+  update(branch: Branch): Promise<Branch>;
+}
+
+/**
+ * The register of warehouses of the current business. Every implementation
+ * passes warehouseRepositoryConformance. Calls run inside
+ * TenancyUnitOfWork.tenant.
+ */
+export interface WarehouseRepository {
+  /** Every warehouse, archived ones included, by name. */
+  list(): Promise<Warehouse[]>;
+  findById(warehouseId: string): Promise<Warehouse | null>;
+  /**
+   * Stores a warehouse. Rejects with TENANCY_WAREHOUSE_NAME_TAKEN or
+   * TENANCY_WAREHOUSE_CODE_TAKEN when the business already has one with
+   * that name (whatever the case) or code.
+   */
+  create(warehouse: Warehouse): Promise<void>;
+  /**
+   * As BranchRepository.update. The branch a warehouse belongs to never
+   * changes.
+   */
+  update(warehouse: Warehouse): Promise<Warehouse>;
+}
+
+/**
  * The country packs, by country. On the server this is the pack registry
  * (`createPackRegistry([...])`), which has this shape.
  */
@@ -93,7 +144,7 @@ export interface BusinessAccess {
 export interface TenancyAuditEvent {
   actorUserId: string | null;
   action: 'create' | 'update' | 'delete';
-  /** "core.business". */
+  /** "core.business", "core.branch" or "core.warehouse". */
   entityType: string;
   entityId: string;
   /**

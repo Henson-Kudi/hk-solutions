@@ -108,6 +108,7 @@ describe('businesses', () => {
     createBusinesses({
       tenants: store.tenants,
       businesses: store.businesses,
+      branches: store.branches,
       unitOfWork: store.unitOfWork,
       packs: overrides.packs ?? packs,
       access: overrides.access ?? access,
