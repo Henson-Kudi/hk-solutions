@@ -62,6 +62,14 @@ export const TENANCY_ERRORS = {
   WAREHOUSE_CODE_TAKEN: 'TENANCY_WAREHOUSE_CODE_TAKEN',
   /** The business has as many warehouses as are allowed. */
   WAREHOUSE_LIMIT: 'TENANCY_WAREHOUSE_LIMIT',
+  /**
+   * A change to a setting is not valid: it names a field the setting does
+   * not have, or is not a list of fields. A value the setting refuses gets
+   * the error of the product that owns the setting.
+   */
+  SETTING_INVALID: 'TENANCY_SETTING_INVALID',
+  /** A branch cannot override this field: it is set for the whole business. */
+  SETTING_NOT_OVERRIDABLE: 'TENANCY_SETTING_NOT_OVERRIDABLE',
 } as const;
 
 export type TenancyErrorCode =

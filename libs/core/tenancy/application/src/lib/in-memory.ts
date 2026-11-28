@@ -2,6 +2,7 @@ import {
   TENANCY_ERRORS,
   type Branch,
   type Business,
+  type SettingLayer,
   type Tenant,
   type Warehouse,
 } from '@hk/core/tenancy/domain';
@@ -11,6 +12,7 @@ import type {
   BusinessAccess,
   BusinessRepository,
   BusinessScope,
+  SettingsRepository,
   TenancyAudit,
   TenancyAuditEvent,
   TenancyUnitOfWork,
@@ -51,6 +53,7 @@ interface State {
   businesses: Record<string, Business>;
   branches: Record<string, Branch[]>;
   warehouses: Record<string, Warehouse[]>;
+  settings: Record<string, Record<string, SettingLayer>>;
 }
 
 export interface InMemoryTenancyStore {
@@ -58,6 +61,7 @@ export interface InMemoryTenancyStore {
   businesses: BusinessRepository;
   branches: BranchRepository;
   warehouses: WarehouseRepository;
+  settings: SettingsRepository;
   unitOfWork: TenancyUnitOfWork;
 }
 
@@ -67,6 +71,7 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     businesses: {},
     branches: {},
     warehouses: {},
+    settings: {},
   };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
@@ -270,6 +275,31 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     },
   };
 
+  const settingsOf = (what: string): Record<string, SettingLayer> =>
+    (state.settings[keyOf(inTenant(what))] ??= {});
+  const layerKey = (key: string, branchId: string | null): string =>
+    `${key}|${branchId ?? ''}`;
+
+  const settings: SettingsRepository = {
+    read: async (key, branchId) =>
+      copy(settingsOf('settings.read')[layerKey(key, branchId)] ?? null),
+    write: async (key, branchId, layer) => {
+      settingsOf('settings.write')[layerKey(key, branchId)] = copy(layer);
+    },
+    remove: async (key, branchId) => {
+      const all = settingsOf('settings.remove');
+      const name = layerKey(key, branchId);
+      if (!(name in all)) return false;
+      delete all[name];
+      return true;
+    },
+    // One unit of work runs at a time here, so there is nobody to keep out.
+    // It still has to be called in the right place.
+    lock: async () => {
+      inTenant('settings.lock');
+    },
+  };
+
   const run = async <T>(
     next: NonNullable<typeof place>,
     action: () => Promise<T>,
@@ -307,6 +337,7 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     businesses,
     branches,
     warehouses,
+    settings,
     unitOfWork: {
       tenant: (scope, action) => run({ kind: 'tenant', scope }, action),
       system: (action) => run({ kind: 'system' }, action),

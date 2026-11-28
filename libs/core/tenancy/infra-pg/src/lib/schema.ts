@@ -1,4 +1,4 @@
-import { tenantColumns, tenantIsolation } from '@hk/platform/db';
+import { branchColumn, tenantColumns, tenantIsolation } from '@hk/platform/db';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -21,7 +21,7 @@ import {
  * Needs Henson's line-by-line review, like every table definition that
  * becomes a migration.
  *
- * `businesses`, `branches` and `warehouses` ARE tenant-scoped: they have
+ * `businesses`, `branches`, `warehouses` and `settings` ARE tenant-scoped: they have
  * the tenant columns and the row-level security policy, and are reached
  * through ScopedRepository. A business's row holds its registration
  * numbers, and is that business's data. Its `id` is its own `business_id`,
@@ -210,14 +210,47 @@ export const tenancyTables = (schema: PgSchema) => {
     ],
   );
 
-  return { tenants, businesses, branches, warehouses };
+  const settings = schema.table(
+    'settings',
+    {
+      ...tenantColumns,
+      /**
+       * Null for the business's own layer; a branch's id for what that
+       * branch chose instead.
+       */
+      ...branchColumn,
+      /** Which setting: "sales.preorders". */
+      key: text('key').notNull(),
+      /** Only the fields this layer sets. The rest come from the layer below. */
+      values: jsonb('values').notNull(),
+    },
+    (table) => [
+      // One layer per setting for the business, and one per branch. Two
+      // indexes, because a unique index treats two NULL branches as
+      // different rows.
+      uniqueIndex('settings_business_layer_uq')
+        .on(table.businessId, table.key)
+        .where(sql`${table.branchId} is null`),
+      uniqueIndex('settings_branch_layer_uq')
+        .on(table.businessId, table.key, table.branchId)
+        .where(sql`${table.branchId} is not null`),
+      check(
+        'settings_key',
+        sql`${table.key} ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$' and char_length(${table.key}) <= 80`,
+      ),
+      check('settings_values', sql`jsonb_typeof(${table.values}) = 'object'`),
+      ...tenantIsolation('settings', table),
+    ],
+  );
+
+  return { tenants, businesses, branches, warehouses, settings };
 };
 
 export type TenancyTables = ReturnType<typeof tenancyTables>;
 
 /**
  * The one tenancy table that is global, as a "table" name for the tenancy
- * schema check's exempt list. `businesses`, `branches` and `warehouses` are
- * not on it and must never be.
+ * schema check's exempt list. `businesses`, `branches`, `warehouses` and
+ * `settings` are not on it and must never be.
  */
 export const TENANCY_GLOBAL_TABLES = ['tenants'] as const;
