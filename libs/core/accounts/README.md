@@ -3,11 +3,11 @@
 The chart of accounts of a business: its accounts, how they nest, which of them products post
 to, and how branches may use them. Plan sections 8.2 and 8.3.
 
-> **Status: the rules are implemented. The use cases and the storage are a contract and
-> failure-path tests only.** This is a money-path row (plan row 3.4 ⚑), so the failure-path
-> tests of each half merge before its code. `domain` is done (PRs 42 and 43, `docs/adr/0027`).
-> In `application` and `infra-pg` every function has its final signature and throws, the table
-> has its columns and nothing else, and the tests are marked `it.failing`.
+> **Status: implemented, not yet wired.** This is a money-path row (plan row 3.4 ⚑). The
+> failure-path tests of each half merged before its code (PRs 42 and 44) and now pass. Nothing
+> calls it yet: the server must first provide the ledger (rows 3.5, 3.6), the profile and the
+> business gate. Decisions and their reasons: `docs/adr/0027` (the rules) and `docs/adr/0028`
+> (the use cases and the storage).
 
 Changes here need Henson's line-by-line review.
 
@@ -138,7 +138,7 @@ chart can change without changing them.
 `*.failure.spec.ts` are the failure-path tests, merged before the code. Do not edit one to make
 code pass: if one looks wrong, stop and raise it.
 
-## Use cases and storage (contract; not implemented yet)
+## Use cases and storage
 
 `application` holds the use cases, `infra-pg` the `accounts` table and its repository.
 
@@ -153,6 +153,28 @@ code pass: if one looks wrong, stop and raise it.
 The owner needs no permission. A use case reads the chart, asks the ledger for the facts the
 rules need, has the change planned by `domain`, and saves the plan, all in one unit of work.
 
+```ts
+const chart = createChartOfAccounts({
+  accounts: new PgAccountRepository(tables),
+  unitOfWork: createPgAccountsUnitOfWork(database),
+  ledger,
+  profiles,
+  gate,
+  audit,
+  newId,
+});
+const { account, takeover } = await chart.addAccount({
+  scope,
+  actor,
+  account: { code: '4111', name, parentId, takesOverParent: true },
+});
+```
+
+For tests and offline use: `createInMemoryAccountsStore()`, and the stand-ins
+`createFakeAccountLedger`, `createFixedChartProfiles`, `createFakeBusinessGate` and
+`createRecordingAccountsAudit`. A new storage must pass `accountRepositoryConformance`,
+`accountRepositoryFailureConformance` and `runChartParityScenario`.
+
 What the chart needs from elsewhere comes through ports, so this lib imports no other service:
 
 | Port            | What it gives                                                         | On the server                     |
@@ -162,7 +184,7 @@ What the chart needs from elsewhere comes through ports, so this lib imports no 
 | `BusinessGate`  | may this person be in the business now? is this branch open?          | `core/tenancy`                    |
 | `AccountsAudit` | where changes are recorded                                            | `core/audit`                      |
 
-### What the failure-path tests pin, for review
+### What the failure-path tests pin
 
 `application/src/lib/chart.failure.spec.ts`, `application/src/lib/conformance.ts` and
 `infra-pg/src/lib/pg-accounts.failure.spec.ts`.
@@ -194,7 +216,6 @@ What the chart needs from elsewhere comes through ports, so this lib imports no 
 
 ### Not here yet
 
-- The implementation (next PR).
 - Events on the outbox for other services: nothing consumes them until row 3.11, as for
   identity and tenancy.
 - Adding the accounts a newly turned-on product needs (`proposeAccountsForRoles` exists in

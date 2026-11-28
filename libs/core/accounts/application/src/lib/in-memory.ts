@@ -1,10 +1,10 @@
 import {
+  ACCOUNT_ERRORS,
   TEST_CHART_TEMPLATE,
   TEST_CODE_PATTERN,
   type Account,
 } from '@hk/core/accounts/domain';
 import { DomainError } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
 import type {
   AccountLedger,
   AccountRepository,
@@ -27,6 +27,30 @@ import type {
  * open for. A unit of work that fails leaves nothing behind.
  */
 
+const keyOf = (scope: BusinessScope): string =>
+  `${scope.tenantId}/${scope.businessId}`;
+
+const conflict = (code: string, message: string): DomainError =>
+  new DomainError(code, message, { kind: 'conflict' });
+
+const stale = (): DomainError =>
+  conflict(
+    ACCOUNT_ERRORS.CHANGED_MEANWHILE,
+    'It was changed by someone else. Read it again and retry.',
+  );
+
+const codeTaken = (): DomainError =>
+  conflict(
+    ACCOUNT_ERRORS.CODE_TAKEN,
+    'The business already has an account with this code.',
+  );
+
+const chartInvalid = (): DomainError =>
+  conflict(
+    ACCOUNT_ERRORS.CHART_INVALID,
+    'The chart would break a rule: a role on two accounts, or a parent that is not in it.',
+  );
+
 /** Accounts by code, as plain text compares: the order every storage gives. */
 export const byCode = (a: Account, b: Account): number =>
   a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
@@ -36,8 +60,126 @@ export interface InMemoryAccountsStore {
   unitOfWork: AccountsUnitOfWork;
 }
 
-export const createInMemoryAccountsStore: () => InMemoryAccountsStore = () =>
-  notImplemented();
+export const createInMemoryAccountsStore = (): InMemoryAccountsStore => {
+  let charts: Record<string, Account[]> = {};
+  let place: BusinessScope | null = null;
+
+  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+  const chart = (what: string): Account[] => {
+    if (!place) {
+      throw new DomainError(
+        'TRANSACTION_MISSING',
+        `${what} was used outside a unit of work.`,
+        { kind: 'invariant' },
+      );
+    }
+    return (charts[keyOf(place)] ??= []);
+  };
+
+  /** The rules the database's indexes and keys keep. */
+  const check = (next: Account[]): void => {
+    const codes = new Set<string>();
+    const roles = new Set<string>();
+    const ids = new Set(next.map((account) => account.id));
+    for (const account of next) {
+      if (codes.has(account.code)) throw codeTaken();
+      codes.add(account.code);
+      if (account.systemRole !== null) {
+        if (roles.has(account.systemRole)) throw chartInvalid();
+        roles.add(account.systemRole);
+      }
+      if (account.parentId !== null && !ids.has(account.parentId)) {
+        throw chartInvalid();
+      }
+    }
+  };
+
+  const accounts: AccountRepository = {
+    list: async () => copy(chart('accounts.list')).sort(byCode),
+    findById: async (accountId) =>
+      copy(
+        chart('accounts.findById').find(
+          (account) => account.id === accountId,
+        ) ?? null,
+      ),
+    insertMany: async (added) => {
+      const stored = chart('accounts.insertMany');
+      const next = [
+        ...stored,
+        ...added.map((account) => ({ ...copy(account), version: 1 })),
+      ];
+      if (new Set(next.map((account) => account.id)).size !== next.length) {
+        throw chartInvalid();
+      }
+      check(next);
+      stored.splice(0, stored.length, ...next);
+    },
+    update: async (account) => {
+      const stored = chart('accounts.update');
+      const at = stored.findIndex((item) => item.id === account.id);
+      const current = stored[at];
+      if (!current || current.version !== account.version) throw stale();
+      const saved: Account = {
+        ...copy(account),
+        // What never changes is not taken from the caller.
+        type: current.type,
+        parentId: current.parentId,
+        ownerBranchId: current.ownerBranchId,
+        version: current.version + 1,
+      };
+      const next = [...stored];
+      next[at] = saved;
+      check(next);
+      stored[at] = saved;
+      return copy(saved);
+    },
+    remove: async (accountId, version) => {
+      const stored = chart('accounts.remove');
+      const at = stored.findIndex((item) => item.id === accountId);
+      if (at < 0 || stored[at]?.version !== version) throw stale();
+      if (stored.some((account) => account.parentId === accountId)) {
+        throw conflict(
+          ACCOUNT_ERRORS.HAS_CHILDREN,
+          'Other accounts still sit beneath this one.',
+        );
+      }
+      stored.splice(at, 1);
+    },
+    // One thing runs at a time here: there is nobody to keep waiting.
+    lock: async () => {
+      chart('accounts.lock');
+    },
+  };
+
+  const unitOfWork: AccountsUnitOfWork = {
+    tenant: async (scope, action) => {
+      if (place) {
+        if (keyOf(place) !== keyOf(scope)) {
+          throw new DomainError(
+            'TRANSACTION_KIND_MISMATCH',
+            'A unit of work for another business is already open.',
+            { kind: 'invariant' },
+          );
+        }
+        return action();
+      }
+      const before = copy(charts);
+      place = scope;
+      try {
+        return await action();
+      } catch (error) {
+        // Like a transaction: nothing the failed action did remains.
+        charts = before;
+        throw error;
+      } finally {
+        place = null;
+      }
+    },
+  };
+
+  return { accounts, unitOfWork };
+};
 
 /**
  * A stand-in for the ledger, FOR TESTS. It answers what it was told to
