@@ -14,3 +14,5 @@ export * from './lib/passkeys';
 export * from './lib/ports';
 export * from './lib/session-starter';
 export * from './lib/sessions';
+export * from './lib/step-up';
+export * from './lib/step-up-conformance';

@@ -26,6 +26,7 @@ these before proposing a change to how the repo is structured.
 | [0019](./0019-phone-number-validation.md)                          | Phone numbers are checked against their country's numbering        | Accepted                  |
 | [0020](./0020-identity-access.md)                                  | Access: roles, memberships and choosing a business                 | Accepted                  |
 | [0021](./0021-identity-invites.md)                                 | Invites                                                            | Accepted                  |
+| [0022](./0022-identity-approval-pin.md)                            | The approval PIN and step-up on a shared device                    | Accepted                  |
 
 ## Adding one
 

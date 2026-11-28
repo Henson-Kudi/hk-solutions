@@ -23,10 +23,11 @@ import {
  * Needs Henson's line-by-line review, like every table definition that
  * becomes a migration.
  *
- * `roles`, `memberships` and `invites` ARE tenant-scoped: they have the
- * tenant columns and the row-level security policy, and are reached through
- * ScopedRepository. What a person may do in a business, who works there,
- * and whom it has invited, is that business's data.
+ * `roles`, `memberships`, `invites`, `member_pins` and `step_up_attempts`
+ * ARE tenant-scoped: they have the tenant columns and the row-level
+ * security policy, and are reached through ScopedRepository. What a person
+ * may do in a business, who works there, whom it has invited, and the PINs
+ * its members approve with, is that business's data.
  *
  * `user_businesses` and `invite_tokens` are NOT, on purpose, and are the
  * only two. Each answers a question that has to be asked before a business
@@ -228,15 +229,93 @@ export const accessTables = (schema: PgSchema) => {
     ],
   );
 
-  return { roles, memberships, userBusinesses, invites, inviteTokens };
+  const memberPins = schema.table(
+    'member_pins',
+    {
+      ...tenantColumns,
+      /** The membership the PIN belongs to. Not a foreign key, as elsewhere here. */
+      membershipId: uuid('membership_id').notNull(),
+      /**
+       * The slow hash of the PIN (Argon2id), with its salt and parameters.
+       * The PIN itself is never stored. A six-digit PIN has only a million
+       * possibilities, so this column must be treated as a secret: it is
+       * not for reports, exports or logs.
+       */
+      pinHash: text('pin_hash').notNull(),
+      /** Goes up by one each time the member sets a PIN. */
+      pinVersion: integer('pin_version').notNull(),
+      setAt: timestamp('set_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+    },
+    (table) => [
+      // One PIN per member.
+      uniqueIndex('member_pins_business_membership_uq').on(
+        table.businessId,
+        table.membershipId,
+      ),
+      check('member_pins_version', sql`${table.pinVersion} >= 1`),
+      ...tenantIsolation('member_pins', table),
+    ],
+  );
+
+  const stepUpAttempts = schema.table(
+    'step_up_attempts',
+    {
+      ...tenantColumns,
+      /** "device" or "member": what the count is for. */
+      subjectKind: text('subject_kind').notNull(),
+      /** The device's own id, or the approver's membership id. */
+      subjectId: text('subject_id').notNull(),
+      /** PIN attempts since the last right one. */
+      count: integer('count').notNull(),
+      lastAttemptAt: timestamp('last_attempt_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+      /** No PIN is checked for this subject until this moment. Null when not locked. */
+      lockedUntil: timestamp('locked_until', {
+        withTimezone: true,
+        precision: 3,
+      }),
+    },
+    (table) => [
+      uniqueIndex('step_up_attempts_subject_uq').on(
+        table.businessId,
+        table.subjectKind,
+        table.subjectId,
+      ),
+      check(
+        'step_up_attempts_kind',
+        sql`${table.subjectKind} in ('device', 'member')`,
+      ),
+      check('step_up_attempts_count', sql`${table.count} >= 0`),
+      check(
+        'step_up_attempts_subject',
+        sql`char_length(${table.subjectId}) between 1 and 64`,
+      ),
+      ...tenantIsolation('step_up_attempts', table),
+    ],
+  );
+
+  return {
+    roles,
+    memberships,
+    userBusinesses,
+    invites,
+    inviteTokens,
+    memberPins,
+    stepUpAttempts,
+  };
 };
 
 export type AccessTables = ReturnType<typeof accessTables>;
 
 /**
  * The two access tables that are global, as "table" names for the tenancy
- * schema check's exempt list. `roles`, `memberships` and `invites` are not
- * on it and must never be.
+ * schema check's exempt list. `roles`, `memberships`, `invites`,
+ * `member_pins` and `step_up_attempts` are not on it and must never be.
  */
 export const ACCESS_GLOBAL_TABLES = [
   'user_businesses',

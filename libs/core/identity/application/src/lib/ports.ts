@@ -1,8 +1,10 @@
 import type { SystemRoleKey } from '@hk/contracts/permissions';
 import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
+  Attempts,
   Identifier,
   Invite,
+  MemberPin,
   Membership,
   OtpChallenge,
   OtpPurpose,
@@ -13,6 +15,7 @@ import type {
   Session,
   SessionRevokeReason,
   SessionTokenPair,
+  StepUpSubject,
   User,
 } from '@hk/core/identity/domain';
 import type { Locale } from '@hk/platform/universal';
@@ -535,4 +538,42 @@ export interface InviteTokenDirectory {
 export interface BusinessNames {
   /** The name the business trades under, or null when it is not known. */
   nameOf(scope: BusinessScope): Promise<string | null>;
+}
+
+// ── Approval PINs and step-up ───────────────────────────────────────────────
+
+/**
+ * The approval PINs of the current business's members. Every
+ * implementation passes pinRepositoryConformance. Calls run inside
+ * AccessUnitOfWork.tenant.
+ *
+ * Only the slow hash of a PIN is ever stored.
+ */
+export interface PinRepository {
+  /** The member's PIN, or null when they have not set one. */
+  findByMembership(membershipId: string): Promise<MemberPin | null>;
+  /** The ids of the memberships that have a PIN. */
+  membershipsWithPin(): Promise<string[]>;
+  /** Stores a member's PIN, replacing the one they had. */
+  save(pin: MemberPin): Promise<void>;
+  /** Removes a member's PIN. False when they had none. */
+  remove(membershipId: string): Promise<boolean>;
+}
+
+/**
+ * The counts of PIN attempts in the current business: one per device and
+ * one per approver. Every implementation passes
+ * stepUpAttemptsConformance. Calls run inside AccessUnitOfWork.tenant.
+ */
+export interface StepUpAttemptsRepository {
+  /**
+   * The count for a device or an approver, or NO_PASSWORD_ATTEMPTS when
+   * there is none. On PostgreSQL the count is locked until the unit of
+   * work ends, so attempts arriving together are counted one after the
+   * other.
+   */
+  read(subject: StepUpSubject): Promise<Attempts>;
+  save(subject: StepUpSubject, attempts: Attempts): Promise<void>;
+  /** Forgets the count: after a right PIN. */
+  clear(subject: StepUpSubject): Promise<void>;
 }
