@@ -3,6 +3,14 @@
  * and translate.
  */
 export const LEDGER_ERRORS = {
+  /** The person may not do this in the ledger. */
+  ACCESS_DENIED: 'LEDGER_ACCESS_DENIED',
+  JOURNAL_NOT_FOUND: 'LEDGER_JOURNAL_NOT_FOUND',
+  /** The ledger already holds a journal for this event or request. */
+  EVENT_DUPLICATE: 'LEDGER_EVENT_DUPLICATE',
+  EXCEPTION_NOT_FOUND: 'LEDGER_EXCEPTION_NOT_FOUND',
+  /** The posting exception has been resolved already: its event is posted. */
+  EXCEPTION_RESOLVED: 'LEDGER_EXCEPTION_RESOLVED',
   /** A journal breaks a rule. Details carry the kind of the first issue and its line. */
   JOURNAL_INVALID: 'LEDGER_JOURNAL_INVALID',
   /** No period holds the date: the fiscal year has not been opened. */

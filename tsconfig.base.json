@@ -89,7 +89,11 @@
       "@hk/core/accounts/infra-pg": [
         "./libs/core/accounts/infra-pg/src/index.ts"
       ],
-      "@hk/core/ledger/domain": ["./libs/core/ledger/domain/src/index.ts"]
+      "@hk/core/ledger/domain": ["./libs/core/ledger/domain/src/index.ts"],
+      "@hk/core/ledger/application": [
+        "./libs/core/ledger/application/src/index.ts"
+      ],
+      "@hk/core/ledger/infra-pg": ["./libs/core/ledger/infra-pg/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

@@ -1,0 +1,35 @@
+{
+  "name": "core-ledger-application",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/core/ledger/application/src",
+  "projectType": "library",
+  "tags": ["scope:core", "layer:application"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/libs/core/ledger/application",
+        "main": "libs/core/ledger/application/src/index.ts",
+        "tsConfig": "libs/core/ledger/application/tsconfig.lib.json",
+        "assets": ["libs/core/ledger/application/*.md"]
+      }
+    },
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        "{workspaceRoot}/tools/jest/**/*",
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ],
+      "configurations": {
+        "hermes": {
+          "args": ["--config=jest.hermes.config.cts"]
+        }
+      }
+    }
+  }
+}
