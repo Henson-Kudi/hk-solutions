@@ -8,6 +8,7 @@
   "dependencies": {
     "tslib": "^2.3.0",
     "@hk/platform/universal": "0.0.1",
-    "@hk/country-packs/kernel": "0.0.1"
+    "@hk/country-packs/kernel": "0.0.1",
+    "papaparse": "^5.7.1"
   }
 }

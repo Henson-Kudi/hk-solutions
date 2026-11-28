@@ -26,12 +26,11 @@ import {
  * must be refused when an account is added, changed, given a role,
  * archived, restored or deleted.
  *
- * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written
- * and reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written,
+ * reviewed and merged before the implementation (PR 42), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * Every chart and id here is invented.
  */
@@ -65,7 +64,7 @@ describe('adding an account', () => {
   ) => planNewAccount(chart, input(overrides), { ...QUIET, ...context });
 
   describe('is refused when its own details are wrong', () => {
-    it.failing.each([
+    it.each([
       ['a code another account has', { code: '12' }, ACCOUNT_ERRORS.CODE_TAKEN],
       [
         'a code an archived account still has',
@@ -112,7 +111,7 @@ describe('adding an account', () => {
       expect(codeOf(add(overrides as Partial<NewAccountInput>))).toBe(code);
     });
 
-    it.failing('a code that breaks the country’s pattern', () => {
+    it('a code that breaks the country’s pattern', () => {
       expect(
         codeOf(add({ code: 'ST-139' }, { codePattern: TEST_CODE_PATTERN })),
       ).toBe(ACCOUNT_ERRORS.CODE_PATTERN);
@@ -120,43 +119,40 @@ describe('adding an account', () => {
   });
 
   describe('is refused when it does not fit the chart', () => {
-    it.failing('beneath an account that does not exist', () => {
+    it('beneath an account that does not exist', () => {
       expect(codeOf(add({ parentId: 'nowhere' }))).toBe(
         ACCOUNT_ERRORS.PARENT_NOT_FOUND,
       );
     });
 
-    it.failing('beneath an archived account', () => {
+    it('beneath an archived account', () => {
       expect(codeOf(add({ parentId: IDS.oldCosts }))).toBe(
         ACCOUNT_ERRORS.PARENT_ARCHIVED,
       );
     });
 
-    it.failing('with a type other than its parent’s', () => {
+    it('with a type other than its parent’s', () => {
       // A parent's type flows down: an expense cannot sit under assets.
       expect(codeOf(add({ type: 'EXPENSE' }))).toBe(
         ACCOUNT_ERRORS.TYPE_DIFFERS_FROM_PARENT,
       );
     });
 
-    it.failing(
-      'at the top level with no type, or one that is not a type',
-      () => {
-        for (const type of [undefined, 'REVENUE', 'asset', 7]) {
-          expect(
-            codeOf(add({ parentId: null, type, subtype: 'GENERAL' })),
-          ).toBe(ACCOUNT_ERRORS.TYPE_INVALID);
-        }
-      },
-    );
+    it('at the top level with no type, or one that is not a type', () => {
+      for (const type of [undefined, 'REVENUE', 'asset', 7]) {
+        expect(codeOf(add({ parentId: null, type, subtype: 'GENERAL' }))).toBe(
+          ACCOUNT_ERRORS.TYPE_INVALID,
+        );
+      }
+    });
 
-    it.failing('at the top level with no subtype', () => {
+    it('at the top level with no subtype', () => {
       expect(codeOf(add({ parentId: null, type: 'ASSET' }))).toBe(
         ACCOUNT_ERRORS.SUBTYPE_INVALID,
       );
     });
 
-    it.failing('in another currency than the one its parent is kept in', () => {
+    it('in another currency than the one its parent is kept in', () => {
       // The bank account is kept in XTS; a sub-account cannot be in XXX,
       // nor in no currency at all.
       for (const currency of ['XXX', null]) {
@@ -166,7 +162,7 @@ describe('adding an account', () => {
       }
     });
 
-    it.failing('deeper than twelve levels', () => {
+    it('deeper than twelve levels', () => {
       const chart: Account[] = [];
       for (let level = 0; level < 12; level += 1) {
         chart.push(
@@ -187,7 +183,7 @@ describe('adding an account', () => {
       ).toBe('ok');
     });
 
-    it.failing('once the chart holds as many accounts as are allowed', () => {
+    it('once the chart holds as many accounts as are allowed', () => {
       const full = Array.from({ length: 5000 }, (_, n) =>
         testAccount({ id: `full-${n}`, code: `F${n}` }),
       );
@@ -200,7 +196,7 @@ describe('adding an account', () => {
   });
 
   describe('beneath an account that is in use', () => {
-    it.failing('is refused unless it takes over the parent’s postings', () => {
+    it('is refused unless it takes over the parent’s postings', () => {
       // Stock has postings. A parent cannot be posted to, so its balance
       // would be stranded.
       const failure = failureOf(add({}, { parentHasPostings: true }));
@@ -208,7 +204,7 @@ describe('adding an account', () => {
       expect(failure?.details).toEqual({ hasPostings: true, holdsRole: false });
     });
 
-    it.failing('is refused unless it takes over the parent’s role', () => {
+    it('is refused unless it takes over the parent’s role', () => {
       // Receivables holds ar.trade. Products find the account by that
       // role, and a parent cannot be posted to.
       const failure = failureOf(add({ parentId: IDS.receivables }));
@@ -216,28 +212,22 @@ describe('adding an account', () => {
       expect(failure?.details).toEqual({ hasPostings: false, holdsRole: true });
     });
 
-    it.failing(
-      'says both when the parent has postings and holds a role',
-      () => {
-        expect(
-          failureOf(
-            add({ parentId: IDS.receivables }, { parentHasPostings: true }),
-          )?.details,
-        ).toEqual({ hasPostings: true, holdsRole: true });
-      },
-    );
+    it('says both when the parent has postings and holds a role', () => {
+      expect(
+        failureOf(
+          add({ parentId: IDS.receivables }, { parentHasPostings: true }),
+        )?.details,
+      ).toEqual({ hasPostings: true, holdsRole: true });
+    });
 
-    it.failing(
-      'cannot take over a parent that already has sub-accounts',
-      () => {
-        // Cash already has two tills. There is nothing left on it to take.
-        expect(codeOf(add({ parentId: IDS.cash, takesOverParent: true }))).toBe(
-          ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
-        );
-      },
-    );
+    it('cannot take over a parent that already has sub-accounts', () => {
+      // Cash already has two tills. There is nothing left on it to take.
+      expect(codeOf(add({ parentId: IDS.cash, takesOverParent: true }))).toBe(
+        ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
+      );
+    });
 
-    it.failing('cannot take over anything at the top level', () => {
+    it('cannot take over anything at the top level', () => {
       expect(
         codeOf(
           add({
@@ -258,7 +248,7 @@ describe('adding an account', () => {
       context: Partial<NewAccountContext> = {},
     ) => add(overrides, { actingBranchId: branchId, ...context });
 
-    it.failing.each([
+    it.each([
       ['an account every branch uses but none may extend', IDS.expenses],
       ['an account restricted to that very branch', IDS.rent],
       ['an account hidden from branches', IDS.equity],
@@ -271,7 +261,7 @@ describe('adding an account', () => {
       );
     });
 
-    it.failing('is refused at the top level', () => {
+    it('is refused at the top level', () => {
       expect(
         codeOf(
           forBranch({ parentId: null, type: 'ASSET', subtype: 'GENERAL' }),
@@ -279,7 +269,7 @@ describe('adding an account', () => {
       ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
     });
 
-    it.failing('cannot give its own account a branch policy', () => {
+    it('cannot give its own account a branch policy', () => {
       for (const overrides of [
         { branchPolicy: 'BRANCH_EXTENDABLE' },
         { branchPolicy: 'HIDDEN_IN_BRANCHES' },
@@ -294,7 +284,7 @@ describe('adding an account', () => {
       }
     });
 
-    it.failing('cannot take over an account the whole business uses', () => {
+    it('cannot take over an account the whole business uses', () => {
       // A chart where the till account has no sub-accounts yet, has
       // postings and holds the cash role.
       const chart = createTestChart()
@@ -319,26 +309,23 @@ describe('adding an account', () => {
     });
   });
 
-  it.failing(
-    'gives a sub-account of a branch’s own account no policy of its own either',
-    () => {
-      // Even the business cannot: everything beneath a branch's account is
-      // that branch's.
-      const chart = testChartWith(IDS.akwaTill, { isPostable: true });
-      expect(
-        codeOf(
-          planNewAccount(
-            chart,
-            input({
-              parentId: IDS.akwaTill,
-              branchPolicy: 'HIDDEN_IN_BRANCHES',
-            }),
-            QUIET,
-          ),
+  it('gives a sub-account of a branch’s own account no policy of its own either', () => {
+    // Even the business cannot: everything beneath a branch's account is
+    // that branch's.
+    const chart = testChartWith(IDS.akwaTill, { isPostable: true });
+    expect(
+      codeOf(
+        planNewAccount(
+          chart,
+          input({
+            parentId: IDS.akwaTill,
+            branchPolicy: 'HIDDEN_IN_BRANCHES',
+          }),
+          QUIET,
         ),
-      ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
-    },
-  );
+      ),
+    ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
+  });
 });
 
 describe('changing an account', () => {
@@ -353,25 +340,25 @@ describe('changing an account', () => {
       ...context,
     });
 
-  it.failing('is refused for an account that does not exist', () => {
+  it('is refused for an account that does not exist', () => {
     expect(codeOf(change('nowhere', { name: NAME }))).toBe(
       ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND,
     );
   });
 
-  it.failing('is refused for an archived account', () => {
+  it('is refused for an archived account', () => {
     expect(codeOf(change(IDS.oldCosts, { name: NAME }))).toBe(
       ACCOUNT_ERRORS.ARCHIVED,
     );
   });
 
-  it.failing('never changes an account’s type', () => {
+  it('never changes an account’s type', () => {
     expect(codeOf(change(IDS.stock, { type: 'EXPENSE' }))).toBe(
       ACCOUNT_ERRORS.TYPE_FIXED,
     );
   });
 
-  it.failing.each([
+  it.each([
     ['its code', { code: '119' }],
     ['its subtype', { subtype: 'CASH' }],
   ])('does not let a locked account change %s', (_what, changes) => {
@@ -379,7 +366,7 @@ describe('changing an account', () => {
     expect(codeOf(change(IDS.bank, changes))).toBe(ACCOUNT_ERRORS.LOCKED);
   });
 
-  it.failing.each([
+  it.each([
     ['a code another account has', { code: '12' }, ACCOUNT_ERRORS.CODE_TAKEN],
     ['a code that is not a code', { code: 'a b' }, ACCOUNT_ERRORS.CODE_INVALID],
     [
@@ -415,7 +402,7 @@ describe('changing an account', () => {
     ).toBe(code);
   });
 
-  it.failing('refuses a code that breaks the country’s pattern', () => {
+  it('refuses a code that breaks the country’s pattern', () => {
     expect(
       codeOf(
         change(
@@ -427,81 +414,69 @@ describe('changing an account', () => {
     ).toBe(ACCOUNT_ERRORS.CODE_PATTERN);
   });
 
-  it.failing(
-    'does not change the currency of an account that has postings',
-    () => {
-      expect(
-        codeOf(change(IDS.stock, { currency: 'XTS' }, { hasPostings: true })),
-      ).toBe(ACCOUNT_ERRORS.CURRENCY_FIXED);
-      expect(
-        codeOf(change(IDS.bank, { currency: null }, { hasPostings: true })),
-      ).toBe(ACCOUNT_ERRORS.CURRENCY_FIXED);
-    },
-  );
+  it('does not change the currency of an account that has postings', () => {
+    expect(
+      codeOf(change(IDS.stock, { currency: 'XTS' }, { hasPostings: true })),
+    ).toBe(ACCOUNT_ERRORS.CURRENCY_FIXED);
+    expect(
+      codeOf(change(IDS.bank, { currency: null }, { hasPostings: true })),
+    ).toBe(ACCOUNT_ERRORS.CURRENCY_FIXED);
+  });
 
-  it.failing(
-    'keeps a sub-account in the currency its parent is kept in',
-    () => {
-      const chart = [
-        ...testChartWith(IDS.bank, {
-          isPostable: false,
-          systemRole: null,
-          locked: false,
-        }),
-        testAccount({
-          id: 'bank-current',
-          code: '111',
-          parentId: IDS.bank,
-          subtype: 'BANK',
-          currency: 'XTS',
-        }),
-      ];
-      expect(
-        codeOf(change('bank-current', { currency: 'XXX' }, {}, chart)),
-      ).toBe(ACCOUNT_ERRORS.CURRENCY_INVALID);
-    },
-  );
+  it('keeps a sub-account in the currency its parent is kept in', () => {
+    const chart = [
+      ...testChartWith(IDS.bank, {
+        isPostable: false,
+        systemRole: null,
+        locked: false,
+      }),
+      testAccount({
+        id: 'bank-current',
+        code: '111',
+        parentId: IDS.bank,
+        subtype: 'BANK',
+        currency: 'XTS',
+      }),
+    ];
+    expect(codeOf(change('bank-current', { currency: 'XXX' }, {}, chart))).toBe(
+      ACCOUNT_ERRORS.CURRENCY_INVALID,
+    );
+  });
 
-  it.failing(
-    'does not close an account to branch sub-accounts while branches have some beneath it',
-    () => {
-      // Cash is extendable, and branch 1 has its own till beneath it.
-      for (const branchPolicy of ['INHERIT', 'HIDDEN_IN_BRANCHES']) {
-        expect(codeOf(change(IDS.cash, { branchPolicy }))).toBe(
-          ACCOUNT_ERRORS.BRANCH_POLICY_IN_USE,
-        );
-      }
-    },
-  );
+  it('does not close an account to branch sub-accounts while branches have some beneath it', () => {
+    // Cash is extendable, and branch 1 has its own till beneath it.
+    for (const branchPolicy of ['INHERIT', 'HIDDEN_IN_BRANCHES']) {
+      expect(codeOf(change(IDS.cash, { branchPolicy }))).toBe(
+        ACCOUNT_ERRORS.BRANCH_POLICY_IN_USE,
+      );
+    }
+  });
 
-  it.failing('gives a branch’s own account no branch policy', () => {
+  it('gives a branch’s own account no branch policy', () => {
     expect(
       codeOf(change(IDS.akwaTill, { branchPolicy: 'HIDDEN_IN_BRANCHES' })),
     ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
   });
 
   describe('by someone acting for one branch', () => {
-    it.failing(
-      'is refused for an account that is not that branch’s own',
-      () => {
-        for (const [accountId, branchId] of [
-          [IDS.stock, TEST_BRANCH_1],
-          [IDS.mainTill, TEST_BRANCH_1],
-          // Another branch's own account.
-          [IDS.akwaTill, TEST_BRANCH_2],
-        ]) {
-          expect(
-            codeOf(
-              change(
-                accountId as string,
-                { name: NAME },
-                { actingBranchId: branchId },
-              ),
+    it('is refused for an account that is not that branch’s own', () => {
+      for (const [accountId, branchId] of [
+        [IDS.stock, TEST_BRANCH_1],
+        [IDS.mainTill, TEST_BRANCH_1],
+        // Another branch's own account.
+        [IDS.akwaTill, TEST_BRANCH_2],
+      ]) {
+        expect(
+          codeOf(
+            change(
+              accountId as string,
+              { name: NAME },
+              { actingBranchId: branchId },
             ),
-          ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
-        }
-      },
-    );
+          ),
+        ).toBe(ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED);
+      }
+    });
   });
 });
 
@@ -513,19 +488,19 @@ describe('giving a role to an account', () => {
     chart: Account[] = createTestChart(),
   ) => planRoleAssignment(chart, role, accountId, { requiredRoles });
 
-  it.failing('is refused for a role nobody registered', () => {
+  it('is refused for a role nobody registered', () => {
     for (const role of ['stock.imaginary', '', 7, null]) {
       expect(codeOf(assign(role, IDS.stock))).toBe(ACCOUNT_ERRORS.ROLE_UNKNOWN);
     }
   });
 
-  it.failing('is refused for an account that does not exist', () => {
+  it('is refused for an account that does not exist', () => {
     expect(codeOf(assign('inventory.goods', 'nowhere'))).toBe(
       ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND,
     );
   });
 
-  it.failing.each([
+  it.each([
     ['an account with sub-accounts', IDS.cash],
     ['an archived account', IDS.oldCosts],
   ])('is refused for %s', (_what, accountId) => {
@@ -536,22 +511,19 @@ describe('giving a role to an account', () => {
     );
   });
 
-  it.failing('is refused for an account a branch added for itself', () => {
+  it('is refused for an account a branch added for itself', () => {
     expect(codeOf(assign('mobile_money.main', IDS.akwaTill))).toBe(
       ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED,
     );
   });
 
-  it.failing(
-    'is refused for an account that already holds another role',
-    () => {
-      expect(codeOf(assign('inventory.goods', IDS.receivables))).toBe(
-        ACCOUNT_ERRORS.HOLDS_ROLE,
-      );
-    },
-  );
+  it('is refused for an account that already holds another role', () => {
+    expect(codeOf(assign('inventory.goods', IDS.receivables))).toBe(
+      ACCOUNT_ERRORS.HOLDS_ROLE,
+    );
+  });
 
-  it.failing('does not move a role off a locked account', () => {
+  it('does not move a role off a locked account', () => {
     // bank.main is on the locked bank account.
     expect(codeOf(assign('bank.main', IDS.stock))).toBe(
       ACCOUNT_ERRORS.ROLE_LOCKED,
@@ -559,14 +531,11 @@ describe('giving a role to an account', () => {
     expect(codeOf(assign('bank.main', null))).toBe(ACCOUNT_ERRORS.ROLE_LOCKED);
   });
 
-  it.failing(
-    'does not leave a role the business’s products need without an account',
-    () => {
-      expect(codeOf(assign('ar.trade', null, ['ar.trade', 'cash.main']))).toBe(
-        ACCOUNT_ERRORS.ROLE_REQUIRED,
-      );
-    },
-  );
+  it('does not leave a role the business’s products need without an account', () => {
+    expect(codeOf(assign('ar.trade', null, ['ar.trade', 'cash.main']))).toBe(
+      ACCOUNT_ERRORS.ROLE_REQUIRED,
+    );
+  });
 });
 
 describe('archiving an account', () => {
@@ -576,21 +545,21 @@ describe('archiving an account', () => {
     chart: Account[] = createTestChart(),
   ) => planArchive(chart, accountId, { balanceIsZero });
 
-  it.failing('is refused for an account that does not exist', () => {
+  it('is refused for an account that does not exist', () => {
     expect(codeOf(archive('nowhere'))).toBe(ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND);
   });
 
-  it.failing('is refused while the balance is not zero', () => {
+  it('is refused while the balance is not zero', () => {
     expect(codeOf(archive(IDS.stock, false))).toBe(
       ACCOUNT_ERRORS.BALANCE_NOT_ZERO,
     );
   });
 
-  it.failing('is refused for an account that holds a role', () => {
+  it('is refused for an account that holds a role', () => {
     expect(codeOf(archive(IDS.receivables))).toBe(ACCOUNT_ERRORS.HOLDS_ROLE);
   });
 
-  it.failing('is refused for a locked account', () => {
+  it('is refused for a locked account', () => {
     expect(codeOf(archive(IDS.bank))).toBe(ACCOUNT_ERRORS.LOCKED);
     // Locked, with or without a role on it.
     expect(
@@ -600,13 +569,13 @@ describe('archiving an account', () => {
     ).toBe(ACCOUNT_ERRORS.LOCKED);
   });
 
-  it.failing('is refused while it has active sub-accounts', () => {
+  it('is refused while it has active sub-accounts', () => {
     expect(codeOf(archive(IDS.cash))).toBe(ACCOUNT_ERRORS.HAS_CHILDREN);
   });
 });
 
 describe('restoring an archived account', () => {
-  it.failing('is refused for an account that does not exist', () => {
+  it('is refused for an account that does not exist', () => {
     expect(
       codeOf(
         planRestore(createTestChart(), 'nowhere', { parentHasPostings: false }),
@@ -614,7 +583,7 @@ describe('restoring an archived account', () => {
     ).toBe(ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND);
   });
 
-  it.failing('is refused while the account above it is archived', () => {
+  it('is refused while the account above it is archived', () => {
     const chart = testChartWith(IDS.expenses, { status: 'ARCHIVED' }).map(
       (account) =>
         account.id === IDS.rent
@@ -626,36 +595,33 @@ describe('restoring an archived account', () => {
     ).toBe(ACCOUNT_ERRORS.PARENT_ARCHIVED);
   });
 
-  it.failing(
-    'is refused when the account above it has since come into use on its own',
-    () => {
-      // Expenses, with Rent archived too, is a leaf again. If it has been
-      // posted to since, bringing a sub-account back would strand that.
-      const leafAgain = createTestChart().map((account) =>
-        account.id === IDS.rent
-          ? { ...account, status: 'ARCHIVED' as const, isPostable: false }
-          : account.id === IDS.expenses
-            ? { ...account, isPostable: true }
-            : account,
-      );
-      const failure = failureOf(
-        planRestore(leafAgain, IDS.oldCosts, { parentHasPostings: true }),
-      );
-      expect(failure?.code).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
-      expect(failure?.details).toEqual({ hasPostings: true, holdsRole: false });
-
-      const withRole = leafAgain.map((account) =>
-        account.id === IDS.expenses
-          ? { ...account, systemRole: 'expense.cogs' }
+  it('is refused when the account above it has since come into use on its own', () => {
+    // Expenses, with Rent archived too, is a leaf again. If it has been
+    // posted to since, bringing a sub-account back would strand that.
+    const leafAgain = createTestChart().map((account) =>
+      account.id === IDS.rent
+        ? { ...account, status: 'ARCHIVED' as const, isPostable: false }
+        : account.id === IDS.expenses
+          ? { ...account, isPostable: true }
           : account,
-      );
-      expect(
-        failureOf(
-          planRestore(withRole, IDS.oldCosts, { parentHasPostings: false }),
-        )?.details,
-      ).toEqual({ hasPostings: false, holdsRole: true });
-    },
-  );
+    );
+    const failure = failureOf(
+      planRestore(leafAgain, IDS.oldCosts, { parentHasPostings: true }),
+    );
+    expect(failure?.code).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
+    expect(failure?.details).toEqual({ hasPostings: true, holdsRole: false });
+
+    const withRole = leafAgain.map((account) =>
+      account.id === IDS.expenses
+        ? { ...account, systemRole: 'expense.cogs' }
+        : account,
+    );
+    expect(
+      failureOf(
+        planRestore(withRole, IDS.oldCosts, { parentHasPostings: false }),
+      )?.details,
+    ).toEqual({ hasPostings: false, holdsRole: true });
+  });
 });
 
 describe('deleting an account', () => {
@@ -665,40 +631,34 @@ describe('deleting an account', () => {
     chart: Account[] = createTestChart(),
   ) => planDelete(chart, accountId, { hasPostings });
 
-  it.failing('is refused for an account that does not exist', () => {
+  it('is refused for an account that does not exist', () => {
     expect(codeOf(remove('nowhere'))).toBe(ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND);
   });
 
-  it.failing(
-    'is refused for an account with postings: it is archived, never deleted',
-    () => {
-      expect(codeOf(remove(IDS.stock, true))).toBe(ACCOUNT_ERRORS.HAS_POSTINGS);
-      // An archived account with postings is no different.
-      expect(codeOf(remove(IDS.oldCosts, true))).toBe(
-        ACCOUNT_ERRORS.HAS_POSTINGS,
-      );
-    },
-  );
+  it('is refused for an account with postings: it is archived, never deleted', () => {
+    expect(codeOf(remove(IDS.stock, true))).toBe(ACCOUNT_ERRORS.HAS_POSTINGS);
+    // An archived account with postings is no different.
+    expect(codeOf(remove(IDS.oldCosts, true))).toBe(
+      ACCOUNT_ERRORS.HAS_POSTINGS,
+    );
+  });
 
-  it.failing('is refused for a locked account', () => {
+  it('is refused for a locked account', () => {
     expect(codeOf(remove(IDS.bank))).toBe(ACCOUNT_ERRORS.LOCKED);
   });
 
-  it.failing('is refused for an account that holds a role', () => {
+  it('is refused for an account that holds a role', () => {
     expect(codeOf(remove(IDS.receivables))).toBe(ACCOUNT_ERRORS.HOLDS_ROLE);
   });
 
-  it.failing(
-    'is refused while it has sub-accounts, archived ones included',
-    () => {
-      expect(codeOf(remove(IDS.cash))).toBe(ACCOUNT_ERRORS.HAS_CHILDREN);
-      // Expenses with only its archived sub-account left.
-      const chart = createTestChart().filter(
-        (account) => account.id !== IDS.rent,
-      );
-      expect(codeOf(remove(IDS.expenses, false, chart))).toBe(
-        ACCOUNT_ERRORS.HAS_CHILDREN,
-      );
-    },
-  );
+  it('is refused while it has sub-accounts, archived ones included', () => {
+    expect(codeOf(remove(IDS.cash))).toBe(ACCOUNT_ERRORS.HAS_CHILDREN);
+    // Expenses with only its archived sub-account left.
+    const chart = createTestChart().filter(
+      (account) => account.id !== IDS.rent,
+    );
+    expect(codeOf(remove(IDS.expenses, false, chart))).toBe(
+      ACCOUNT_ERRORS.HAS_CHILDREN,
+    );
+  });
 });

@@ -3,10 +3,10 @@
 The chart of accounts of a business: its accounts, how they nest, which of them products post
 to, and how branches may use them. Plan sections 8.2 and 8.3.
 
-> **Status: contract and failure-path tests only.** This is a money-path row (plan row 3.4 ⚑), so
-> its failure-path tests were written first. Every function in `domain` has its final name,
-> parameters and result, and throws until the implementation lands. The tests in
-> `*.failure.spec.ts` are marked `it.failing` and must not be changed to make code pass.
+> **Status: the rules are implemented; the use cases are not.** This is a money-path row (plan
+> row 3.4 ⚑). Its failure-path tests were merged first (PR 42) and now pass. The use cases, the
+> storage and the table are the second half of the row, with their own failure-path tests first.
+> Decisions and their reasons: `docs/adr/0027`.
 
 Changes here need Henson's line-by-line review.
 
@@ -16,8 +16,29 @@ Changes here need Henson's line-by-line review.
 | -------- | -------------------- | ------------------------------------------------------------ |
 | `domain` | API, desktop, mobile | The account, the rules of a chart, and every change, planned |
 
-The use cases, the storage and the table come in the second half of the row, with their own
-failure-path tests first.
+## Using it
+
+Every change is planned by a pure function: it takes the chart and what is wanted, and returns
+the accounts to save or the reason it cannot be done.
+
+```ts
+const plan = planNewAccount(
+  chart,
+  { id, code, name, parentId, takesOverParent },
+  {
+    codePattern: pack.chart.codePattern,
+    parentHasPostings, // from the ledger
+  },
+);
+if (!plan.ok) throw plan.error;
+// Save plan.value.account and plan.value.parentAfter together. If plan.value.takeover says
+// reclassBalance, the ledger posts the reclass journal in the same transaction.
+```
+
+Others: `planAccountChange`, `planRoleAssignment`, `planArchive`, `planRestore`, `planDelete`,
+`instantiateTemplate`, `missingRoles`, `proposeAccountsForRoles`, `parseChartCsv`,
+`planChartImport`, `judgePosting`, `isVisibleInBranch`, and `findChartIssues`, which checks a
+whole chart against every rule.
 
 ## The rules the tests pin down
 
@@ -89,7 +110,7 @@ kept in another currency (`currency`).
 (`CHART_INVALID`, `IMPORT_INVALID` with the line), and an imported chart is refused when a role
 the business's products need is left without an account (`IMPORT_ROLES_UNMAPPED`).
 
-## Decisions these tests make, for review
+## Decisions these tests make
 
 - **What "takes over" means.** When an account that is in use gains its first sub-account, that
   sub-account takes the parent's balance (by a reclass journal, so history is unchanged) and its
@@ -112,3 +133,6 @@ nx test core-accounts-domain
 
 The tests use a made-up chart and a made-up template (`test-chart.ts`), so a real country's
 chart can change without changing them.
+
+`*.failure.spec.ts` are the failure-path tests, merged before the code. Do not edit one to make
+code pass: if one looks wrong, stop and raise it.

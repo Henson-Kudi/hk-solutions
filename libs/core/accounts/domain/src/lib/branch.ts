@@ -1,5 +1,4 @@
-import { type Account, type Chart } from './account';
-import { notImplemented } from './not-implemented';
+import { accountById, ancestorsOf, type Account, type Chart } from './account';
 
 /**
  * Branches and the chart (plan section 8.3).
@@ -16,6 +15,12 @@ import { notImplemented } from './not-implemented';
  * branch added for itself belongs to that branch alone.
  */
 
+/** The account and everything above it, the account first. */
+const lineOf = (chart: Chart, account: Account): Account[] => [
+  account,
+  ...ancestorsOf(chart, account),
+];
+
 /**
  * Whether a branch may post to an account, as far as branches go.
  *
@@ -25,32 +30,46 @@ import { notImplemented } from './not-implemented';
  * control account. It only keeps the account out of what branch staff see
  * and choose from (isVisibleInBranch).
  */
-export const branchMayPostTo: (
+export const branchMayPostTo = (
   chart: Chart,
   account: Account,
   branchId: string,
-) => boolean = () => notImplemented();
+): boolean =>
+  lineOf(chart, account).every(
+    (item) =>
+      (item.ownerBranchId === null || item.ownerBranchId === branchId) &&
+      (item.branchPolicy !== 'BRANCH_RESTRICTED' ||
+        (item.allowedBranchIds ?? []).includes(branchId)),
+  );
 
 /**
  * Whether an account appears in a branch's own view of the chart: its
  * lists, its pickers, its branch reports' account choosers.
  */
-export const isVisibleInBranch: (
+export const isVisibleInBranch = (
   chart: Chart,
   account: Account,
   branchId: string,
-) => boolean = () => notImplemented();
+): boolean =>
+  branchMayPostTo(chart, account, branchId) &&
+  lineOf(chart, account).every(
+    (item) => item.branchPolicy !== 'HIDDEN_IN_BRANCHES',
+  );
 
 /**
  * Whether a branch may add a sub-account of its own beneath an account:
  * the account, or something above it, is open to branch sub-accounts, and
  * the branch can see it.
  */
-export const branchMayExtend: (
+export const branchMayExtend = (
   chart: Chart,
   parent: Account,
   branchId: string,
-) => boolean = () => notImplemented();
+): boolean =>
+  isVisibleInBranch(chart, parent, branchId) &&
+  lineOf(chart, parent).some(
+    (item) => item.branchPolicy === 'BRANCH_EXTENDABLE',
+  );
 
 export type PostingVerdict =
   | { allowed: true }
@@ -73,8 +92,26 @@ export type PostingVerdict =
  * active, has no sub-accounts, is one the line's branch may use, and is in
  * the line's currency when the account is kept in one.
  */
-export const judgePosting: (
+export const judgePosting = (
   chart: Chart,
   accountId: string,
   line: { branchId: string; currency?: string | null },
-) => PostingVerdict = () => notImplemented();
+): PostingVerdict => {
+  const account = accountById(chart, accountId);
+  if (!account) return { allowed: false, reason: 'not_found' };
+  if (account.status !== 'ACTIVE')
+    return { allowed: false, reason: 'archived' };
+  if (!account.isPostable) return { allowed: false, reason: 'not_postable' };
+  if (!branchMayPostTo(chart, account, line.branchId)) {
+    return { allowed: false, reason: 'branch' };
+  }
+  if (
+    account.currency !== null &&
+    line.currency !== undefined &&
+    line.currency !== null &&
+    line.currency !== account.currency
+  ) {
+    return { allowed: false, reason: 'currency' };
+  }
+  return { allowed: true };
+};

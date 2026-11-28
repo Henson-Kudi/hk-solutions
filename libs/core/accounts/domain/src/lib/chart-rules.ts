@@ -1,5 +1,21 @@
-import { type Chart } from './account';
-import { notImplemented } from './not-implemented';
+import { isSystemRole } from '@hk/country-packs/kernel';
+import {
+  ACCOUNT_RULES,
+  ACCOUNT_STATUSES,
+  accountById,
+  activeChildrenOf,
+  ancestorsOf,
+  type Account,
+  type Chart,
+} from './account';
+import {
+  isAccountType,
+  parseAccountCode,
+  parseAccountCurrency,
+  parseAccountName,
+  parseBranchPolicy,
+  parseSubtype,
+} from './fields';
 
 /**
  * The rules a whole chart must keep, checked together.
@@ -64,8 +80,142 @@ export interface ChartRules {
   codePattern?: RegExp | null;
 }
 
+/**
+ * Whether following an account's parents leads round in a ring instead of
+ * ending at a top-level account.
+ */
+const parentsNeverEnd = (chart: Chart, account: Account): boolean => {
+  const seen = new Set<string>([account.id]);
+  let parentId = account.parentId;
+  while (parentId !== null) {
+    if (seen.has(parentId)) return true;
+    seen.add(parentId);
+    parentId = accountById(chart, parentId)?.parentId ?? null;
+  }
+  return false;
+};
+
 /** Everything wrong with a chart. Empty means it is sound. */
-export const findChartIssues: (
+export const findChartIssues = (
   chart: Chart,
-  rules?: ChartRules,
-) => ChartIssue[] = () => notImplemented();
+  rules: ChartRules = {},
+): ChartIssue[] => {
+  const issues: ChartIssue[] = [];
+  const report = (kind: ChartIssueKind, account: Account | null): void => {
+    issues.push({ kind, accountId: account?.id ?? null });
+  };
+
+  if (chart.length > ACCOUNT_RULES.maxAccounts) {
+    report('too_many_accounts', null);
+  }
+
+  const codes = new Map<string, number>();
+  const roles = new Map<string, number>();
+  for (const account of chart) {
+    codes.set(account.code, (codes.get(account.code) ?? 0) + 1);
+    if (account.systemRole !== null) {
+      roles.set(account.systemRole, (roles.get(account.systemRole) ?? 0) + 1);
+    }
+  }
+
+  for (const account of chart) {
+    // ── its own fields ──
+    const code = parseAccountCode(account.code);
+    if (!code.ok || code.value !== account.code) {
+      report('code_invalid', account);
+    } else if (!parseAccountCode(account.code, rules.codePattern).ok) {
+      report('code_pattern', account);
+    }
+    if ((codes.get(account.code) ?? 0) > 1) report('code_duplicate', account);
+    if (!parseAccountName(account.name).ok) report('name_invalid', account);
+    if (!isAccountType(account.type)) report('type_invalid', account);
+    if (!parseSubtype(account.subtype).ok) report('subtype_invalid', account);
+    if (!parseAccountCurrency(account.currency).ok) {
+      report('currency_invalid', account);
+    }
+    if (!(ACCOUNT_STATUSES as readonly string[]).includes(account.status)) {
+      report('status_invalid', account);
+    }
+
+    // ── its place in the tree ──
+    const ancestors = ancestorsOf(chart, account);
+    const parent =
+      account.parentId === null ? null : accountById(chart, account.parentId);
+    if (account.parentId !== null && !parent) {
+      report('parent_missing', account);
+    } else if (parent) {
+      const ring = parentsNeverEnd(chart, account);
+      if (ring) {
+        report('parent_cycle', account);
+      } else {
+        if (ancestors.length >= ACCOUNT_RULES.maxDepth) {
+          report('too_deep', account);
+        }
+        if (parent.type !== account.type) {
+          report('type_differs_from_parent', account);
+        }
+        if (account.status === 'ACTIVE' && parent.status === 'ARCHIVED') {
+          report('active_under_archived', account);
+        }
+      }
+    }
+
+    // ── whether it can be posted to ──
+    const hasActiveChildren = activeChildrenOf(chart, account.id).length > 0;
+    if (hasActiveChildren && account.isPostable) {
+      report('parent_is_postable', account);
+    }
+    if (
+      account.status === 'ACTIVE' &&
+      !hasActiveChildren &&
+      !account.isPostable
+    ) {
+      report('leaf_not_postable', account);
+    }
+
+    // ── its role ──
+    if (account.systemRole !== null) {
+      if (!isSystemRole(account.systemRole)) report('role_unknown', account);
+      if ((roles.get(account.systemRole) ?? 0) > 1) {
+        report('role_duplicate', account);
+      }
+      if (
+        hasActiveChildren ||
+        !account.isPostable ||
+        account.status !== 'ACTIVE'
+      ) {
+        report('role_not_postable', account);
+      }
+      if (account.ownerBranchId !== null) {
+        report('role_on_branch_account', account);
+      }
+    }
+
+    // ── branches ──
+    const policy = parseBranchPolicy(
+      account.branchPolicy,
+      account.allowedBranchIds,
+    );
+    if (
+      !policy.ok ||
+      // The stored form is exact: null, never an empty list.
+      (account.branchPolicy !== 'BRANCH_RESTRICTED' &&
+        account.allowedBranchIds !== null)
+    ) {
+      report('branch_policy_invalid', account);
+    }
+    if (account.ownerBranchId !== null) {
+      if (account.branchPolicy !== 'INHERIT') {
+        report('branch_account_has_policy', account);
+      }
+      if (
+        !ancestors.some(
+          (ancestor) => ancestor.branchPolicy === 'BRANCH_EXTENDABLE',
+        )
+      ) {
+        report('branch_account_misplaced', account);
+      }
+    }
+  }
+  return issues;
+};
