@@ -4,7 +4,6 @@ import type {
   SystemRole,
 } from '@hk/country-packs/kernel';
 import type { LocalizedText } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
 
 /**
  * The chart of accounts of a business.
@@ -67,36 +66,64 @@ export interface Account {
 /** A whole chart: every account of one business. */
 export type Chart = readonly Account[];
 
-export const accountById: (
-  chart: Chart,
-  id: string,
-) => Account | undefined = () => notImplemented();
+export const accountById = (chart: Chart, id: string): Account | undefined =>
+  chart.find((account) => account.id === id);
 
 /** The direct sub-accounts of an account. */
-export const childrenOf: (chart: Chart, id: string) => Account[] = () =>
-  notImplemented();
+export const childrenOf = (chart: Chart, id: string): Account[] =>
+  chart.filter((account) => account.parentId === id);
 
 /** The direct sub-accounts that are still active. */
-export const activeChildrenOf: (chart: Chart, id: string) => Account[] = () =>
-  notImplemented();
+export const activeChildrenOf = (chart: Chart, id: string): Account[] =>
+  childrenOf(chart, id).filter((account) => account.status === 'ACTIVE');
 
 /**
  * The accounts above one, nearest first. Stops at a missing parent or when
  * it meets an account twice, so a broken chart cannot hang it.
  */
-export const ancestorsOf: (chart: Chart, account: Account) => Account[] = () =>
-  notImplemented();
+export const ancestorsOf = (chart: Chart, account: Account): Account[] => {
+  const ancestors: Account[] = [];
+  const seen = new Set<string>([account.id]);
+  let parentId = account.parentId;
+  while (parentId !== null) {
+    const parent = accountById(chart, parentId);
+    if (!parent || seen.has(parent.id)) break;
+    ancestors.push(parent);
+    seen.add(parent.id);
+    parentId = parent.parentId;
+  }
+  return ancestors;
+};
 
 /** How many accounts are above one: 0 for a top-level account. */
-export const depthOf: (chart: Chart, account: Account) => number = () =>
-  notImplemented();
+export const depthOf = (chart: Chart, account: Account): number =>
+  ancestorsOf(chart, account).length;
 
 /** Every account beneath one, at any depth. */
-export const descendantsOf: (chart: Chart, id: string) => Account[] = () =>
-  notImplemented();
+export const descendantsOf = (chart: Chart, id: string): Account[] => {
+  const found: Account[] = [];
+  const seen = new Set<string>([id]);
+  let frontier = [id];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const account of chart) {
+      if (
+        account.parentId !== null &&
+        frontier.includes(account.parentId) &&
+        !seen.has(account.id)
+      ) {
+        found.push(account);
+        seen.add(account.id);
+        next.push(account.id);
+      }
+    }
+    frontier = next;
+  }
+  return found;
+};
 
 /** The account holding a role, or undefined when none does. */
-export const accountWithRole: (
+export const accountWithRole = (
   chart: Chart,
   role: SystemRole,
-) => Account | undefined = () => notImplemented();
+): Account | undefined => chart.find((account) => account.systemRole === role);

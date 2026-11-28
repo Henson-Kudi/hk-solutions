@@ -29,12 +29,11 @@ import {
  * FAILURE PATHS of the chart's rules (plan sections 8.2 and 8.3): what a
  * chart of accounts must refuse.
  *
- * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written
- * and reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written,
+ * reviewed and merged before the implementation (PR 42), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * Every chart and id here is invented.
  */
@@ -46,7 +45,7 @@ const accountIn = (chart: Account[], id: string): Account =>
   chart.find((account) => account.id === id) as Account;
 
 describe('a field of an account', () => {
-  it.failing.each([
+  it.each([
     ['empty', ''],
     ['only spaces', '   '],
     ['longer than 20 characters', '1'.repeat(21)],
@@ -60,32 +59,26 @@ describe('a field of an account', () => {
     expect(codeOf(parseAccountCode(input))).toBe(ACCOUNT_ERRORS.CODE_INVALID);
   });
 
-  it.failing(
-    'refuses a well-formed code that breaks the country’s pattern',
-    () => {
-      for (const code of ['A411', '4111111', '41-1']) {
-        expect(codeOf(parseAccountCode(code, TEST_CODE_PATTERN))).toBe(
-          ACCOUNT_ERRORS.CODE_PATTERN,
-        );
-      }
-    },
-  );
+  it('refuses a well-formed code that breaks the country’s pattern', () => {
+    for (const code of ['A411', '4111111', '41-1']) {
+      expect(codeOf(parseAccountCode(code, TEST_CODE_PATTERN))).toBe(
+        ACCOUNT_ERRORS.CODE_PATTERN,
+      );
+    }
+  });
 
-  it.failing(
-    'gives the same answer every time for a pattern made to remember its place',
-    () => {
-      // A /g pattern keeps a cursor between calls. The check must not.
-      const sticky = /^[0-9]+$/g;
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        expect(codeOf(parseAccountCode('A1', sticky))).toBe(
-          ACCOUNT_ERRORS.CODE_PATTERN,
-        );
-        expect(codeOf(parseAccountCode('411', sticky))).toBe('ok');
-      }
-    },
-  );
+  it('gives the same answer every time for a pattern made to remember its place', () => {
+    // A /g pattern keeps a cursor between calls. The check must not.
+    const sticky = /^[0-9]+$/g;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect(codeOf(parseAccountCode('A1', sticky))).toBe(
+        ACCOUNT_ERRORS.CODE_PATTERN,
+      );
+      expect(codeOf(parseAccountCode('411', sticky))).toBe('ok');
+    }
+  });
 
-  it.failing.each([
+  it.each([
     ['no name', undefined],
     ['a plain string', 'Cash'],
     ['English only', { en: 'Cash' }],
@@ -95,20 +88,14 @@ describe('a field of an account', () => {
     expect(codeOf(parseAccountName(input))).toBe(ACCOUNT_ERRORS.NAME_INVALID);
   });
 
-  it.failing.each([
-    '',
-    'bank',
-    'Bank',
-    'VAT OUTPUT',
-    '1BANK',
-    'B'.repeat(41),
-    7,
-    null,
-  ])('refuses %j as a subtype', (input) => {
-    expect(codeOf(parseSubtype(input))).toBe(ACCOUNT_ERRORS.SUBTYPE_INVALID);
-  });
+  it.each(['', 'bank', 'Bank', 'VAT OUTPUT', '1BANK', 'B'.repeat(41), 7, null])(
+    'refuses %j as a subtype',
+    (input) => {
+      expect(codeOf(parseSubtype(input))).toBe(ACCOUNT_ERRORS.SUBTYPE_INVALID);
+    },
+  );
 
-  it.failing.each(['xaf', 'XA', 'XAFF', 'X1F', 950, {}])(
+  it.each(['xaf', 'XA', 'XAFF', 'X1F', 950, {}])(
     'refuses %j as a currency',
     (input) => {
       expect(codeOf(parseAccountCurrency(input))).toBe(
@@ -117,7 +104,7 @@ describe('a field of an account', () => {
     },
   );
 
-  it.failing.each([
+  it.each([
     ['an unknown policy', 'SOMETIMES', null],
     ['no policy', undefined, null],
     ['a restricted account with no branches', 'BRANCH_RESTRICTED', null],
@@ -261,22 +248,19 @@ describe('a chart as a whole', () => {
     ],
   ];
 
-  it.failing.each(breaks)('reports %s', (_what, kind, build, accountId) => {
+  it.each(breaks)('reports %s', (_what, kind, build, accountId) => {
     expect(findChartIssues(build())).toEqual([{ kind, accountId }]);
   });
 
-  it.failing(
-    'reports a code that breaks the country’s pattern, only when there is a pattern',
-    () => {
-      const chart = testChartWith(IDS.stock, { code: 'ST-13' });
-      expect(kindsOf(chart)).toEqual([]);
-      expect(
-        findChartIssues(chart, { codePattern: TEST_CODE_PATTERN }),
-      ).toEqual([{ kind: 'code_pattern', accountId: IDS.stock }]);
-    },
-  );
+  it('reports a code that breaks the country’s pattern, only when there is a pattern', () => {
+    const chart = testChartWith(IDS.stock, { code: 'ST-13' });
+    expect(kindsOf(chart)).toEqual([]);
+    expect(findChartIssues(chart, { codePattern: TEST_CODE_PATTERN })).toEqual([
+      { kind: 'code_pattern', accountId: IDS.stock },
+    ]);
+  });
 
-  it.failing('reports both accounts that share a code', () => {
+  it('reports both accounts that share a code', () => {
     const issues = findChartIssues(testChartWith(IDS.stock, { code: '12' }));
     expect(issues).toEqual([
       { kind: 'code_duplicate', accountId: IDS.receivables },
@@ -284,7 +268,7 @@ describe('a chart as a whole', () => {
     ]);
   });
 
-  it.failing('reports both accounts that hold the same role', () => {
+  it('reports both accounts that hold the same role', () => {
     const issues = findChartIssues(
       testChartWith(IDS.stock, { systemRole: 'ar.trade' }),
     );
@@ -294,7 +278,7 @@ describe('a chart as a whole', () => {
     ]);
   });
 
-  it.failing('reports a role on an account that has sub-accounts', () => {
+  it('reports a role on an account that has sub-accounts', () => {
     expect(
       findChartIssues(
         testChartWith(IDS.cash, { systemRole: 'mobile_money.main' }),
@@ -302,7 +286,7 @@ describe('a chart as a whole', () => {
     ).toEqual([{ kind: 'role_not_postable', accountId: IDS.cash }]);
   });
 
-  it.failing('reports a role on an archived account', () => {
+  it('reports a role on an archived account', () => {
     expect(
       findChartIssues(
         testChartWith(IDS.oldCosts, { systemRole: 'expense.cogs' }),
@@ -310,7 +294,7 @@ describe('a chart as a whole', () => {
     ).toEqual([{ kind: 'role_not_postable', accountId: IDS.oldCosts }]);
   });
 
-  it.failing('reports an active account beneath an archived one', () => {
+  it('reports an active account beneath an archived one', () => {
     const chart = [
       ...testChartWith(IDS.oldCosts, {}),
       testAccount({
@@ -323,7 +307,7 @@ describe('a chart as a whole', () => {
     expect(kindsOf(chart)).toContain('active_under_archived');
   });
 
-  it.failing('reports parents that lead round in a ring, however long', () => {
+  it('reports parents that lead round in a ring, however long', () => {
     // 13 → 12 → 13
     const pair = createTestChart().map((account) =>
       account.id === IDS.stock
@@ -342,7 +326,7 @@ describe('a chart as a whole', () => {
     ).toContain('parent_cycle');
   });
 
-  it.failing('ends, and reports, on a ring it was not started in', () => {
+  it('ends, and reports, on a ring it was not started in', () => {
     // 13 is beneath a ring it is not part of.
     const chart = [
       ...createTestChart().map((account) =>
@@ -364,7 +348,7 @@ describe('a chart as a whole', () => {
     expect(kindsOf(chart)).toContain('parent_cycle');
   });
 
-  it.failing('reports sub-accounts nested deeper than twelve levels', () => {
+  it('reports sub-accounts nested deeper than twelve levels', () => {
     const chain: Account[] = [];
     for (let level = 0; level <= 12; level += 1) {
       chain.push(
@@ -389,7 +373,7 @@ describe('a chart as a whole', () => {
     ).toEqual([]);
   });
 
-  it.failing('reports a chart with more accounts than are allowed', () => {
+  it('reports a chart with more accounts than are allowed', () => {
     const many = Array.from({ length: 5001 }, (_, n) =>
       testAccount({ id: `many-${n}`, code: `M${n}` }),
     );
@@ -398,7 +382,7 @@ describe('a chart as a whole', () => {
     ]);
   });
 
-  it.failing('reports every broken rule, not only the first', () => {
+  it('reports every broken rule, not only the first', () => {
     const chart = createTestChart().map((account) =>
       account.id === IDS.stock
         ? { ...account, code: 'bad code', subtype: 'x', currency: 'yen' }
@@ -416,74 +400,58 @@ describe('a branch and the chart', () => {
   const chart = createTestChart();
   const at = (id: string) => accountIn(chart, id);
 
-  it.failing(
-    'keeps a restricted account from branches it does not list',
-    () => {
-      expect(branchMayPostTo(chart, at(IDS.rent), TEST_BRANCH_2)).toBe(false);
-      expect(isVisibleInBranch(chart, at(IDS.rent), TEST_BRANCH_2)).toBe(false);
-    },
-  );
+  it('keeps a restricted account from branches it does not list', () => {
+    expect(branchMayPostTo(chart, at(IDS.rent), TEST_BRANCH_2)).toBe(false);
+    expect(isVisibleInBranch(chart, at(IDS.rent), TEST_BRANCH_2)).toBe(false);
+  });
 
-  it.failing('keeps a branch’s own account from every other branch', () => {
+  it('keeps a branch’s own account from every other branch', () => {
     expect(branchMayPostTo(chart, at(IDS.akwaTill), TEST_BRANCH_2)).toBe(false);
     expect(isVisibleInBranch(chart, at(IDS.akwaTill), TEST_BRANCH_2)).toBe(
       false,
     );
   });
 
-  it.failing(
-    'hides a hidden account, and everything beneath it, from a branch’s view',
-    () => {
-      expect(isVisibleInBranch(chart, at(IDS.equity), TEST_BRANCH_1)).toBe(
-        false,
-      );
-      // Retained earnings has no policy of its own: its parent's covers it.
-      expect(isVisibleInBranch(chart, at(IDS.retained), TEST_BRANCH_1)).toBe(
-        false,
-      );
-    },
-  );
+  it('hides a hidden account, and everything beneath it, from a branch’s view', () => {
+    expect(isVisibleInBranch(chart, at(IDS.equity), TEST_BRANCH_1)).toBe(false);
+    // Retained earnings has no policy of its own: its parent's covers it.
+    expect(isVisibleInBranch(chart, at(IDS.retained), TEST_BRANCH_1)).toBe(
+      false,
+    );
+  });
 
-  it.failing(
-    'applies a restriction to everything beneath the restricted account',
-    () => {
-      const deeper = [
-        ...chart.map((account) =>
-          account.id === IDS.rent ? { ...account, isPostable: false } : account,
-        ),
-        testAccount({
-          id: 'rent-shop',
-          code: '611',
-          type: 'EXPENSE',
-          parentId: IDS.rent,
-        }),
-      ];
-      const shop = accountIn(deeper, 'rent-shop');
-      expect(branchMayPostTo(deeper, shop, TEST_BRANCH_2)).toBe(false);
-      expect(
-        judgePosting(deeper, 'rent-shop', { branchId: TEST_BRANCH_2 }),
-      ).toEqual({ allowed: false, reason: 'branch' });
-    },
-  );
+  it('applies a restriction to everything beneath the restricted account', () => {
+    const deeper = [
+      ...chart.map((account) =>
+        account.id === IDS.rent ? { ...account, isPostable: false } : account,
+      ),
+      testAccount({
+        id: 'rent-shop',
+        code: '611',
+        type: 'EXPENSE',
+        parentId: IDS.rent,
+      }),
+    ];
+    const shop = accountIn(deeper, 'rent-shop');
+    expect(branchMayPostTo(deeper, shop, TEST_BRANCH_2)).toBe(false);
+    expect(
+      judgePosting(deeper, 'rent-shop', { branchId: TEST_BRANCH_2 }),
+    ).toEqual({ allowed: false, reason: 'branch' });
+  });
 
-  it.failing(
-    'does not let a branch add accounts where it has not been invited',
-    () => {
-      // Stock is open to every branch to use, but not to extend.
-      expect(branchMayExtend(chart, at(IDS.stock), TEST_BRANCH_1)).toBe(false);
-      // Rent is restricted to branch 1, and still not open to extending.
-      expect(branchMayExtend(chart, at(IDS.rent), TEST_BRANCH_1)).toBe(false);
-      // Equity is hidden from branches altogether.
-      expect(branchMayExtend(chart, at(IDS.equity), TEST_BRANCH_1)).toBe(false);
-      // Another branch's own till, though it is beneath an extendable account.
-      expect(branchMayExtend(chart, at(IDS.akwaTill), TEST_BRANCH_2)).toBe(
-        false,
-      );
-    },
-  );
+  it('does not let a branch add accounts where it has not been invited', () => {
+    // Stock is open to every branch to use, but not to extend.
+    expect(branchMayExtend(chart, at(IDS.stock), TEST_BRANCH_1)).toBe(false);
+    // Rent is restricted to branch 1, and still not open to extending.
+    expect(branchMayExtend(chart, at(IDS.rent), TEST_BRANCH_1)).toBe(false);
+    // Equity is hidden from branches altogether.
+    expect(branchMayExtend(chart, at(IDS.equity), TEST_BRANCH_1)).toBe(false);
+    // Another branch's own till, though it is beneath an extendable account.
+    expect(branchMayExtend(chart, at(IDS.akwaTill), TEST_BRANCH_2)).toBe(false);
+  });
 
   describe('posting a line', () => {
-    it.failing.each([
+    it.each([
       ['an account that does not exist', 'nowhere', TEST_BRANCH_1, 'not_found'],
       ['an archived account', IDS.oldCosts, TEST_BRANCH_1, 'archived'],
       ['an account with sub-accounts', IDS.cash, TEST_BRANCH_1, 'not_postable'],
@@ -501,7 +469,7 @@ describe('a branch and the chart', () => {
       });
     });
 
-    it.failing('is refused in a currency the account is not kept in', () => {
+    it('is refused in a currency the account is not kept in', () => {
       expect(
         judgePosting(chart, IDS.bank, {
           branchId: TEST_BRANCH_1,
@@ -510,24 +478,21 @@ describe('a branch and the chart', () => {
       ).toEqual({ allowed: false, reason: 'currency' });
     });
 
-    it.failing(
-      'says an archived account is archived before anything else about it',
-      () => {
-        const archivedParent = testChartWith(IDS.expenses, {
-          status: 'ARCHIVED',
-        });
-        expect(
-          judgePosting(archivedParent, IDS.expenses, {
-            branchId: TEST_BRANCH_1,
-          }),
-        ).toEqual({ allowed: false, reason: 'archived' });
-      },
-    );
+    it('says an archived account is archived before anything else about it', () => {
+      const archivedParent = testChartWith(IDS.expenses, {
+        status: 'ARCHIVED',
+      });
+      expect(
+        judgePosting(archivedParent, IDS.expenses, {
+          branchId: TEST_BRANCH_1,
+        }),
+      ).toEqual({ allowed: false, reason: 'archived' });
+    });
   });
 });
 
 describe('the made-up chart these tests break', () => {
-  it.failing('breaks no rule to begin with', () => {
+  it('breaks no rule to begin with', () => {
     expect(findChartIssues(createTestChart())).toEqual([]);
     expect(
       findChartIssues(createTestChart(), { codePattern: TEST_CODE_PATTERN }),

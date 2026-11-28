@@ -28,12 +28,11 @@ import {
  * country's template that breaks a rule, and a file a business imports
  * that cannot become a chart.
  *
- * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written
- * and reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written,
+ * reviewed and merged before the implementation (PR 42), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * Every chart, file and id here is invented.
  */
@@ -63,7 +62,7 @@ const extra = (overrides: Partial<TemplateAccount>): TemplateAccount => ({
 });
 
 describe('a chart from a template', () => {
-  it.failing.each([
+  it.each([
     [
       'two accounts with one code',
       templateWith((accounts) => [...accounts, extra({ code: '12' })]),
@@ -128,7 +127,7 @@ describe('a chart from a template', () => {
     });
   });
 
-  it.failing('is refused for a code that breaks the country’s pattern', () => {
+  it('is refused for a code that breaks the country’s pattern', () => {
     const template = templateWith((accounts) => [
       ...accounts,
       extra({ code: 'X19' }),
@@ -143,23 +142,20 @@ describe('a chart from a template', () => {
     ).toMatchObject({ issues: 1, first: 'code_pattern' });
   });
 
-  it.failing(
-    'gives an empty chart from an empty template, which then lacks every role',
-    () => {
-      // An empty chart breaks no rule of its own. What catches it is the
-      // check on roles: nothing can be posted anywhere.
-      const empty = templateWith(() => []);
-      const result = instantiateTemplate(empty, countingIds());
-      expect(result.ok).toBe(true);
-      expect(
-        missingRoles(result.ok ? result.value : [], ['cash.main']),
-      ).toEqual(['cash.main']);
-    },
-  );
+  it('gives an empty chart from an empty template, which then lacks every role', () => {
+    // An empty chart breaks no rule of its own. What catches it is the
+    // check on roles: nothing can be posted anywhere.
+    const empty = templateWith(() => []);
+    const result = instantiateTemplate(empty, countingIds());
+    expect(result.ok).toBe(true);
+    expect(missingRoles(result.ok ? result.value : [], ['cash.main'])).toEqual([
+      'cash.main',
+    ]);
+  });
 });
 
 describe('the roles a chart is missing', () => {
-  it.failing.each([
+  it.each([
     ['held by nobody', createTestChart(), 'inventory.goods'],
     [
       'held only by an archived account',
@@ -180,7 +176,7 @@ describe('the roles a chart is missing', () => {
     expect(missingRoles(chart, ['cash.main', role])).toEqual([role]);
   });
 
-  it.failing('are listed once each, in the order asked', () => {
+  it('are listed once each, in the order asked', () => {
     expect(
       missingRoles(createTestChart(), [
         'vat.output',
@@ -196,16 +192,13 @@ describe('proposing accounts for roles a chart lacks', () => {
   const propose = (chart = createTestChart(), roles = ['mobile_money.main']) =>
     proposeAccountsForRoles(TEST_CHART_TEMPLATE, chart, roles, countingIds());
 
-  it.failing(
-    'asks the person to choose when the template has no account for the role',
-    () => {
-      expect(propose(createTestChart(), ['vat.output'])).toEqual([
-        { role: 'vat.output', action: 'choose', reason: 'not_in_template' },
-      ]);
-    },
-  );
+  it('asks the person to choose when the template has no account for the role', () => {
+    expect(propose(createTestChart(), ['vat.output'])).toEqual([
+      { role: 'vat.output', action: 'choose', reason: 'not_in_template' },
+    ]);
+  });
 
-  it.failing.each([
+  it.each([
     ['holds another role', { systemRole: 'inventory.goods' }],
     ['is archived', { status: 'ARCHIVED' as const, isPostable: false }],
     ['is a branch’s own', { ownerBranchId: 'branch-x' }],
@@ -224,29 +217,23 @@ describe('proposing accounts for roles a chart lacks', () => {
     },
   );
 
-  it.failing(
-    'asks the person to choose when the account it would sit beneath is of another type',
-    () => {
-      // The business reused code 14 for an expense account.
-      const chart = testChartWith(IDS.rent, { code: '14' });
-      expect(propose(chart)).toEqual([
-        { role: 'mobile_money.main', action: 'choose', reason: 'code_in_use' },
-      ]);
-    },
-  );
+  it('asks the person to choose when the account it would sit beneath is of another type', () => {
+    // The business reused code 14 for an expense account.
+    const chart = testChartWith(IDS.rent, { code: '14' });
+    expect(propose(chart)).toEqual([
+      { role: 'mobile_money.main', action: 'choose', reason: 'code_in_use' },
+    ]);
+  });
 
-  it.failing(
-    'asks the person to choose when the account it would sit beneath holds a role',
-    () => {
-      // Code 14 is the receivables account here, which holds ar.trade: a
-      // sub-account would have to take that role over, which is not what
-      // was asked.
-      const chart = testChartWith(IDS.receivables, { code: '14' });
-      expect(propose(chart)).toEqual([
-        { role: 'mobile_money.main', action: 'choose', reason: 'code_in_use' },
-      ]);
-    },
-  );
+  it('asks the person to choose when the account it would sit beneath holds a role', () => {
+    // Code 14 is the receivables account here, which holds ar.trade: a
+    // sub-account would have to take that role over, which is not what
+    // was asked.
+    const chart = testChartWith(IDS.receivables, { code: '14' });
+    expect(propose(chart)).toEqual([
+      { role: 'mobile_money.main', action: 'choose', reason: 'code_in_use' },
+    ]);
+  });
 });
 
 describe('reading a chart from a CSV file', () => {
@@ -256,7 +243,7 @@ describe('reading a chart from a CSV file', () => {
     return failure?.details as { reason: string; line: number | null };
   };
 
-  it.failing.each([
+  it.each([
     ['nothing', ''],
     ['only blank lines', '\n \n\r\n'],
     ['something that is not text', 42],
@@ -265,20 +252,20 @@ describe('reading a chart from a CSV file', () => {
     expect(reasonOf(text)).toMatchObject({ reason: 'empty' });
   });
 
-  it.failing('refuses a file that is far too large to be a chart', () => {
+  it('refuses a file that is far too large to be a chart', () => {
     expect(
       reasonOf(`code,name,type\n${'x'.repeat(CHART_IMPORT_MAX_LENGTH)}`),
     ).toMatchObject({ reason: 'too_large' });
   });
 
-  it.failing('refuses a header with a column it does not know', () => {
+  it('refuses a header with a column it does not know', () => {
     expect(reasonOf('code,name,type,balance\n1,Assets,ASSET,0')).toEqual({
       reason: 'unknown_column',
       line: 1,
     });
   });
 
-  it.failing('refuses a header that names a column twice', () => {
+  it('refuses a header that names a column twice', () => {
     expect(reasonOf('code,name,type,Code\n1,Assets,ASSET,1')).toEqual({
       reason: 'duplicate_column',
       line: 1,
@@ -289,7 +276,7 @@ describe('reading a chart from a CSV file', () => {
     ).toMatchObject({ reason: 'duplicate_column' });
   });
 
-  it.failing.each([
+  it.each([
     ['the code', 'name,type\nAssets,ASSET'],
     ['the type', 'code,name\n1,Assets'],
     ['any name', 'code,type\n1,ASSET'],
@@ -298,26 +285,23 @@ describe('reading a chart from a CSV file', () => {
     expect(reasonOf(text)).toEqual({ reason: 'missing_column', line: 1 });
   });
 
-  it.failing('refuses a header with no rows beneath it', () => {
+  it('refuses a header with no rows beneath it', () => {
     expect(reasonOf('code,name,type\n')).toMatchObject({ reason: 'no_rows' });
   });
 
-  it.failing(
-    'refuses a row with more cells than there are columns, and says which line',
-    () => {
-      expect(
-        reasonOf('code,name,type\n1,Assets,ASSET\n10,Cash, till,ASSET'),
-      ).toEqual({ reason: 'too_many_cells', line: 3 });
-    },
-  );
+  it('refuses a row with more cells than there are columns, and says which line', () => {
+    expect(
+      reasonOf('code,name,type\n1,Assets,ASSET\n10,Cash, till,ASSET'),
+    ).toEqual({ reason: 'too_many_cells', line: 3 });
+  });
 
-  it.failing('refuses a quote that is never closed', () => {
+  it('refuses a quote that is never closed', () => {
     expect(reasonOf('code,name,type\n1,"Assets,ASSET')).toMatchObject({
       reason: 'quotes',
     });
   });
 
-  it.failing('refuses more rows than a chart may have accounts', () => {
+  it('refuses more rows than a chart may have accounts', () => {
     const rows = Array.from({ length: 5001 }, (_, n) => `${n},Account,ASSET`);
     expect(reasonOf(`code,name,type\n${rows.join('\n')}`)).toEqual({
       reason: 'too_many_rows',
@@ -326,7 +310,7 @@ describe('reading a chart from a CSV file', () => {
     });
   });
 
-  it.failing('never repeats a cell’s own text in the error', () => {
+  it('never repeats a cell’s own text in the error', () => {
     const failure = failureOf(
       parseChartCsv('code,name,type,secret_column\n1,Assets,ASSET,hunter2'),
     );
@@ -374,7 +358,7 @@ describe('turning the rows of a file into a chart', () => {
 
   const withLine = (line: string) => [...FILE, line];
 
-  it.failing.each([
+  it.each([
     [
       'a code used on two rows',
       '12,Again,Encore,ASSET,1,,,',
@@ -434,19 +418,14 @@ describe('turning the rows of a file into a chart', () => {
     expect(reasonOf(withLine(line))).toEqual({ reason, line: at });
   });
 
-  it.failing(
-    'refuses a role on an account that has sub-accounts in the file',
-    () => {
-      const lines = FILE.map((line) =>
-        line.startsWith('10,')
-          ? '10,Cash,Caisse,ASSET,1,CASH,bank.main,'
-          : line,
-      );
-      expect(reasonOf(lines)).toEqual({ reason: 'role_not_postable', line: 3 });
-    },
-  );
+  it('refuses a role on an account that has sub-accounts in the file', () => {
+    const lines = FILE.map((line) =>
+      line.startsWith('10,') ? '10,Cash,Caisse,ASSET,1,CASH,bank.main,' : line,
+    );
+    expect(reasonOf(lines)).toEqual({ reason: 'role_not_postable', line: 3 });
+  });
 
-  it.failing('refuses a code that breaks the country’s pattern', () => {
+  it('refuses a code that breaks the country’s pattern', () => {
     expect(
       reasonOf(withLine('ST13,Stock,Stocks,ASSET,1,,,'), {
         codePattern: TEST_CODE_PATTERN,
@@ -454,7 +433,7 @@ describe('turning the rows of a file into a chart', () => {
     ).toEqual({ reason: 'code_pattern', line: 8 });
   });
 
-  it.failing('refuses accounts whose parents lead round in a ring', () => {
+  it('refuses accounts whose parents lead round in a ring', () => {
     const lines = [
       FILE[0] as string,
       '1,Assets,Actifs,ASSET,2,,,',
@@ -463,29 +442,23 @@ describe('turning the rows of a file into a chart', () => {
     expect(reasonOf(lines)).toMatchObject({ reason: 'parent_cycle' });
   });
 
-  it.failing(
-    'refuses a mapping that names a role nobody registered, or an account not in the file',
-    () => {
-      expect(
-        reasonOf(FILE, { roleMapping: { 'stock.imaginary': '12' } }),
-      ).toMatchObject({ reason: 'role_unknown' });
-      expect(
-        reasonOf(FILE, { roleMapping: { 'ar.trade': '999' } }),
-      ).toMatchObject({ reason: 'role_account_missing' });
-    },
-  );
+  it('refuses a mapping that names a role nobody registered, or an account not in the file', () => {
+    expect(
+      reasonOf(FILE, { roleMapping: { 'stock.imaginary': '12' } }),
+    ).toMatchObject({ reason: 'role_unknown' });
+    expect(
+      reasonOf(FILE, { roleMapping: { 'ar.trade': '999' } }),
+    ).toMatchObject({ reason: 'role_account_missing' });
+  });
 
-  it.failing(
-    'refuses a mapping that puts a role on an account with sub-accounts',
-    () => {
-      expect(reasonOf(FILE, { roleMapping: { 'ar.trade': '10' } })).toEqual({
-        reason: 'role_not_postable',
-        line: 3,
-      });
-    },
-  );
+  it('refuses a mapping that puts a role on an account with sub-accounts', () => {
+    expect(reasonOf(FILE, { roleMapping: { 'ar.trade': '10' } })).toEqual({
+      reason: 'role_not_postable',
+      line: 3,
+    });
+  });
 
-  it.failing('refuses a mapping that puts two roles on one account', () => {
+  it('refuses a mapping that puts two roles on one account', () => {
     // One account holds one role: the second mapping replaces the first,
     // leaving ar.trade unheld, which the products need.
     const failure = failureOf(
@@ -498,7 +471,7 @@ describe('turning the rows of a file into a chart', () => {
     expect(failure?.details).toEqual({ count: 1, first: 'ar.trade' });
   });
 
-  it.failing('refuses no rows', () => {
+  it('refuses no rows', () => {
     expect(
       failureOf(
         planChartImport([], { newId: countingIds(), requiredRoles: [] }),
@@ -507,20 +480,17 @@ describe('turning the rows of a file into a chart', () => {
   });
 
   describe('when the business’s products need roles', () => {
-    it.failing(
-      'refuses a chart that leaves one without an account, and says how many',
-      () => {
-        const failure = failureOf(
-          plan(FILE, {
-            requiredRoles: ['cash.main', 'ar.trade', 'bank.main'],
-          }),
-        );
-        expect(failure?.code).toBe(ACCOUNT_ERRORS.IMPORT_ROLES_UNMAPPED);
-        expect(failure?.details).toEqual({ count: 2, first: 'ar.trade' });
-      },
-    );
+    it('refuses a chart that leaves one without an account, and says how many', () => {
+      const failure = failureOf(
+        plan(FILE, {
+          requiredRoles: ['cash.main', 'ar.trade', 'bank.main'],
+        }),
+      );
+      expect(failure?.code).toBe(ACCOUNT_ERRORS.IMPORT_ROLES_UNMAPPED);
+      expect(failure?.details).toEqual({ count: 2, first: 'ar.trade' });
+    });
 
-    it.failing('lists the roles still to map, for the screen that asks', () => {
+    it('lists the roles still to map, for the screen that asks', () => {
       expect(
         unmappedRoles(rowsOf(), { 'ar.trade': '12' }, [
           'cash.main',
@@ -531,67 +501,53 @@ describe('turning the rows of a file into a chart', () => {
       ).toEqual(['bank.main', 'vat.output']);
     });
 
-    it.failing(
-      'does not count a role the mapping moved off the account the file gave it to',
-      () => {
-        // The file puts cash.main on 101; the mapping moves it to 12. It is
-        // then held once, by 12, and 101 holds nothing.
-        const moved = plan(FILE, {
-          roleMapping: { 'cash.main': '12' },
-          requiredRoles: ['cash.main'],
-        });
-        expect(moved.ok).toBe(true);
-        if (moved.ok) {
-          expect(
-            moved.value
-              .filter((account) => account.systemRole === 'cash.main')
-              .map((account) => account.code),
-          ).toEqual(['12']);
-        }
-      },
-    );
+    it('does not count a role the mapping moved off the account the file gave it to', () => {
+      // The file puts cash.main on 101; the mapping moves it to 12. It is
+      // then held once, by 12, and 101 holds nothing.
+      const moved = plan(FILE, {
+        roleMapping: { 'cash.main': '12' },
+        requiredRoles: ['cash.main'],
+      });
+      expect(moved.ok).toBe(true);
+      if (moved.ok) {
+        expect(
+          moved.value
+            .filter((account) => account.systemRole === 'cash.main')
+            .map((account) => account.code),
+        ).toEqual(['12']);
+      }
+    });
   });
 
   describe('suggesting which account could hold a role', () => {
-    it.failing(
-      'suggests nothing for a role whose template code is not in the file',
-      () => {
-        expect(
-          suggestRoleMapping(rowsOf(), TEST_CHART_TEMPLATE, [
-            'mobile_money.main',
-          ]),
-        ).toEqual({});
-      },
-    );
+    it('suggests nothing for a role whose template code is not in the file', () => {
+      expect(
+        suggestRoleMapping(rowsOf(), TEST_CHART_TEMPLATE, [
+          'mobile_money.main',
+        ]),
+      ).toEqual({});
+    });
 
-    it.failing(
-      'does not suggest an account that has sub-accounts in the file',
-      () => {
-        // The template puts ar.trade on 12. Here 12 is a parent.
-        const lines = withLine(
-          '121,Local customers,Clients locaux,ASSET,12,,,',
-        );
-        expect(
-          suggestRoleMapping(rowsOf(lines), TEST_CHART_TEMPLATE, ['ar.trade']),
-        ).toEqual({});
-      },
-    );
+    it('does not suggest an account that has sub-accounts in the file', () => {
+      // The template puts ar.trade on 12. Here 12 is a parent.
+      const lines = withLine('121,Local customers,Clients locaux,ASSET,12,,,');
+      expect(
+        suggestRoleMapping(rowsOf(lines), TEST_CHART_TEMPLATE, ['ar.trade']),
+      ).toEqual({});
+    });
 
-    it.failing(
-      'does not suggest an account the file already gives another role',
-      () => {
-        const lines = FILE.map((line) =>
-          line.startsWith('12,')
-            ? '12,Receivables,Clients,ASSET,1,AR,inventory.goods,'
-            : line,
-        );
-        expect(
-          suggestRoleMapping(rowsOf(lines), TEST_CHART_TEMPLATE, ['ar.trade']),
-        ).toEqual({});
-      },
-    );
+    it('does not suggest an account the file already gives another role', () => {
+      const lines = FILE.map((line) =>
+        line.startsWith('12,')
+          ? '12,Receivables,Clients,ASSET,1,AR,inventory.goods,'
+          : line,
+      );
+      expect(
+        suggestRoleMapping(rowsOf(lines), TEST_CHART_TEMPLATE, ['ar.trade']),
+      ).toEqual({});
+    });
 
-    it.failing('does not suggest for a role the file already places', () => {
+    it('does not suggest for a role the file already places', () => {
       expect(
         suggestRoleMapping(rowsOf(), TEST_CHART_TEMPLATE, ['cash.main']),
       ).toEqual({});
