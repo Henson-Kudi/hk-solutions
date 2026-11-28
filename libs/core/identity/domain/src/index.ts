@@ -1,6 +1,7 @@
 export * from './lib/access';
 export * from './lib/errors';
 export * from './lib/identifier';
+export * from './lib/invite';
 export * from './lib/otp';
 export * from './lib/passkey';
 export * from './lib/password-policy';

@@ -63,7 +63,11 @@ describe('session token codec', () => {
     const refresh = codec.generate('refresh');
     expect(access).toMatch(/^hka_[A-Za-z0-9_-]{43}$/);
     expect(refresh).toMatch(/^hkr_[A-Za-z0-9_-]{43}$/);
-    expect(TOKEN_PREFIXES).toEqual({ access: 'hka_', refresh: 'hkr_' });
+    expect(TOKEN_PREFIXES).toEqual({
+      access: 'hka_',
+      refresh: 'hkr_',
+      invite: 'hki_',
+    });
     // 43 base64url characters carry exactly 32 bytes.
     expect(Buffer.from(access.slice(4), 'base64url')).toHaveLength(32);
   });

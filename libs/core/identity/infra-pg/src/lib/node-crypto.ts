@@ -167,7 +167,11 @@ export const TOKEN_BYTES = 32;
  * The start of each kind of token. It lets a person, and a secret scanner,
  * recognise a token that turns up somewhere it should not be.
  */
-export const TOKEN_PREFIXES = { access: 'hka_', refresh: 'hkr_' } as const;
+export const TOKEN_PREFIXES = {
+  access: 'hka_',
+  refresh: 'hkr_',
+  invite: 'hki_',
+} as const;
 
 /**
  * Session tokens for production: 256 random bits from the operating

@@ -2,6 +2,7 @@ import type { SystemRoleKey } from '@hk/contracts/permissions';
 import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
   Identifier,
+  Invite,
   Membership,
   OtpChallenge,
   OtpPurpose,
@@ -221,9 +222,9 @@ export interface PasswordAttemptsRepository {
   clear(userId: string): Promise<void>;
 }
 
-export type TokenKind = 'access' | 'refresh';
+export type TokenKind = 'access' | 'refresh' | 'invite';
 
-/** Makes session tokens and their stored form. */
+/** Makes session and invite tokens and their stored form. */
 export interface TokenCodec {
   /** A new token: at least 256 bits from a secure random source. */
   generate(kind: TokenKind): string;
@@ -474,4 +475,64 @@ export interface AccessAuditEvent {
  */
 export interface AccessAudit {
   record(scope: BusinessScope, event: AccessAuditEvent): Promise<void>;
+}
+
+// ── Invites ─────────────────────────────────────────────────────────────────
+
+/**
+ * The invites of the current business. Every implementation passes
+ * inviteRepositoryConformance. Calls run inside AccessUnitOfWork.tenant.
+ */
+export interface InviteRepository {
+  /**
+   * Stores an invite. Rejects with IDENTITY_INVITE_EXISTS when the business
+   * already has a pending invite for the same identifier.
+   */
+  create(invite: Invite): Promise<void>;
+  findById(inviteId: string): Promise<Invite | null>;
+  /** The pending invite for the identifier, expired or not, or null. */
+  findPendingFor(identifier: Identifier): Promise<Invite | null>;
+  /** Every invite of the business, whatever its status, newest first. */
+  list(): Promise<Invite[]>;
+  /** How many invites are pending and not yet expired at `now`. */
+  countWaiting(now: string): Promise<number>;
+  /** How many invites were made at or after `since`, whatever became of them. */
+  countCreatedSince(since: string): Promise<number>;
+  /** As RoleRepository.update: saves at the next version, or rejects when it moved. */
+  update(invite: Invite): Promise<Invite>;
+}
+
+/** Where a token leads: a business and one of its invites. Nothing else. */
+export interface InvitePointer {
+  tokenHash: string;
+  tenantId: string;
+  businessId: string;
+  inviteId: string;
+}
+
+/**
+ * Finds the business an invite link belongs to. A link is opened before any
+ * business is chosen, so, like the membership directory, this is kept
+ * outside the businesses and holds the least that answers the question: no
+ * phone number, no email, no role.
+ *
+ * `put` and `removeForInvite` are called inside AccessUnitOfWork.tenant, in
+ * the same unit as the invite they point to. `find` is called inside
+ * AccessUnitOfWork.system. A pointer only says where to look: the invite
+ * itself, read inside its business, decides.
+ *
+ * Every implementation passes inviteTokenDirectoryConformance.
+ */
+export interface InviteTokenDirectory {
+  /** Adds the pointer, replacing any earlier one for the same invite. */
+  put(pointer: InvitePointer): Promise<void>;
+  /** Removes the pointer of one of this business's invites. Does nothing when there is none. */
+  removeForInvite(inviteId: string): Promise<void>;
+  find(tokenHash: string): Promise<InvitePointer | null>;
+}
+
+/** The names of businesses, for messages. Answered by core/tenancy when it exists. */
+export interface BusinessNames {
+  /** The name the business trades under, or null when it is not known. */
+  nameOf(scope: BusinessScope): Promise<string | null>;
 }

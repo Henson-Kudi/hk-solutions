@@ -17,7 +17,6 @@ import {
   parseBranchScope,
   parseRoleName,
   parseRolePermissions,
-  permissionsBeyond,
   permissionsHeld,
   roleNameKey,
   type Access,
@@ -26,11 +25,17 @@ import {
   type Membership,
   type Role,
 } from '@hk/core/identity/domain';
-import type { Clock, DomainError } from '@hk/platform/universal';
-import { identityFailure } from './otp-flow';
+import type { Clock } from '@hk/platform/universal';
+import {
+  conflict,
+  createAccessCore,
+  denied,
+  forbidden,
+  notFound,
+  type Acting,
+} from './access-core';
 import type {
   AccessAudit,
-  AccessAuditEvent,
   AccessUnitOfWork,
   BusinessScope,
   MembershipDirectory,
@@ -85,11 +90,7 @@ export interface MemberSummary {
   joinedAt: string;
 }
 
-/** Who is acting, and in which business. Every managing use case takes this. */
-export interface Acting {
-  scope: BusinessScope;
-  actorUserId: string;
-}
+export type { Acting } from './access-core';
 
 export interface AccessOptions {
   users: UserRepository;
@@ -172,29 +173,6 @@ export interface AccessService {
   removeMember(input: Acting & { membershipId: string }): Promise<Membership>;
 }
 
-const denied = (): DomainError =>
-  identityFailure(
-    IDENTITY_ERRORS.ACCESS_DENIED,
-    'You do not have access to do this.',
-    undefined,
-    'forbidden',
-  );
-
-const notFound = (code: string, what: string): DomainError =>
-  identityFailure(code, `The ${what} was not found.`, undefined, 'not-found');
-
-const conflict = (
-  code: string,
-  message: string,
-  details?: Record<string, string | number | boolean | null>,
-): DomainError => identityFailure(code, message, details, 'conflict');
-
-const forbidden = (
-  code: string,
-  message: string,
-  details?: Record<string, string | number | boolean | null>,
-): DomainError => identityFailure(code, message, details, 'forbidden');
-
 export const createAccess = (options: AccessOptions): AccessService => {
   const {
     users,
@@ -208,62 +186,24 @@ export const createAccess = (options: AccessOptions): AccessService => {
     newId,
   } = options;
 
-  const nowIso = (): string => clock.now().toISOString();
-
-  const record = async (
-    scope: BusinessScope,
-    event: AccessAuditEvent,
-  ): Promise<void> => {
-    if (audit) await audit.record(scope, event);
-  };
-
-  /**
-   * The acting member, checked: an active member of this business whose
-   * role holds `needed`. Runs inside the business's unit of work.
-   */
-  const actorIn = async (
-    acting: Acting,
-    needed: Permission,
-  ): Promise<{ membership: Membership; role: Role; granted: string[] }> => {
-    const membership = await memberships.findByUser(acting.actorUserId);
-    const role =
-      membership && membership.status === 'active'
-        ? await roles.findById(membership.roleId)
-        : null;
-    if (!membership || !role) throw denied();
-    const held = permissionsHeld(
-      role,
-      await entitlements.enabledProducts(acting.scope),
-    );
-    if (!held.includes(needed)) throw denied();
-    return { membership, role, granted: grantedBy(role) };
-  };
-
-  /** Refuses when `wanted` has a permission the actor does not hold. */
-  const mustNotExceed = (
-    granted: readonly string[],
-    wanted: readonly string[],
-  ): void => {
-    const beyond = permissionsBeyond(granted, wanted);
-    if (beyond.length > 0) {
-      throw forbidden(
-        IDENTITY_ERRORS.PERMISSION_EXCEEDS_OWN,
-        'You cannot give, or act on, access greater than your own.',
-        { permissions: beyond.length },
-      );
-    }
-  };
-
-  const setDirectory = (
-    scope: BusinessScope,
-    membership: Membership,
-  ): Promise<void> =>
-    directory.set({
-      userId: membership.userId,
-      tenantId: scope.tenantId,
-      businessId: scope.businessId,
-      active: membership.status === 'active',
-    });
+  const core = createAccessCore({
+    roles,
+    memberships,
+    directory,
+    entitlements,
+    audit,
+    clock,
+    newId,
+  });
+  const {
+    nowIso,
+    record,
+    actorIn,
+    mustNotExceed,
+    setDirectory,
+    assignableRole,
+    admit,
+  } = core;
 
   const provisionBusiness: AccessService['provisionBusiness'] = async (
     input,
@@ -557,23 +497,6 @@ export const createAccess = (options: AccessOptions): AccessService => {
     }));
   };
 
-  /** A role that may be handed to a member by this actor. */
-  const assignableRole = async (
-    roleId: string,
-    granted: readonly string[],
-  ): Promise<Role> => {
-    const role = await roles.findById(roleId);
-    if (!role) throw notFound(IDENTITY_ERRORS.ROLE_NOT_FOUND, 'role');
-    if (isOwnerRole(role)) {
-      throw forbidden(
-        IDENTITY_ERRORS.OWNER_PROTECTED,
-        'Nobody can be made owner by giving them the owner role.',
-      );
-    }
-    mustNotExceed(granted, role.permissions);
-    return role;
-  };
-
   const addMember: AccessService['addMember'] = async (input) => {
     const branches = parseBranchScope(input.branchIds);
     if (!branches.ok) throw branches.error;
@@ -585,40 +508,12 @@ export const createAccess = (options: AccessOptions): AccessService => {
     return unitOfWork.tenant(input.scope, async () => {
       const actor = await actorIn(input, 'members:invite');
       const role = await assignableRole(input.roleId, actor.granted);
-      const existing = await memberships.findByUser(input.userId);
-      if (existing && existing.status !== 'removed') {
-        throw conflict(
-          IDENTITY_ERRORS.MEMBER_EXISTS,
-          'This person is already a member of the business.',
-        );
-      }
-      const membership = existing
-        ? await memberships.update({
-            ...existing,
-            roleId: role.id,
-            branchIds: branches.value,
-            status: 'active',
-            joinedAt: nowIso(),
-          })
-        : {
-            id: newId(),
-            userId: input.userId,
-            roleId: role.id,
-            branchIds: branches.value,
-            status: 'active' as const,
-            joinedAt: nowIso(),
-            version: 1,
-          };
-      if (!existing) await memberships.create(membership);
-      await setDirectory(input.scope, membership);
-      await record(input.scope, {
-        actorUserId: input.actorUserId,
-        action: 'create',
-        entityType: 'core.membership',
-        entityId: membership.id,
-        details: { userId: membership.userId, roleId: role.id },
+      return admit(input.scope, {
+        userId: input.userId,
+        role,
+        branchIds: branches.value,
+        recordedAs: input.actorUserId,
       });
-      return membership;
     });
   };
 

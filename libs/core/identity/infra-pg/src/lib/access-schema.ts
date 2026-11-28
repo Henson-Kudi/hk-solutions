@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   primaryKey,
   text,
   timestamp,
@@ -13,20 +14,25 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /**
- * The access tables: the roles and memberships of each business, and the
- * directory of who belongs to which business.
+ * The access tables: the roles, memberships and invites of each business,
+ * the directory of who belongs to which business, and the one that says
+ * which business an invite link belongs to.
  *
  *   export const access = accessTables(core);
  *
  * Needs Henson's line-by-line review, like every table definition that
  * becomes a migration.
  *
- * `roles` and `memberships` ARE tenant-scoped: they have the tenant columns
- * and the row-level security policy, and are reached through
- * ScopedRepository. What a person may do in a business, and who works
- * there, is that business's data.
+ * `roles`, `memberships` and `invites` ARE tenant-scoped: they have the
+ * tenant columns and the row-level security policy, and are reached through
+ * ScopedRepository. What a person may do in a business, who works there,
+ * and whom it has invited, is that business's data.
  *
- * `user_businesses` is NOT, on purpose, and is the only one. It answers the
+ * `user_businesses` and `invite_tokens` are NOT, on purpose, and are the
+ * only two. Each answers a question that has to be asked before a business
+ * is chosen, and holds the least that answers it.
+ *
+ * `user_businesses` answers the
  * question that has to be asked before a business is chosen: "which
  * businesses may this person enter?". Row-level security hides every
  * business's rows until one is chosen, so that question cannot be answered
@@ -35,6 +41,12 @@ import {
  * No role, no permission, no branch. It is written in the same transaction
  * as the membership it mirrors, and it only ever says where to look: the
  * membership itself decides.
+ *
+ * `invite_tokens` answers "which business does this invite link belong
+ * to?": the hash of the link's token, the business, and the invite's id. No
+ * phone number, no email, no role. It is written in the same transaction as
+ * the invite, and it only says where to look: the invite itself, read
+ * inside its business, decides.
  */
 export const accessTables = (schema: PgSchema) => {
   const roles = schema.table(
@@ -129,14 +141,104 @@ export const accessTables = (schema: PgSchema) => {
     ],
   );
 
-  return { roles, memberships, userBusinesses };
+  const invites = schema.table(
+    'invites',
+    {
+      ...tenantColumns,
+      /** Who is invited: "phone" or "email", and the number or address. */
+      identifierKind: text('identifier_kind').notNull(),
+      identifierValue: text('identifier_value').notNull(),
+      /** The role offered. Not a foreign key, as in memberships. */
+      roleId: uuid('role_id').notNull(),
+      /** The branches offered. Null means every branch. */
+      branchIds: uuid('branch_ids').array(),
+      /** "pending", "accepted" or "cancelled". */
+      status: text('status').notNull(),
+      /** The member who answers for the invite: whoever sent it last. */
+      invitedBy: uuid('invited_by').notNull(),
+      /** SHA-256 of the token in the link, in hex. The token is never stored. */
+      tokenHash: text('token_hash').notNull(),
+      invitedAt: timestamp('invited_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      expiresAt: timestamp('expires_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** Null when the last send reached nobody. */
+      lastSentAt: timestamp('last_sent_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+      sendCount: integer('send_count').notNull(),
+      acceptedBy: uuid('accepted_by'),
+      acceptedAt: timestamp('accepted_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+    },
+    (table) => [
+      // One waiting invite per phone number or email in a business. Settled
+      // ones are kept as a record and do not block a new invite.
+      uniqueIndex('invites_business_pending_uq')
+        .on(table.businessId, table.identifierKind, table.identifierValue)
+        .where(sql`${table.status} = 'pending'`),
+      index('invites_business_invited_at_idx').on(
+        table.businessId,
+        table.invitedAt,
+      ),
+      check(
+        'invites_status',
+        sql`${table.status} in ('pending', 'accepted', 'cancelled')`,
+      ),
+      check(
+        'invites_identifier_kind',
+        sql`${table.identifierKind} in ('phone', 'email')`,
+      ),
+      check(
+        'invites_branches',
+        sql`${table.branchIds} is null or cardinality(${table.branchIds}) > 0`,
+      ),
+      check('invites_send_count', sql`${table.sendCount} >= 1`),
+      // Accepted means by someone, at some time; anything else means neither.
+      check(
+        'invites_accepted',
+        sql`(${table.status} = 'accepted') = (${table.acceptedBy} is not null) and (${table.status} = 'accepted') = (${table.acceptedAt} is not null)`,
+      ),
+      ...tenantIsolation('invites', table),
+    ],
+  );
+
+  const inviteTokens = schema.table(
+    'invite_tokens',
+    {
+      /** SHA-256 of the token, in hex. One token leads to one invite. */
+      tokenHash: text('token_hash').primaryKey(),
+      tenantId: uuid('tenant_id').notNull(),
+      businessId: uuid('business_id').notNull(),
+      inviteId: uuid('invite_id').notNull(),
+      createdAt: timestamp('created_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      // One live link per invite: sending again replaces it.
+      uniqueIndex('invite_tokens_invite_uq').on(table.inviteId),
+    ],
+  );
+
+  return { roles, memberships, userBusinesses, invites, inviteTokens };
 };
 
 export type AccessTables = ReturnType<typeof accessTables>;
 
 /**
- * The one access table that is global, as a "table" name for the tenancy
- * schema check's exempt list. `roles` and `memberships` are not on it and
- * must never be.
+ * The two access tables that are global, as "table" names for the tenancy
+ * schema check's exempt list. `roles`, `memberships` and `invites` are not
+ * on it and must never be.
  */
-export const ACCESS_GLOBAL_TABLES = ['user_businesses'] as const;
+export const ACCESS_GLOBAL_TABLES = [
+  'user_businesses',
+  'invite_tokens',
+] as const;

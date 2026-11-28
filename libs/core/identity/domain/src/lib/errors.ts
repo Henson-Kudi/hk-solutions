@@ -89,6 +89,28 @@ export const IDENTITY_ERRORS = {
   SELF_CHANGE_FORBIDDEN: 'IDENTITY_SELF_CHANGE_FORBIDDEN',
   /** Someone else changed the role or membership first. Read it again and retry. */
   CHANGED_MEANWHILE: 'IDENTITY_CHANGED_MEANWHILE',
+  /**
+   * The invite cannot be used: the link is unknown, was cancelled or already
+   * used, or the member who sent it may no longer invite. One code for all.
+   */
+  INVITE_INVALID: 'IDENTITY_INVITE_INVALID',
+  /** The invite is past its time. The business can send it again. */
+  INVITE_EXPIRED: 'IDENTITY_INVITE_EXPIRED',
+  /**
+   * The signed-in account has not verified the phone number or email the
+   * invite was sent to. Details carry which kind it was.
+   */
+  INVITE_NOT_FOR_YOU: 'IDENTITY_INVITE_NOT_FOR_YOU',
+  /** The business has no such invite. */
+  INVITE_NOT_FOUND: 'IDENTITY_INVITE_NOT_FOUND',
+  /** An invite to this phone number or email is already waiting. */
+  INVITE_EXISTS: 'IDENTITY_INVITE_EXISTS',
+  /** Too many invites are waiting, or too many were made today. */
+  INVITE_LIMIT: 'IDENTITY_INVITE_LIMIT',
+  /** The invite was sent a moment ago. Details carry retryAfterSeconds. */
+  INVITE_RESEND_TOO_SOON: 'IDENTITY_INVITE_RESEND_TOO_SOON',
+  /** The invite has been sent as often as is allowed. Cancel it and make a new one. */
+  INVITE_RESEND_LIMIT: 'IDENTITY_INVITE_RESEND_LIMIT',
 } as const;
 
 export type IdentityErrorCode =
