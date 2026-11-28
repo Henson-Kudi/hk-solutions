@@ -1,6 +1,18 @@
-import type { Result } from '@hk/platform/universal';
-import type { JournalDraft, JournalEntry, LedgerContext } from './journal';
-import { notImplemented } from './not-implemented';
+import {
+  Decimal,
+  DomainError,
+  err,
+  parseLocalDate,
+  type Result,
+} from '@hk/platform/universal';
+import { LEDGER_ERRORS } from './errors';
+import {
+  validateJournal,
+  type JournalDraft,
+  type JournalEntry,
+  type LedgerContext,
+} from './journal';
+import { judgePostingDate } from './periods';
 
 /**
  * Reversing a journal.
@@ -10,6 +22,12 @@ import { notImplemented } from './not-implemented';
  * leave every account as it was, and the history shows both.
  */
 
+const failure = (
+  code: string,
+  message: string,
+  details?: Record<string, string | number | boolean | null>,
+): DomainError => new DomainError(code, message, { details });
+
 /**
  * Plans the journal that reverses another.
  *
@@ -18,7 +36,7 @@ import { notImplemented } from './not-implemented';
  * reversal is dated on or after the journal it reverses, and is checked as
  * any journal is: its date must be open and its accounts still usable.
  */
-export const planReversal: (
+export const planReversal = (
   journal: JournalEntry,
   input: {
     postingDate: unknown;
@@ -28,4 +46,56 @@ export const planReversal: (
     reversedBy: string | null;
   },
   context: LedgerContext,
-) => Result<JournalDraft> = () => notImplemented();
+): Result<JournalDraft> => {
+  const invalid = (reason: string) =>
+    err(
+      failure(
+        LEDGER_ERRORS.REVERSAL_INVALID,
+        'The journal cannot be reversed this way.',
+        { reason },
+      ),
+    );
+  if (input.reversedBy !== null) {
+    return err(
+      failure(
+        LEDGER_ERRORS.ALREADY_REVERSED,
+        'This journal has already been reversed.',
+      ),
+    );
+  }
+  if (journal.reversalOf !== undefined) return invalid('is_a_reversal');
+
+  const date =
+    typeof input.postingDate === 'string'
+      ? parseLocalDate(input.postingDate)
+      : null;
+  if (!date || !date.ok) return invalid('date_invalid');
+  if (date.value < journal.postingDate) return invalid('before_original');
+  if (typeof input.eventId !== 'string' || input.eventId.trim() === '') {
+    return invalid('event_missing');
+  }
+
+  const period = judgePostingDate(date.value, context).period;
+  const draft: JournalDraft = {
+    journalType: journal.journalType,
+    postingDate: date.value,
+    documentDate: journal.documentDate,
+    periodId: period?.id ?? '',
+    source: {
+      product: 'core',
+      documentType: 'journal.reversal',
+      documentId: journal.id,
+      eventId: input.eventId,
+    },
+    currency: journal.currency,
+    exchangeRate: journal.exchangeRate,
+    lines: journal.lines.map((line) => ({
+      ...line,
+      debit: line.credit,
+      credit: line.debit,
+      amountTxn: Decimal.from(line.amountTxn).negated().toString(),
+    })),
+    reversalOf: journal.id,
+  };
+  return validateJournal(draft, context);
+};

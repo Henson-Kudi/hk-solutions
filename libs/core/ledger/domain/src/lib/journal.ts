@@ -1,7 +1,17 @@
-import type { Chart } from '@hk/core/accounts/domain';
-import type { Result } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
-import type { PostingDates } from './periods';
+import { judgePosting, type Chart } from '@hk/core/accounts/domain';
+import {
+  Decimal,
+  DomainError,
+  LINE_SCALE,
+  err,
+  minorUnitsOf,
+  ok,
+  parseCurrencyCode,
+  parseLocalDate,
+  type Result,
+} from '@hk/platform/universal';
+import { LEDGER_ERRORS } from './errors';
+import { judgePostingDate, type PostingDates } from './periods';
 
 /**
  * A journal: the only thing the ledger holds.
@@ -144,6 +154,25 @@ export interface JournalIssue {
   line: number | null;
 }
 
+const ACCOUNT_ISSUE = {
+  not_found: 'account_not_found',
+  archived: 'account_archived',
+  not_postable: 'account_not_postable',
+  branch: 'branch_not_allowed',
+  currency: 'currency_mismatch',
+} as const;
+
+/** A decimal that is zero or more, with no more decimals than `scale`. */
+const amountOf = (value: unknown, scale: number): Decimal | null => {
+  if (typeof value !== 'string') return null;
+  const parsed = Decimal.parse(value);
+  if (!parsed.ok) return null;
+  return parsed.value.decimalPlaces() <= scale ? parsed.value : null;
+};
+
+const filled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
+
 /**
  * Every rule a journal breaks. An empty list means it can be posted.
  *
@@ -151,17 +180,155 @@ export interface JournalIssue {
  * event and on one an accountant enters by hand: nothing reaches the ledger
  * without passing them.
  */
-export const findJournalIssues: (
+export const findJournalIssues = (
   draft: JournalDraft,
   context: LedgerContext,
-) => JournalIssue[] = () => notImplemented();
+): JournalIssue[] => {
+  const issues: JournalIssue[] = [];
+  const report = (kind: JournalIssueKind, line: number | null = null) =>
+    issues.push({ kind, line });
+
+  if (!JOURNAL_TYPES.includes(draft.journalType)) report('type_unknown');
+  const source = draft.source as Partial<JournalSource> | undefined;
+  if (
+    !source ||
+    !filled(source.product) ||
+    !filled(source.documentType) ||
+    !filled(source.documentId) ||
+    !filled(source.eventId)
+  ) {
+    report('source_invalid');
+  }
+
+  const currency =
+    typeof draft.currency === 'string'
+      ? parseCurrencyCode(draft.currency)
+      : null;
+  if (!currency || !currency.ok) report('currency_invalid');
+  const functional = parseCurrencyCode(context.functionalCurrency);
+  const scale = functional.ok ? minorUnitsOf(functional.value) : 0;
+
+  const rate =
+    typeof draft.exchangeRate === 'string'
+      ? Decimal.parse(draft.exchangeRate)
+      : null;
+  if (
+    !rate ||
+    !rate.ok ||
+    !rate.value.isPositive() ||
+    (draft.currency === context.functionalCurrency &&
+      !rate.value.equals(Decimal.ONE))
+  ) {
+    report('rate_invalid');
+  }
+
+  const lines = Array.isArray(draft.lines) ? draft.lines : [];
+  if (lines.length < JOURNAL_RULES.minLines) report('too_few_lines');
+  if (lines.length > JOURNAL_RULES.maxLines) report('too_many_lines');
+
+  let debits = Decimal.ZERO;
+  let credits = Decimal.ZERO;
+  let amountsSound = true;
+  lines.forEach((line, index) => {
+    const at = index + 1;
+    const debit = amountOf(line.debit, scale);
+    const credit = amountOf(line.credit, scale);
+    const txn =
+      typeof line.amountTxn === 'string' ? Decimal.parse(line.amountTxn) : null;
+    if (
+      !debit ||
+      !credit ||
+      debit.isNegative() ||
+      credit.isNegative() ||
+      !txn ||
+      !txn.ok ||
+      txn.value.decimalPlaces() > LINE_SCALE
+    ) {
+      report('amount_invalid', at);
+      amountsSound = false;
+    } else {
+      if (debit.isPositive() === credit.isPositive()) {
+        report('one_side_only', at);
+        amountsSound = false;
+      } else if (
+        (debit.isPositive() && txn.value.isNegative()) ||
+        (credit.isPositive() && txn.value.isPositive())
+      ) {
+        report('txn_sign', at);
+      }
+      debits = debits.plus(debit);
+      credits = credits.plus(credit);
+    }
+
+    if (!filled(line.branchId)) report('branch_missing', at);
+    if (
+      line.memo !== undefined &&
+      (typeof line.memo !== 'string' ||
+        line.memo.length > JOURNAL_RULES.memoMaxLength)
+    ) {
+      report('memo_too_long', at);
+    }
+    if (filled(line.branchId)) {
+      const verdict = judgePosting(context.chart, line.accountId, {
+        branchId: line.branchId,
+        currency: draft.currency,
+      });
+      if (!verdict.allowed) report(ACCOUNT_ISSUE[verdict.reason], at);
+    }
+  });
+  if (
+    amountsSound &&
+    lines.length >= JOURNAL_RULES.minLines &&
+    !debits.equals(credits)
+  ) {
+    report('unbalanced');
+  }
+
+  const posting =
+    typeof draft.postingDate === 'string'
+      ? parseLocalDate(draft.postingDate)
+      : null;
+  const document =
+    typeof draft.documentDate === 'string'
+      ? parseLocalDate(draft.documentDate)
+      : null;
+  if (!posting || !posting.ok || !document || !document.ok) {
+    report('date_invalid');
+  } else {
+    const judged = judgePostingDate(posting.value, context);
+    if (judged.block !== null) report(judged.block);
+    if (judged.period && judged.period.id !== draft.periodId) {
+      report('period_mismatch');
+    }
+  }
+  return issues;
+};
+
+/** The error code a date that cannot be posted to is refused with. */
+const DATE_ERRORS: Partial<Record<JournalIssueKind, string>> = {
+  period_missing: LEDGER_ERRORS.PERIOD_NOT_FOUND,
+  period_closed: LEDGER_ERRORS.PERIOD_CLOSED,
+  period_soft_closed: LEDGER_ERRORS.PERIOD_SOFT_CLOSED,
+  date_locked: LEDGER_ERRORS.DATE_LOCKED,
+};
 
 /**
  * The journal when it can be posted, or the first rule it breaks. A date
  * that cannot be posted to has its own error codes, since the person can
  * act on them: open the year, ask an accountant, choose another date.
  */
-export const validateJournal: (
+export const validateJournal = (
   draft: JournalDraft,
   context: LedgerContext,
-) => Result<JournalDraft> = () => notImplemented();
+): Result<JournalDraft> => {
+  const issues = findJournalIssues(draft, context);
+  const first = issues[0];
+  if (!first) return ok(draft);
+  return err(
+    new DomainError(
+      DATE_ERRORS[first.kind] ?? LEDGER_ERRORS.JOURNAL_INVALID,
+      'The journal cannot be posted.',
+      { details: { kind: first.kind, line: first.line, count: issues.length } },
+    ),
+  );
+};

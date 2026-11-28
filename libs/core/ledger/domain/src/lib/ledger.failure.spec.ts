@@ -33,12 +33,11 @@ import {
 } from './test-ledger';
 
 /**
- * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.5). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands (row 3.6),
- * `it.failing` becomes `it` and nothing else in a test changes. If a test
- * looks wrong, stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.5). They were written,
+ * reviewed and merged before the implementation (PR 46), marked
+ * `it`. When the implementation landed (row 3.6), `it`
+ * became `it` and nothing else in a test changed. If a test looks wrong,
+ * stop and raise it. Do not edit it to make the code pass.
  *
  * The six failures the plan names are here, each under its own heading: an
  * unbalanced journal, a non-leaf account, a closed period, a branch policy
@@ -90,14 +89,14 @@ const post = (
   planPosting(testIntent({ ...intent, lines }), context(overrides));
 
 describe('the made-up journal', () => {
-  it.failing('breaks no rule, so each test below breaks exactly one', () => {
+  it('breaks no rule, so each test below breaks exactly one', () => {
     expect(findJournalIssues(testJournalDraft(), context())).toEqual([]);
     expect(planPosting(testIntent(), context()).outcome).toBe('journal');
   });
 });
 
 describe('an unbalanced journal', () => {
-  it.failing.each([
+  it.each([
     ['debits above credits by the smallest unit', { debit: '100.01' }, 0],
     ['credits above debits by the smallest unit', { credit: '100.01' }, 1],
     ['debits far above credits', { debit: '1000.00' }, 0],
@@ -110,16 +109,13 @@ describe('an unbalanced journal', () => {
     expect(codeOf(result)).toBe(LEDGER_ERRORS.JOURNAL_INVALID);
   });
 
-  it.failing(
-    'is refused when it balances in the document’s currency but not in the books',
-    () => {
-      // The document amounts agree; the amounts that count do not.
-      const draft = withLine(1, { credit: '99.00', amountTxn: '-100' });
-      expect(kindsOf(draft)).toEqual(['unbalanced']);
-    },
-  );
+  it('is refused when it balances in the document’s currency but not in the books', () => {
+    // The document amounts agree; the amounts that count do not.
+    const draft = withLine(1, { credit: '99.00', amountTxn: '-100' });
+    expect(kindsOf(draft)).toEqual(['unbalanced']);
+  });
 
-  it.failing('is refused when three lines do not add up', () => {
+  it('is refused when three lines do not add up', () => {
     const draft = withLines(([debit, credit]) => [
       debit as JournalLine,
       { ...(credit as JournalLine), credit: '60.00', amountTxn: '-60' },
@@ -128,7 +124,7 @@ describe('an unbalanced journal', () => {
     expect(kindsOf(draft)).toEqual(['unbalanced']);
   });
 
-  it.failing.each([
+  it.each([
     ['no lines', 0],
     ['one line', 1],
   ])('a journal of %s is refused', (_what, count) => {
@@ -136,7 +132,7 @@ describe('an unbalanced journal', () => {
     expect(kindsOf(draft)).toEqual(['too_few_lines']);
   });
 
-  it.failing.each([
+  it.each([
     ['a debit and a credit on one line', { debit: '100.00', credit: '100.00' }],
     ['neither a debit nor a credit', { debit: '0', credit: '0' }],
   ])('a line with %s is refused', (_what, patch) => {
@@ -146,7 +142,7 @@ describe('an unbalanced journal', () => {
     });
   });
 
-  it.failing.each([
+  it.each([
     ['a negative debit', { debit: '-100.00' }],
     ['a negative credit', { credit: '-5.00' }],
     ['an amount that is not a number', { debit: 'a lot' }],
@@ -166,33 +162,27 @@ describe('an unbalanced journal', () => {
     });
   });
 
-  it.failing(
-    'a document amount whose sign contradicts the line’s side is refused',
-    () => {
-      expect(
-        findJournalIssues(withLine(0, { amountTxn: '-100' }), context()),
-      ).toEqual([{ kind: 'txn_sign', line: 1 }]);
-      expect(
-        findJournalIssues(withLine(1, { amountTxn: '100' }), context()),
-      ).toEqual([{ kind: 'txn_sign', line: 2 }]);
-    },
-  );
+  it('a document amount whose sign contradicts the line’s side is refused', () => {
+    expect(
+      findJournalIssues(withLine(0, { amountTxn: '-100' }), context()),
+    ).toEqual([{ kind: 'txn_sign', line: 1 }]);
+    expect(
+      findJournalIssues(withLine(1, { amountTxn: '100' }), context()),
+    ).toEqual([{ kind: 'txn_sign', line: 2 }]);
+  });
 });
 
 describe('a non-leaf account', () => {
-  it.failing(
-    'takes no journal line: an account with sub-accounts is not posted to',
-    () => {
-      expect(
-        findJournalIssues(withLine(1, { accountId: IDS.expenses }), context()),
-      ).toEqual([{ kind: 'account_not_postable', line: 2 }]);
-      expect(
-        findJournalIssues(withLine(0, { accountId: IDS.assets }), context()),
-      ).toEqual([{ kind: 'account_not_postable', line: 1 }]);
-    },
-  );
+  it('takes no journal line: an account with sub-accounts is not posted to', () => {
+    expect(
+      findJournalIssues(withLine(1, { accountId: IDS.expenses }), context()),
+    ).toEqual([{ kind: 'account_not_postable', line: 2 }]);
+    expect(
+      findJournalIssues(withLine(0, { accountId: IDS.assets }), context()),
+    ).toEqual([{ kind: 'account_not_postable', line: 1 }]);
+  });
 
-  it.failing.each([
+  it.each([
     ['an archived account', IDS.oldCosts, 'account_archived'],
     ['an account that is not in the chart', id(0xdead), 'account_not_found'],
     ['an empty account id', '', 'account_not_found'],
@@ -202,39 +192,33 @@ describe('a non-leaf account', () => {
     ]);
   });
 
-  it.failing(
-    'an account kept in one currency takes no line of a journal in another',
-    () => {
-      const draft: JournalDraft = {
-        ...withLine(0, { accountId: IDS.bank }),
-        currency: TEST_FOREIGN_CURRENCY,
-        exchangeRate: '1',
-      };
-      expect(findJournalIssues(draft, context())).toEqual([
-        { kind: 'currency_mismatch', line: 1 },
-      ]);
-    },
-  );
+  it('an account kept in one currency takes no line of a journal in another', () => {
+    const draft: JournalDraft = {
+      ...withLine(0, { accountId: IDS.bank }),
+      currency: TEST_FOREIGN_CURRENCY,
+      exchangeRate: '1',
+    };
+    expect(findJournalIssues(draft, context())).toEqual([
+      { kind: 'currency_mismatch', line: 1 },
+    ]);
+  });
 
-  it.failing(
-    'the posting engine does not post to a role’s account that has gained sub-accounts',
-    () => {
-      // The role was left on an account that is now a parent: a chart the
-      // rules of core/accounts would never produce, and the engine must still
-      // not post to it.
-      const chart = testChartWith(IDS.sales, { isPostable: false });
-      expect(exceptionOf(planPosting(testIntent(), context({ chart })))).toBe(
-        'account_not_postable',
-      );
-    },
-  );
+  it('the posting engine does not post to a role’s account that has gained sub-accounts', () => {
+    // The role was left on an account that is now a parent: a chart the
+    // rules of core/accounts would never produce, and the engine must still
+    // not post to it.
+    const chart = testChartWith(IDS.sales, { isPostable: false });
+    expect(exceptionOf(planPosting(testIntent(), context({ chart })))).toBe(
+      'account_not_postable',
+    );
+  });
 });
 
 describe('a closed period', () => {
   const closing = () =>
     createTestPeriods({ 1: 'CLOSED', 2: 'CLOSED', 3: 'SOFT_CLOSED' });
 
-  it.failing.each([
+  it.each([
     [
       'a closed period',
       '2026-02-10',
@@ -269,7 +253,7 @@ describe('a closed period', () => {
     },
   );
 
-  it.failing('a closed period refuses an accountant too', () => {
+  it('a closed period refuses an accountant too', () => {
     const draft = testJournalDraft({
       postingDate: '2026-02-10',
       periodId: testPeriodId(2),
@@ -279,7 +263,7 @@ describe('a closed period', () => {
     ).toEqual(['period_closed']);
   });
 
-  it.failing.each([
+  it.each([
     ['before the first fiscal year', '2025-12-31'],
     ['after the last one', '2027-01-01'],
   ])(
@@ -293,15 +277,12 @@ describe('a closed period', () => {
     },
   );
 
-  it.failing(
-    'a journal naming another period than the one that holds its date is refused',
-    () => {
-      const draft = testJournalDraft({ periodId: testPeriodId(4) });
-      expect(kindsOf(draft)).toEqual(['period_mismatch']);
-    },
-  );
+  it('a journal naming another period than the one that holds its date is refused', () => {
+    const draft = testJournalDraft({ periodId: testPeriodId(4) });
+    expect(kindsOf(draft)).toEqual(['period_mismatch']);
+  });
 
-  it.failing.each([
+  it.each([
     ['on the lock date', '2026-03-15'],
     ['after the journal’s date', '2026-03-20'],
   ])(
@@ -319,7 +300,7 @@ describe('a closed period', () => {
     },
   );
 
-  it.failing.each([
+  it.each([
     ['not a date', 'soon'],
     ['a day that does not exist', '2026-02-30'],
     ['a date and a time', '2026-03-15T10:00:00Z'],
@@ -330,7 +311,7 @@ describe('a closed period', () => {
   });
 
   describe('for an event', () => {
-    it.failing.each([
+    it.each([
       ['a closed period', '2026-02-10', 'period_closed'],
       ['a period being closed', '2026-03-15', 'period_soft_closed'],
       ['a date with no period', '2025-12-31', 'period_missing'],
@@ -354,51 +335,45 @@ describe('a closed period', () => {
       },
     );
 
-    it.failing(
-      'on or before the lock date, it becomes a posting exception',
-      () => {
-        expect(
-          exceptionOf(
-            planPosting(testIntent(), context({ lockDate: '2026-03-15' })),
+    it('on or before the lock date, it becomes a posting exception', () => {
+      expect(
+        exceptionOf(
+          planPosting(testIntent(), context({ lockDate: '2026-03-15' })),
+        ),
+      ).toBe('date_locked');
+    });
+
+    it('is moved to the first open date only when the business has chosen that', () => {
+      const periods = closing();
+      const intent = testIntent({ documentDate: '2026-02-10' });
+      expect(
+        exceptionOf(
+          planPosting(
+            intent,
+            context({ periods, redirectClosedPeriods: false }),
           ),
-        ).toBe('date_locked');
-      },
-    );
+        ),
+      ).toBe('period_closed');
 
-    it.failing(
-      'is moved to the first open date only when the business has chosen that',
-      () => {
-        const periods = closing();
-        const intent = testIntent({ documentDate: '2026-02-10' });
-        expect(
-          exceptionOf(
-            planPosting(
-              intent,
-              context({ periods, redirectClosedPeriods: false }),
-            ),
-          ),
-        ).toBe('period_closed');
+      const moved = planPosting(
+        intent,
+        context({ periods, redirectClosedPeriods: true }),
+      );
+      // February is closed and March is being closed: April is the first
+      // period the engine may post into.
+      expect(moved).toMatchObject({
+        outcome: 'journal',
+        redirectedFrom: '2026-02-10',
+        journal: {
+          postingDate: '2026-04-01',
+          periodId: testPeriodId(4),
+          // The document keeps its own date.
+          documentDate: '2026-02-10',
+        },
+      });
+    });
 
-        const moved = planPosting(
-          intent,
-          context({ periods, redirectClosedPeriods: true }),
-        );
-        // February is closed and March is being closed: April is the first
-        // period the engine may post into.
-        expect(moved).toMatchObject({
-          outcome: 'journal',
-          redirectedFrom: '2026-02-10',
-          journal: {
-            postingDate: '2026-04-01',
-            periodId: testPeriodId(4),
-            // The document keeps its own date.
-            documentDate: '2026-02-10',
-          },
-        });
-      },
-    );
-
-    it.failing('is never moved before or onto the lock date', () => {
+    it('is never moved before or onto the lock date', () => {
       const moved = planPosting(
         testIntent({ documentDate: '2026-03-10' }),
         context({ lockDate: '2026-03-20', redirectClosedPeriods: true }),
@@ -410,38 +385,35 @@ describe('a closed period', () => {
       });
     });
 
-    it.failing(
-      'stays an exception when no later date is open, or its date has no period',
-      () => {
-        const allClosed = createTestPeriods(
-          Object.fromEntries(
-            Array.from({ length: 12 }, (_, month) => [month + 1, 'CLOSED']),
+    it('stays an exception when no later date is open, or its date has no period', () => {
+      const allClosed = createTestPeriods(
+        Object.fromEntries(
+          Array.from({ length: 12 }, (_, month) => [month + 1, 'CLOSED']),
+        ),
+      );
+      expect(
+        exceptionOf(
+          planPosting(
+            testIntent({ documentDate: '2026-02-10' }),
+            context({ periods: allClosed, redirectClosedPeriods: true }),
           ),
-        );
-        expect(
-          exceptionOf(
-            planPosting(
-              testIntent({ documentDate: '2026-02-10' }),
-              context({ periods: allClosed, redirectClosedPeriods: true }),
-            ),
+        ),
+      ).toBe('period_closed');
+      // A date outside every fiscal year is not moved into one.
+      expect(
+        exceptionOf(
+          planPosting(
+            testIntent({ documentDate: '2025-12-31' }),
+            context({ redirectClosedPeriods: true }),
           ),
-        ).toBe('period_closed');
-        // A date outside every fiscal year is not moved into one.
-        expect(
-          exceptionOf(
-            planPosting(
-              testIntent({ documentDate: '2025-12-31' }),
-              context({ redirectClosedPeriods: true }),
-            ),
-          ),
-        ).toBe('period_missing');
-      },
-    );
+        ),
+      ).toBe('period_missing');
+    });
   });
 });
 
 describe('a branch policy breach', () => {
-  it.failing.each([
+  it.each([
     ['an account restricted to another branch', IDS.rent],
     ['another branch’s own account', IDS.akwaTill],
   ])('a line of branch 2 on %s is refused', (_what, accountId) => {
@@ -454,33 +426,30 @@ describe('a branch policy breach', () => {
     );
   });
 
-  it.failing(
-    'a restriction is judged line by line: one journal can serve two branches',
-    () => {
-      // Branch 1 may use Rent; the line of branch 2 beside it may not.
-      const draft = withLines(([debit, credit]) => [
-        {
-          ...(debit as JournalLine),
-          accountId: IDS.rent,
-          debit: '50.00',
-          amountTxn: '50',
-        },
-        {
-          ...(debit as JournalLine),
-          accountId: IDS.rent,
-          debit: '50.00',
-          amountTxn: '50',
-          branchId: TEST_BRANCH_2,
-        },
-        credit as JournalLine,
-      ]);
-      expect(findJournalIssues(draft, context())).toEqual([
-        { kind: 'branch_not_allowed', line: 2 },
-      ]);
-    },
-  );
+  it('a restriction is judged line by line: one journal can serve two branches', () => {
+    // Branch 1 may use Rent; the line of branch 2 beside it may not.
+    const draft = withLines(([debit, credit]) => [
+      {
+        ...(debit as JournalLine),
+        accountId: IDS.rent,
+        debit: '50.00',
+        amountTxn: '50',
+      },
+      {
+        ...(debit as JournalLine),
+        accountId: IDS.rent,
+        debit: '50.00',
+        amountTxn: '50',
+        branchId: TEST_BRANCH_2,
+      },
+      credit as JournalLine,
+    ]);
+    expect(findJournalIssues(draft, context())).toEqual([
+      { kind: 'branch_not_allowed', line: 2 },
+    ]);
+  });
 
-  it.failing.each([
+  it.each([
     ['no branch', undefined],
     ['an empty branch', ''],
     ['a blank branch', '  '],
@@ -494,87 +463,75 @@ describe('a branch policy breach', () => {
     },
   );
 
-  it.failing(
-    'an event of a branch that may not use the role’s account becomes a posting exception',
-    () => {
-      const chart = [
-        ...testChartWith(IDS.sales, {
-          branchPolicy: 'BRANCH_RESTRICTED',
-          allowedBranchIds: [TEST_BRANCH_1],
-        }),
-        ...createTestLedgerChart().filter(
-          (account) => account.id === TEST_LEDGER_IDS.rounding,
+  it('an event of a branch that may not use the role’s account becomes a posting exception', () => {
+    const chart = [
+      ...testChartWith(IDS.sales, {
+        branchPolicy: 'BRANCH_RESTRICTED',
+        allowedBranchIds: [TEST_BRANCH_1],
+      }),
+      ...createTestLedgerChart().filter(
+        (account) => account.id === TEST_LEDGER_IDS.rounding,
+      ),
+    ];
+    expect(planPosting(testIntent(), context({ chart })).outcome).toBe(
+      'journal',
+    );
+    expect(
+      exceptionOf(
+        planPosting(
+          testIntent({ branchId: TEST_BRANCH_2 }),
+          context({ chart }),
         ),
-      ];
-      expect(planPosting(testIntent(), context({ chart })).outcome).toBe(
-        'journal',
-      );
-      expect(
-        exceptionOf(
-          planPosting(
-            testIntent({ branchId: TEST_BRANCH_2 }),
-            context({ chart }),
-          ),
+      ),
+    ).toBe('branch_not_allowed');
+    // One line of another branch is enough.
+    expect(
+      exceptionOf(
+        planPosting(
+          testIntent({
+            lines: [
+              { kind: 'line.receivable', amount: '100.00' },
+              {
+                kind: 'line.revenue',
+                amount: '100.00',
+                branchId: TEST_BRANCH_2,
+              },
+            ],
+          }),
+          context({ chart }),
         ),
-      ).toBe('branch_not_allowed');
-      // One line of another branch is enough.
-      expect(
-        exceptionOf(
-          planPosting(
-            testIntent({
-              lines: [
-                { kind: 'line.receivable', amount: '100.00' },
-                {
-                  kind: 'line.revenue',
-                  amount: '100.00',
-                  branchId: TEST_BRANCH_2,
-                },
-              ],
-            }),
-            context({ chart }),
-          ),
-        ),
-      ).toBe('branch_not_allowed');
-    },
-  );
+      ),
+    ).toBe('branch_not_allowed');
+  });
 });
 
 describe('a duplicate event', () => {
-  it.failing(
-    'is not posted again: the journal it already gave is the answer',
-    () => {
-      expect(judgeEvent({ status: 'posted', journalId: id(0xe001) })).toEqual({
-        action: 'skip',
-        journalId: id(0xe001),
-      });
-    },
-  );
+  it('is not posted again: the journal it already gave is the answer', () => {
+    expect(judgeEvent({ status: 'posted', journalId: id(0xe001) })).toEqual({
+      action: 'skip',
+      journalId: id(0xe001),
+    });
+  });
 
-  it.failing('is posted when the ledger holds nothing for it', () => {
+  it('is posted when the ledger holds nothing for it', () => {
     expect(judgeEvent(null)).toEqual({ action: 'post' });
   });
 
-  it.failing(
-    'is tried again, not posted beside itself, when it ended in an exception',
-    () => {
-      expect(
-        judgeEvent({ status: 'exception', exceptionId: id(0xe901) }),
-      ).toEqual({ action: 'retry', exceptionId: id(0xe901) });
-    },
-  );
+  it('is tried again, not posted beside itself, when it ended in an exception', () => {
+    expect(
+      judgeEvent({ status: 'exception', exceptionId: id(0xe901) }),
+    ).toEqual({ action: 'retry', exceptionId: id(0xe901) });
+  });
 
-  it.failing(
-    'gives the same journal each time it is planned: nothing in it depends on when',
-    () => {
-      const first = planPosting(testIntent(), context());
-      const second = planPosting(testIntent(), context());
-      expect(second).toEqual(first);
-      expect(first).toMatchObject({
-        outcome: 'journal',
-        journal: { source: { eventId: testIntent().eventId } },
-      });
-    },
-  );
+  it('gives the same journal each time it is planned: nothing in it depends on when', () => {
+    const first = planPosting(testIntent(), context());
+    const second = planPosting(testIntent(), context());
+    expect(second).toEqual(first);
+    expect(first).toMatchObject({
+      outcome: 'journal',
+      journal: { source: { eventId: testIntent().eventId } },
+    });
+  });
 });
 
 describe('rounding', () => {
@@ -584,88 +541,79 @@ describe('rounding', () => {
       ? outcome.journal.lines.map((line) => [line.debit, line.credit])
       : [];
 
-  it.failing(
-    'never posts a journal that does not balance to the smallest unit',
-    () => {
-      // 10.00 in foreign money at 1.005: the debit rounds to 10.05, the
-      // three credits to 3.35 + 3.35 + 3.36 = 10.06.
-      const outcome = post(
-        [
-          { kind: 'line.receivable', amount: '10.00' },
-          { kind: 'line.revenue', amount: '3.33' },
-          { kind: 'line.revenue', amount: '3.33' },
-          { kind: 'line.revenue', amount: '3.34' },
-        ],
-        { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '1.005' },
-      );
-      expect(outcome).toMatchObject({ outcome: 'journal', rounded: true });
-      expect(sides(outcome)).toEqual([
-        ['10.05', '0'],
-        ['0', '3.35'],
-        ['0', '3.35'],
-        ['0', '3.36'],
-        // The difference, on the side that closes the gap.
-        ['0.01', '0'],
-      ]);
-      if (outcome.outcome !== 'journal') return;
-      expect(outcome.journal.lines[4]).toEqual({
-        accountId: TEST_LEDGER_IDS.rounding,
-        debit: '0.01',
-        credit: '0',
-        amountTxn: '0',
-        branchId: TEST_BRANCH_1,
-      });
-      expect(findJournalIssues(outcome.journal, context())).toEqual([]);
-    },
-  );
+  it('never posts a journal that does not balance to the smallest unit', () => {
+    // 10.00 in foreign money at 1.005: the debit rounds to 10.05, the
+    // three credits to 3.35 + 3.35 + 3.36 = 10.06.
+    const outcome = post(
+      [
+        { kind: 'line.receivable', amount: '10.00' },
+        { kind: 'line.revenue', amount: '3.33' },
+        { kind: 'line.revenue', amount: '3.33' },
+        { kind: 'line.revenue', amount: '3.34' },
+      ],
+      { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '1.005' },
+    );
+    expect(outcome).toMatchObject({ outcome: 'journal', rounded: true });
+    expect(sides(outcome)).toEqual([
+      ['10.05', '0'],
+      ['0', '3.35'],
+      ['0', '3.35'],
+      ['0', '3.36'],
+      // The difference, on the side that closes the gap.
+      ['0.01', '0'],
+    ]);
+    if (outcome.outcome !== 'journal') return;
+    expect(outcome.journal.lines[4]).toEqual({
+      accountId: TEST_LEDGER_IDS.rounding,
+      debit: '0.01',
+      credit: '0',
+      amountTxn: '0',
+      branchId: TEST_BRANCH_1,
+    });
+    expect(findJournalIssues(outcome.journal, context())).toEqual([]);
+  });
 
-  it.failing(
-    'puts the difference on the credit side when debits are ahead',
-    () => {
-      // 3.35 + 3.35 + 3.36 = 10.06 of debits against a credit of 10.05.
-      const outcome = post(
-        [
-          { kind: 'line.cash', amount: '3.33' },
-          { kind: 'line.cash', amount: '3.33' },
-          { kind: 'line.cash', amount: '3.34' },
-          { kind: 'line.revenue', amount: '10.00' },
-        ],
-        { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '1.005' },
-      );
-      expect(sides(outcome).at(-1)).toEqual(['0', '0.01']);
-    },
-  );
+  it('puts the difference on the credit side when debits are ahead', () => {
+    // 3.35 + 3.35 + 3.36 = 10.06 of debits against a credit of 10.05.
+    const outcome = post(
+      [
+        { kind: 'line.cash', amount: '3.33' },
+        { kind: 'line.cash', amount: '3.33' },
+        { kind: 'line.cash', amount: '3.34' },
+        { kind: 'line.revenue', amount: '10.00' },
+      ],
+      { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '1.005' },
+    );
+    expect(sides(outcome).at(-1)).toEqual(['0', '0.01']);
+  });
 
-  it.failing(
-    'does not call a real difference rounding: beyond half a unit per line it is an exception',
-    () => {
-      // Two lines: half a unit each, so 0.01 at most.
-      expect(
+  it('does not call a real difference rounding: beyond half a unit per line it is an exception', () => {
+    // Two lines: half a unit each, so 0.01 at most.
+    expect(
+      post([
+        { kind: 'line.receivable', amount: '100.00' },
+        { kind: 'line.revenue', amount: '99.99' },
+      ]),
+    ).toMatchObject({ outcome: 'journal', rounded: true });
+    expect(
+      exceptionOf(
         post([
           { kind: 'line.receivable', amount: '100.00' },
-          { kind: 'line.revenue', amount: '99.99' },
+          { kind: 'line.revenue', amount: '99.98' },
         ]),
-      ).toMatchObject({ outcome: 'journal', rounded: true });
-      expect(
-        exceptionOf(
-          post([
-            { kind: 'line.receivable', amount: '100.00' },
-            { kind: 'line.revenue', amount: '99.98' },
-          ]),
-        ),
-      ).toBe('unbalanced');
-      expect(
-        exceptionOf(
-          post([
-            { kind: 'line.receivable', amount: '100.00' },
-            { kind: 'line.revenue', amount: '10.00' },
-          ]),
-        ),
-      ).toBe('unbalanced');
-    },
-  );
+      ),
+    ).toBe('unbalanced');
+    expect(
+      exceptionOf(
+        post([
+          { kind: 'line.receivable', amount: '100.00' },
+          { kind: 'line.revenue', amount: '10.00' },
+        ]),
+      ),
+    ).toBe('unbalanced');
+  });
 
-  it.failing('adds no rounding line when the amounts agree', () => {
+  it('adds no rounding line when the amounts agree', () => {
     // 0.1 + 0.2 is exactly 0.3 here: amounts are decimals, never floats.
     const outcome = post([
       { kind: 'line.receivable', amount: '0.3' },
@@ -680,75 +628,66 @@ describe('rounding', () => {
     ]);
   });
 
-  it.failing(
-    'rounds a half to the even unit unless the pack says otherwise',
-    () => {
-      const lines: IntentLine[] = [
-        { kind: 'line.receivable', amount: '2.345' },
-        { kind: 'line.cash', amount: '2.355' },
-        { kind: 'line.revenue', amount: '4.70' },
-      ];
-      expect(sides(post(lines))).toEqual([
-        ['2.34', '0'],
-        ['2.36', '0'],
-        ['0', '4.70'],
-      ]);
-      expect(sides(post(lines, {}, { rounding: 'HALF_UP' }))).toEqual([
-        ['2.35', '0'],
-        ['2.36', '0'],
-        ['0', '4.70'],
-        ['0', '0.01'],
-      ]);
-    },
-  );
+  it('rounds a half to the even unit unless the pack says otherwise', () => {
+    const lines: IntentLine[] = [
+      { kind: 'line.receivable', amount: '2.345' },
+      { kind: 'line.cash', amount: '2.355' },
+      { kind: 'line.revenue', amount: '4.70' },
+    ];
+    expect(sides(post(lines))).toEqual([
+      ['2.34', '0'],
+      ['2.36', '0'],
+      ['0', '4.70'],
+    ]);
+    expect(sides(post(lines, {}, { rounding: 'HALF_UP' }))).toEqual([
+      ['2.35', '0'],
+      ['2.36', '0'],
+      ['0', '4.70'],
+      ['0', '0.01'],
+    ]);
+  });
 
-  it.failing(
-    'becomes an exception when a difference must be posted and no account holds the rounding role',
-    () => {
-      const chart = createTestLedgerChart().filter(
-        (account) => account.id !== TEST_LEDGER_IDS.rounding,
-      );
-      const outcome = post(
-        [
-          { kind: 'line.receivable', amount: '100.00' },
-          { kind: 'line.revenue', amount: '99.99' },
-        ],
-        {},
-        { chart },
-      );
-      expect(outcome).toMatchObject({
-        outcome: 'exception',
-        exception: { reason: 'role_unheld', subject: 'rounding.difference' },
-      });
-      // With nothing to round, the same chart posts.
-      expect(planPosting(testIntent(), context({ chart })).outcome).toBe(
-        'journal',
-      );
-    },
-  );
+  it('becomes an exception when a difference must be posted and no account holds the rounding role', () => {
+    const chart = createTestLedgerChart().filter(
+      (account) => account.id !== TEST_LEDGER_IDS.rounding,
+    );
+    const outcome = post(
+      [
+        { kind: 'line.receivable', amount: '100.00' },
+        { kind: 'line.revenue', amount: '99.99' },
+      ],
+      {},
+      { chart },
+    );
+    expect(outcome).toMatchObject({
+      outcome: 'exception',
+      exception: { reason: 'role_unheld', subject: 'rounding.difference' },
+    });
+    // With nothing to round, the same chart posts.
+    expect(planPosting(testIntent(), context({ chart })).outcome).toBe(
+      'journal',
+    );
+  });
 
-  it.failing(
-    'keeps the document amount of each line exact, to four decimals',
-    () => {
-      const outcome = post(
-        [
-          { kind: 'line.receivable', amount: '10.0000' },
-          { kind: 'line.revenue', amount: '3.3333' },
-          { kind: 'line.revenue', amount: '6.6667' },
-        ],
-        { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '655.957' },
-      );
-      expect(
-        outcome.outcome === 'journal'
-          ? outcome.journal.lines.map((line) => line.amountTxn)
-          : [],
-      ).toEqual(['10', '-3.3333', '-6.6667']);
-    },
-  );
+  it('keeps the document amount of each line exact, to four decimals', () => {
+    const outcome = post(
+      [
+        { kind: 'line.receivable', amount: '10.0000' },
+        { kind: 'line.revenue', amount: '3.3333' },
+        { kind: 'line.revenue', amount: '6.6667' },
+      ],
+      { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '655.957' },
+    );
+    expect(
+      outcome.outcome === 'journal'
+        ? outcome.journal.lines.map((line) => line.amountTxn)
+        : [],
+    ).toEqual(['10', '-3.3333', '-6.6667']);
+  });
 });
 
 describe('an event the engine cannot post', () => {
-  it.failing.each([
+  it.each([
     [
       'a kind of line no rule covers',
       [
@@ -845,30 +784,27 @@ describe('an event the engine cannot post', () => {
     },
   );
 
-  it.failing(
-    'with two rules for one kind of line, is not posted by guessing',
-    () => {
-      const rules = [
-        ...context().rules,
-        {
-          eventType: testIntent().eventType,
-          lineKind: 'line.revenue',
-          role: 'income.sales.services',
-          side: 'credit' as const,
-        },
-      ];
-      expect(planPosting(testIntent(), context({ rules }))).toMatchObject({
-        outcome: 'exception',
-        exception: {
-          reason: 'rule_ambiguous',
-          line: 2,
-          subject: 'line.revenue',
-        },
-      });
-    },
-  );
+  it('with two rules for one kind of line, is not posted by guessing', () => {
+    const rules = [
+      ...context().rules,
+      {
+        eventType: testIntent().eventType,
+        lineKind: 'line.revenue',
+        role: 'income.sales.services',
+        side: 'credit' as const,
+      },
+    ];
+    expect(planPosting(testIntent(), context({ rules }))).toMatchObject({
+      outcome: 'exception',
+      exception: {
+        reason: 'rule_ambiguous',
+        line: 2,
+        subject: 'line.revenue',
+      },
+    });
+  });
 
-  it.failing.each([
+  it.each([
     ['no event id', { eventId: '' }],
     ['no event type', { eventType: '' }],
     ['no document', { documentId: '' }],
@@ -881,7 +817,7 @@ describe('an event the engine cannot post', () => {
     );
   });
 
-  it.failing.each([
+  it.each([
     [
       'a currency that is not a code',
       { currency: 'money' },
@@ -919,7 +855,7 @@ describe('an event the engine cannot post', () => {
     );
   });
 
-  it.failing('with nothing but zero amounts, gives no journal', () => {
+  it('with nothing but zero amounts, gives no journal', () => {
     expect(
       exceptionOf(
         post([
@@ -930,25 +866,22 @@ describe('an event the engine cannot post', () => {
     ).toBe('too_few_lines');
   });
 
-  it.failing(
-    'to an account kept in another currency than the document’s',
-    () => {
-      // The bank account is kept in the books' currency.
-      expect(
-        exceptionOf(
-          post(
-            [
-              { kind: 'line.bank', amount: '100.00' },
-              { kind: 'line.revenue', amount: '100.00' },
-            ],
-            { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '2' },
-          ),
+  it('to an account kept in another currency than the document’s', () => {
+    // The bank account is kept in the books' currency.
+    expect(
+      exceptionOf(
+        post(
+          [
+            { kind: 'line.bank', amount: '100.00' },
+            { kind: 'line.revenue', amount: '100.00' },
+          ],
+          { currency: TEST_FOREIGN_CURRENCY, exchangeRate: '2' },
         ),
-      ).toBe('currency_mismatch');
-    },
-  );
+      ),
+    ).toBe('currency_mismatch');
+  });
 
-  it.failing('never carries an amount in its exception', () => {
+  it('never carries an amount in its exception', () => {
     const outcome = post([
       { kind: 'line.receivable', amount: '123456.78' },
       { kind: 'line.revenue', amount: '9.99' },
@@ -959,53 +892,48 @@ describe('an event the engine cannot post', () => {
     expect(written).not.toContain('9.99');
   });
 
-  it.failing(
-    'copies onto a journal line only the dimensions its rule names',
-    () => {
-      const outcome = post([
-        // The receivable's rule names the contact only.
-        {
-          kind: 'line.receivable',
-          amount: '100.00',
-          contactId: id(0xc1),
-          departmentId: id(0xd1),
-          projectId: id(0xd2),
-        },
-        // The revenue's rule names the department and the project only.
-        {
-          kind: 'line.revenue',
-          amount: '100.00',
-          contactId: id(0xc1),
-          departmentId: id(0xd1),
-          warehouseId: id(0xd3),
-        },
-      ]);
-      expect(
-        outcome.outcome === 'journal' ? outcome.journal.lines : [],
-      ).toEqual([
-        {
-          accountId: IDS.receivables,
-          debit: '100.00',
-          credit: '0',
-          amountTxn: '100',
-          branchId: TEST_BRANCH_1,
-          contactId: id(0xc1),
-        },
-        {
-          accountId: IDS.sales,
-          debit: '0',
-          credit: '100.00',
-          amountTxn: '-100',
-          branchId: TEST_BRANCH_1,
-          departmentId: id(0xd1),
-        },
-      ]);
-    },
-  );
+  it('copies onto a journal line only the dimensions its rule names', () => {
+    const outcome = post([
+      // The receivable's rule names the contact only.
+      {
+        kind: 'line.receivable',
+        amount: '100.00',
+        contactId: id(0xc1),
+        departmentId: id(0xd1),
+        projectId: id(0xd2),
+      },
+      // The revenue's rule names the department and the project only.
+      {
+        kind: 'line.revenue',
+        amount: '100.00',
+        contactId: id(0xc1),
+        departmentId: id(0xd1),
+        warehouseId: id(0xd3),
+      },
+    ]);
+    expect(outcome.outcome === 'journal' ? outcome.journal.lines : []).toEqual([
+      {
+        accountId: IDS.receivables,
+        debit: '100.00',
+        credit: '0',
+        amountTxn: '100',
+        branchId: TEST_BRANCH_1,
+        contactId: id(0xc1),
+      },
+      {
+        accountId: IDS.sales,
+        debit: '0',
+        credit: '100.00',
+        amountTxn: '-100',
+        branchId: TEST_BRANCH_1,
+        departmentId: id(0xd1),
+      },
+    ]);
+  });
 });
 
 describe('a journal that is malformed', () => {
-  it.failing.each([
+  it.each([
     [
       'a type that does not exist',
       { journalType: 'MISC' as never },
@@ -1040,13 +968,13 @@ describe('a journal that is malformed', () => {
     expect(kindsOf(testJournalDraft(patch))).toEqual([kind]);
   });
 
-  it.failing('with a memo longer than a memo may be, is refused', () => {
+  it('with a memo longer than a memo may be, is refused', () => {
     expect(
       findJournalIssues(withLine(0, { memo: 'x'.repeat(501) }), context()),
     ).toEqual([{ kind: 'memo_too_long', line: 1 }]);
   });
 
-  it.failing('reports every rule it breaks, with the line each is on', () => {
+  it('reports every rule it breaks, with the line each is on', () => {
     const draft = withLines(([debit, credit]) => [
       { ...(debit as JournalLine), accountId: IDS.expenses },
       { ...(credit as JournalLine), credit: '90.00', branchId: '' },
@@ -1077,7 +1005,7 @@ describe('opening a fiscal year', () => {
     return id(0x9000 + next);
   };
 
-  it.failing.each([
+  it.each([
     ['in the middle of a month', '2027-01-15', 'not_month_start'],
     ['on a date that is not one', '2027-02-30', 'date_invalid'],
     ['on something that is not text', 20270101, 'date_invalid'],
@@ -1091,19 +1019,16 @@ describe('opening a fiscal year', () => {
     expect(reasonOf(result)).toBe(reason);
   });
 
-  it.failing(
-    'gives twelve open months that cover the year with no gap and no overlap',
-    () => {
-      const result = planFiscalYear([YEAR], { startDate: '2027-01-01', newId });
-      if (!result.ok) throw result.error;
-      const { fiscalYear, periods } = result.value;
-      expect(fiscalYear).toMatchObject({
-        startDate: '2027-01-01',
-        endDate: '2027-12-31',
-      });
-      expect(
-        periods.map((period) => [period.startDate, period.endDate]),
-      ).toEqual([
+  it('gives twelve open months that cover the year with no gap and no overlap', () => {
+    const result = planFiscalYear([YEAR], { startDate: '2027-01-01', newId });
+    if (!result.ok) throw result.error;
+    const { fiscalYear, periods } = result.value;
+    expect(fiscalYear).toMatchObject({
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+    });
+    expect(periods.map((period) => [period.startDate, period.endDate])).toEqual(
+      [
         ['2027-01-01', '2027-01-31'],
         ['2027-02-01', '2027-02-28'],
         ['2027-03-01', '2027-03-31'],
@@ -1116,15 +1041,15 @@ describe('opening a fiscal year', () => {
         ['2027-10-01', '2027-10-31'],
         ['2027-11-01', '2027-11-30'],
         ['2027-12-01', '2027-12-31'],
-      ]);
-      expect(new Set(periods.map((period) => period.status))).toEqual(
-        new Set(['OPEN']),
-      );
-      expect(new Set(periods.map((period) => period.id)).size).toBe(12);
-    },
-  );
+      ],
+    );
+    expect(new Set(periods.map((period) => period.status))).toEqual(
+      new Set(['OPEN']),
+    );
+    expect(new Set(periods.map((period) => period.id)).size).toBe(12);
+  });
 
-  it.failing('keeps the leap day in a year that has one', () => {
+  it('keeps the leap day in a year that has one', () => {
     const result = planFiscalYear([], { startDate: '2028-01-01', newId });
     if (!result.ok) throw result.error;
     expect(result.value.periods[1]?.endDate).toBe('2028-02-29');
@@ -1135,7 +1060,7 @@ describe('closing and reopening a period', () => {
   const periods = () =>
     createTestPeriods({ 1: 'CLOSED', 2: 'CLOSED', 3: 'SOFT_CLOSED' });
 
-  it.failing.each([
+  it.each([
     [
       'closing a period while an earlier one is open',
       5,
@@ -1167,24 +1092,21 @@ describe('closing and reopening a period', () => {
     expect(reasonOf(result)).toBe(reason);
   });
 
-  it.failing('refuses a period that does not exist', () => {
+  it('refuses a period that does not exist', () => {
     expect(codeOf(planPeriodStatus(periods(), id(0xdead), 'CLOSED'))).toBe(
       LEDGER_ERRORS.PERIOD_NOT_FOUND,
     );
   });
 
-  it.failing(
-    'closes the next period in order, and reopens the last closed one',
-    () => {
-      const closed = planPeriodStatus(periods(), testPeriodId(3), 'CLOSED');
-      expect(closed.ok && closed.value).toMatchObject({
-        id: testPeriodId(3),
-        status: 'CLOSED',
-      });
-      const reopened = planPeriodStatus(periods(), testPeriodId(2), 'OPEN');
-      expect(reopened.ok && reopened.value.status).toBe('OPEN');
-    },
-  );
+  it('closes the next period in order, and reopens the last closed one', () => {
+    const closed = planPeriodStatus(periods(), testPeriodId(3), 'CLOSED');
+    expect(closed.ok && closed.value).toMatchObject({
+      id: testPeriodId(3),
+      status: 'CLOSED',
+    });
+    const reopened = planPeriodStatus(periods(), testPeriodId(2), 'OPEN');
+    expect(reopened.ok && reopened.value.status).toBe('OPEN');
+  });
 });
 
 describe('reversing a journal', () => {
@@ -1207,13 +1129,13 @@ describe('reversing a journal', () => {
       context(options.context),
     );
 
-  it.failing('is refused when the journal has been reversed already', () => {
+  it('is refused when the journal has been reversed already', () => {
     expect(codeOf(reverse({ reversedBy: id(0xe002) }))).toBe(
       LEDGER_ERRORS.ALREADY_REVERSED,
     );
   });
 
-  it.failing.each([
+  it.each([
     [
       'a journal that is itself a reversal',
       { journal: { reversalOf: id(0xe000) } },
@@ -1232,7 +1154,7 @@ describe('reversing a journal', () => {
     expect(reasonOf(result)).toBe(reason);
   });
 
-  it.failing.each([
+  it.each([
     [
       'a closed period',
       {
@@ -1270,87 +1192,81 @@ describe('reversing a journal', () => {
     expect(codeOf(reverse(options))).toBe(code);
   });
 
-  it.failing(
-    'is refused when one of its accounts can no longer be posted to',
-    () => {
-      const chart = testChartWith(IDS.receivables, {
-        status: 'ARCHIVED',
-        isPostable: false,
-        systemRole: null,
-      });
-      const result = reverse({ context: { chart } });
-      expect(codeOf(result)).toBe(LEDGER_ERRORS.JOURNAL_INVALID);
-      expect(result.ok ? null : result.error.details).toMatchObject({
-        kind: 'account_archived',
-        line: 1,
-      });
-    },
-  );
+  it('is refused when one of its accounts can no longer be posted to', () => {
+    const chart = testChartWith(IDS.receivables, {
+      status: 'ARCHIVED',
+      isPostable: false,
+      systemRole: null,
+    });
+    const result = reverse({ context: { chart } });
+    expect(codeOf(result)).toBe(LEDGER_ERRORS.JOURNAL_INVALID);
+    expect(result.ok ? null : result.error.details).toMatchObject({
+      kind: 'account_archived',
+      line: 1,
+    });
+  });
 
-  it.failing(
-    'puts every line on the other side, and nothing else changes',
-    () => {
-      const result = reverse({
-        journal: {
-          lines: [
-            {
-              accountId: IDS.receivables,
-              debit: '100.00',
-              credit: '0',
-              amountTxn: '100',
-              branchId: TEST_BRANCH_1,
-              contactId: id(0xc1),
-              memo: 'Invoice',
-            },
-            {
-              accountId: IDS.sales,
-              debit: '0',
-              credit: '100.00',
-              amountTxn: '-100',
-              branchId: TEST_BRANCH_1,
-              taxCode: 'T1',
-              taxBase: '100.00',
-            },
-          ],
-        },
-      });
-      if (!result.ok) throw result.error;
-      expect(result.value).toEqual({
-        journalType: 'SALES',
-        postingDate: '2026-03-31',
-        documentDate: '2026-03-15',
-        periodId: testPeriodId(3),
-        source: {
-          product: 'core',
-          documentType: 'journal.reversal',
-          documentId: TEST_LEDGER_IDS.journal,
-          eventId: id(0xe301),
-        },
-        currency: 'XTS',
-        exchangeRate: '1',
-        reversalOf: TEST_LEDGER_IDS.journal,
+  it('puts every line on the other side, and nothing else changes', () => {
+    const result = reverse({
+      journal: {
         lines: [
           {
             accountId: IDS.receivables,
-            debit: '0',
-            credit: '100.00',
-            amountTxn: '-100',
+            debit: '100.00',
+            credit: '0',
+            amountTxn: '100',
             branchId: TEST_BRANCH_1,
             contactId: id(0xc1),
             memo: 'Invoice',
           },
           {
             accountId: IDS.sales,
-            debit: '100.00',
-            credit: '0',
-            amountTxn: '100',
+            debit: '0',
+            credit: '100.00',
+            amountTxn: '-100',
             branchId: TEST_BRANCH_1,
             taxCode: 'T1',
             taxBase: '100.00',
           },
         ],
-      });
-      expect(findJournalIssues(result.value, context())).toEqual([]);
-    },
-  );
+      },
+    });
+    if (!result.ok) throw result.error;
+    expect(result.value).toEqual({
+      journalType: 'SALES',
+      postingDate: '2026-03-31',
+      documentDate: '2026-03-15',
+      periodId: testPeriodId(3),
+      source: {
+        product: 'core',
+        documentType: 'journal.reversal',
+        documentId: TEST_LEDGER_IDS.journal,
+        eventId: id(0xe301),
+      },
+      currency: 'XTS',
+      exchangeRate: '1',
+      reversalOf: TEST_LEDGER_IDS.journal,
+      lines: [
+        {
+          accountId: IDS.receivables,
+          debit: '0',
+          credit: '100.00',
+          amountTxn: '-100',
+          branchId: TEST_BRANCH_1,
+          contactId: id(0xc1),
+          memo: 'Invoice',
+        },
+        {
+          accountId: IDS.sales,
+          debit: '100.00',
+          credit: '0',
+          amountTxn: '100',
+          branchId: TEST_BRANCH_1,
+          taxCode: 'T1',
+          taxBase: '100.00',
+        },
+      ],
+    });
+    expect(findJournalIssues(result.value, context())).toEqual([]);
+  });
 });

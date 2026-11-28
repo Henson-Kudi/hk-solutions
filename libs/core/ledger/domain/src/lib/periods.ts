@@ -1,5 +1,15 @@
-import type { Result } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
+import {
+  DomainError,
+  addDays,
+  addMonths,
+  err,
+  localDateParts,
+  ok,
+  parseLocalDate,
+  type LocalDate,
+  type Result,
+} from '@hk/platform/universal';
+import { LEDGER_ERRORS } from './errors';
 
 /**
  * Fiscal years and their monthly periods.
@@ -31,22 +41,80 @@ export interface Period {
   status: PeriodStatus;
 }
 
+const failure = (
+  code: string,
+  message: string,
+  details?: Record<string, string | number | boolean | null>,
+): DomainError => new DomainError(code, message, { details });
+
 /** The period that holds a date, or undefined. Dates compare as text. */
-export const periodFor: (
+export const periodFor = (
   periods: readonly Period[],
   date: string,
-) => Period | undefined = () => notImplemented();
+): Period | undefined =>
+  periods.find((period) => period.startDate <= date && date <= period.endDate);
 
 /**
  * Plans a fiscal year: twelve monthly periods, all open, starting on the
  * first day of a month. Years follow one another with no gap and no
  * overlap, so every date has at most one period.
  */
-export const planFiscalYear: (
+export const planFiscalYear = (
   existing: readonly FiscalYear[],
   input: { startDate: unknown; newId: () => string },
-) => Result<{ fiscalYear: FiscalYear; periods: Period[] }> = () =>
-  notImplemented();
+): Result<{ fiscalYear: FiscalYear; periods: Period[] }> => {
+  const invalid = (reason: string) =>
+    err(
+      failure(
+        LEDGER_ERRORS.FISCAL_YEAR_INVALID,
+        'A fiscal year starts on the first day of a month, right after the year before it.',
+        { reason },
+      ),
+    );
+  const start =
+    typeof input.startDate === 'string'
+      ? parseLocalDate(input.startDate)
+      : null;
+  if (!start || !start.ok) return invalid('date_invalid');
+  if (localDateParts(start.value).day !== 1) return invalid('not_month_start');
+
+  const end = addDays(addMonths(start.value, 12), -1);
+  if (
+    existing.some(
+      (year) => year.startDate <= end && start.value <= year.endDate,
+    )
+  ) {
+    return invalid('overlap');
+  }
+  if (existing.length > 0) {
+    const first = existing.reduce((a, b) =>
+      a.startDate < b.startDate ? a : b,
+    );
+    const last = existing.reduce((a, b) => (a.endDate > b.endDate ? a : b));
+    const follows = addDays(last.endDate as LocalDate, 1) === start.value;
+    const precedes = addDays(end, 1) === first.startDate;
+    if (!follows && !precedes) return invalid('gap');
+  }
+
+  const fiscalYear: FiscalYear = {
+    id: input.newId(),
+    startDate: start.value,
+    endDate: end,
+  };
+  const periods: Period[] = [];
+  for (let month = 0; month < 12; month += 1) {
+    const startDate = addMonths(start.value, month);
+    periods.push({
+      id: input.newId(),
+      fiscalYearId: fiscalYear.id,
+      index: month + 1,
+      startDate,
+      endDate: addDays(addMonths(startDate, 1), -1),
+      status: 'OPEN',
+    });
+  }
+  return ok({ fiscalYear, periods });
+};
 
 /**
  * Plans a change of a period's status.
@@ -56,11 +124,45 @@ export const planFiscalYear: (
  * only when no later one is closed. So the closed periods are always the
  * first ones, with no open period hidden among them.
  */
-export const planPeriodStatus: (
+export const planPeriodStatus = (
   periods: readonly Period[],
   periodId: string,
   to: unknown,
-) => Result<Period> = () => notImplemented();
+): Result<Period> => {
+  const invalid = (reason: string) =>
+    err(
+      failure(
+        LEDGER_ERRORS.PERIOD_CHANGE_INVALID,
+        'The period cannot change this way.',
+        { reason },
+      ),
+    );
+  const period = periods.find((item) => item.id === periodId);
+  if (!period) {
+    return err(
+      failure(LEDGER_ERRORS.PERIOD_NOT_FOUND, 'The period was not found.'),
+    );
+  }
+  if (!PERIOD_STATUSES.includes(to as PeriodStatus)) {
+    return invalid('status_unknown');
+  }
+  const status = to as PeriodStatus;
+  if (status === period.status) return ok(period);
+
+  if (status === 'CLOSED') {
+    const earlierOpen = periods.some(
+      (item) => item.endDate < period.startDate && item.status !== 'CLOSED',
+    );
+    if (earlierOpen) return invalid('earlier_period_open');
+  }
+  if (period.status === 'CLOSED') {
+    const laterClosed = periods.some(
+      (item) => item.startDate > period.endDate && item.status === 'CLOSED',
+    );
+    if (laterClosed) return invalid('later_period_closed');
+  }
+  return ok({ ...period, status });
+};
 
 /** Why a date cannot be posted to, or null when it can. */
 export type DateBlock =
@@ -81,12 +183,23 @@ export interface PostingDates {
  * Whether a journal can be posted on a date, and into which period. The
  * lock date is looked at first: it holds whatever the period says.
  */
-export const judgePostingDate: (
+export const judgePostingDate = (
   date: string,
   dates: PostingDates,
-) =>
+):
   | { period: Period; block: null }
-  | { period: Period | null; block: DateBlock } = () => notImplemented();
+  | { period: Period | null; block: DateBlock } => {
+  const period = periodFor(dates.periods, date);
+  if (!period) return { period: null, block: 'period_missing' };
+  if (dates.lockDate !== null && date <= dates.lockDate) {
+    return { period, block: 'date_locked' };
+  }
+  if (period.status === 'CLOSED') return { period, block: 'period_closed' };
+  if (period.status === 'SOFT_CLOSED' && !dates.mayPostToSoftClosed) {
+    return { period, block: 'period_soft_closed' };
+  }
+  return { period, block: null };
+};
 
 /**
  * The first date, on or after the one given, that can be posted to: for a
@@ -94,7 +207,23 @@ export const judgePostingDate: (
  * of refusing them. Null when there is none. A date with no period at all
  * is never moved: its fiscal year has to be opened.
  */
-export const firstOpenDate: (
+export const firstOpenDate = (
   date: string,
   dates: PostingDates,
-) => { date: string; period: Period } | null = () => notImplemented();
+): { date: string; period: Period } | null => {
+  if (!periodFor(dates.periods, date)) return null;
+  const sorted = [...dates.periods].sort((a, b) =>
+    a.startDate < b.startDate ? -1 : 1,
+  );
+  for (const period of sorted) {
+    let candidate = period.startDate > date ? period.startDate : date;
+    if (dates.lockDate !== null && candidate <= dates.lockDate) {
+      candidate = addDays(dates.lockDate as LocalDate, 1);
+    }
+    if (candidate > period.endDate) continue;
+    if (judgePostingDate(candidate, dates).block === null) {
+      return { date: candidate, period };
+    }
+  }
+  return null;
+};

@@ -3,10 +3,10 @@
 The books of a business: journals, the posting engine that makes them from what products say
 happened, fiscal periods, and reversal. Plan section 8.5.
 
-> **Status: contract and failure-path tests only.** Plan row 3.5 ⚑ is "the ledger's failure
-> tests first; done when the tests exist and fail". `domain` holds the types and every function
-> with its final signature, each throwing "not implemented", and 125 tests marked `it.failing`.
-> Row 3.6 implements them.
+> **Status: the rules are implemented; nothing is stored yet.** The failure-path tests were
+> merged first (plan row 3.5, PR 46) and now pass. Use cases, storage, balances and FX
+> revaluation are the rest of row 3.6, each with its failure-path tests first. Decisions and
+> their reasons: `docs/adr/0029`.
 
 Changes here need Henson's line-by-line review.
 
@@ -25,6 +25,31 @@ on a phone.
 
 Like the chart of accounts, each function takes what is and what is wanted, and returns a plan
 or the reason there is none. Nothing is stored here.
+
+## Using it
+
+```ts
+const outcome = planPosting(intent, {
+  chart,
+  periods,
+  lockDate,
+  functionalCurrency,
+  rules,
+  mayPostToSoftClosed: false, // an event is never an accountant
+  redirectClosedPeriods, // the business's choice
+});
+if (outcome.outcome === 'journal') {
+  // Give it an id and a number, and store it with its balances.
+} else {
+  // Store outcome.exception for an accountant to see.
+}
+```
+
+Others: `findJournalIssues` and `validateJournal` for a journal entered by hand, `judgeEvent`,
+`planReversal`, `planFiscalYear`, `planPeriodStatus`, `judgePostingDate`, `firstOpenDate`.
+
+`*.failure.spec.ts` holds the failure-path tests, merged before the code. Do not edit one to
+make code pass: if one looks wrong, stop and raise it.
 
 ## The rules the tests pin
 
@@ -67,7 +92,7 @@ fail the checks above.
 | A malformed intent: a negative amount, a missing id        | exception `intent_invalid`, `amount_invalid` |
 | The same event again, already posted                       | not posted again (`judgeEvent`)              |
 
-## Decisions these tests make, for review
+## Decisions these tests make
 
 1. **Rounding.** Each line is converted to the currency of the books and rounded to its smallest
    unit. A gap of at most **half a unit per line** is closed by one line to the
@@ -100,7 +125,6 @@ fail the checks above.
 
 Row 3.6 is large. As with the chart of accounts, each part gets its failure-path tests first.
 
-- The implementation of these rules.
 - Use cases and storage: journals and their numbering, posting exceptions, the inbox that makes
   an event post once, balances kept in the same transaction and their nightly rebuild.
 - FX revaluation.
