@@ -59,6 +59,12 @@ export const RESOURCES = {
   },
   /** The roles of a business and what each may do. */
   roles: { product: CORE, actions: ['view', 'manage'] },
+  /**
+   * The business itself: its name, legal form and registration details.
+   * Seeing them needs no permission: whoever may enter a business may see
+   * what it is. Changing them does.
+   */
+  business: { product: CORE, actions: ['update'] },
 } as const satisfies Record<string, ResourceDef>;
 
 export type ResourceKey = keyof typeof RESOURCES;

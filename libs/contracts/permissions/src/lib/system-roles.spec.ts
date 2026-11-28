@@ -62,6 +62,12 @@ describe('system roles', () => {
     expect(defaultPermissionsOf('owner')).toEqual([...ALL_PERMISSIONS]);
   });
 
+  it('lets nobody but the owner change what the business is', () => {
+    for (const role of SYSTEM_ROLE_KEYS) {
+      expect(has(role, 'business:update')).toBe(role === 'owner');
+    }
+  });
+
   it('gives nobody but the owner control of who has access', () => {
     const control: Permission[] = [
       'members:invite',
