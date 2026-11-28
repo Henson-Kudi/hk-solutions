@@ -1,0 +1,27 @@
+/**
+ * Error codes of the ledger. Each is a stable identifier clients branch on
+ * and translate.
+ */
+export const LEDGER_ERRORS = {
+  /** A journal breaks a rule. Details carry the kind of the first issue and its line. */
+  JOURNAL_INVALID: 'LEDGER_JOURNAL_INVALID',
+  /** No period holds the date: the fiscal year has not been opened. */
+  PERIOD_NOT_FOUND: 'LEDGER_PERIOD_NOT_FOUND',
+  /** The period is closed. Nothing is posted into it. */
+  PERIOD_CLOSED: 'LEDGER_PERIOD_CLOSED',
+  /** The period is being closed. Only an accountant may still post into it. */
+  PERIOD_SOFT_CLOSED: 'LEDGER_PERIOD_SOFT_CLOSED',
+  /** The date is on or before the business's lock date. */
+  DATE_LOCKED: 'LEDGER_DATE_LOCKED',
+  /** A period's status cannot change this way. Details say why. */
+  PERIOD_CHANGE_INVALID: 'LEDGER_PERIOD_CHANGE_INVALID',
+  /** A fiscal year cannot be opened as asked. Details say why. */
+  FISCAL_YEAR_INVALID: 'LEDGER_FISCAL_YEAR_INVALID',
+  /** The journal has already been reversed. */
+  ALREADY_REVERSED: 'LEDGER_ALREADY_REVERSED',
+  /** The journal cannot be reversed as asked. Details say why. */
+  REVERSAL_INVALID: 'LEDGER_REVERSAL_INVALID',
+} as const;
+
+export type LedgerErrorCode =
+  (typeof LEDGER_ERRORS)[keyof typeof LEDGER_ERRORS];
