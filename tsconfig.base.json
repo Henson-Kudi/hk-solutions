@@ -82,7 +82,13 @@
       "@hk/core/tenancy/infra-pg": [
         "./libs/core/tenancy/infra-pg/src/index.ts"
       ],
-      "@hk/core/accounts/domain": ["./libs/core/accounts/domain/src/index.ts"]
+      "@hk/core/accounts/domain": ["./libs/core/accounts/domain/src/index.ts"],
+      "@hk/core/accounts/application": [
+        "./libs/core/accounts/application/src/index.ts"
+      ],
+      "@hk/core/accounts/infra-pg": [
+        "./libs/core/accounts/infra-pg/src/index.ts"
+      ]
     }
   },
   "exclude": ["node_modules", "tmp"]
