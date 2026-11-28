@@ -577,3 +577,32 @@ export interface StepUpAttemptsRepository {
   /** Forgets the count: after a right PIN. */
   clear(subject: StepUpSubject): Promise<void>;
 }
+
+// ── The trail of an account ─────────────────────────────────────────────────
+
+/** Something that happened to an account, for its audit trail. */
+export interface AccountAuditEvent {
+  /** Who did it: the account's own user, or null for the system. */
+  actorUserId: string | null;
+  action: 'create' | 'update' | 'delete' | 'login' | 'login_failed' | 'logout';
+  /** "core.user", "core.session" or "core.passkey". */
+  entityType: string;
+  entityId: string | null;
+  /**
+   * What happened. Ids, methods and counts only: never a phone number, an
+   * email, a password, a code or a token. An event cannot be removed later.
+   */
+  details: Record<string, string | number | boolean | null>;
+}
+
+/**
+ * Where what happens to an account is recorded: signing in and out, a
+ * password changed, a passkey added. These happen outside any business, so
+ * they go to the account's own trail, not a business's (ADR 0023).
+ *
+ * Called inside IdentityUnitOfWork.run, so the record commits with the
+ * change or not at all.
+ */
+export interface AccountAudit {
+  record(userId: string, event: AccountAuditEvent): Promise<void>;
+}

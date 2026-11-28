@@ -22,6 +22,7 @@ import {
 } from './otp-flow';
 import { createSessionStarter, type SessionTokens } from './session-starter';
 import type {
+  AccountAudit,
   IdentityUnitOfWork,
   OtpCodec,
   OtpRepository,
@@ -94,6 +95,8 @@ export interface SessionsOptions {
   newId: () => string;
   /** The product's name as it appears in messages. */
   appName: string;
+  /** Optional: where sign-ins and sign-outs are recorded. */
+  audit?: AccountAudit;
 }
 
 export interface Sessions {
@@ -180,6 +183,7 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     passwordHasher,
     tokenCodec,
     clock,
+    audit,
   } = options;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
 
@@ -246,6 +250,23 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     }
 
     if (!(await passwordHasher.verify(input.password, storedHash))) {
+      // Recorded in a unit of work of its own, which commits before the
+      // error is raised. Only attempts that were counted reach here, so at
+      // most ten an hour are written for one account.
+      if (audit) {
+        await unitOfWork.run(() =>
+          audit.record(user.id, {
+            actorUserId: null,
+            action: 'login_failed',
+            entityType: 'core.user',
+            entityId: user.id,
+            details: {
+              method: 'password',
+              locked: place.next.lockedUntil !== null,
+            },
+          }),
+        );
+      }
       throw credentialsInvalid();
     }
     // From here the person has proved they know the password, so the
@@ -331,11 +352,20 @@ export const createSessions = (options: SessionsOptions): Sessions => {
 
         if (verdict.outcome === 'invalid') return null;
         if (verdict.outcome === 'reuse') {
-          await sessions.revoke(
+          const ended = await sessions.revoke(
             session.id,
             now.toISOString(),
             'reuse_detected',
           );
+          if (ended) {
+            await audit?.record(session.userId, {
+              actorUserId: null,
+              action: 'logout',
+              entityType: 'core.session',
+              entityId: session.id,
+              details: { reason: 'reuse_detected' },
+            });
+          }
           return null;
         }
         // A suspended or deleted person does not get a new pair.
@@ -383,23 +413,42 @@ export const createSessions = (options: SessionsOptions): Sessions => {
       const session = await sessions.findById(input.sessionId);
       // Someone else's session is treated like one that does not exist.
       if (!session || session.userId !== input.userId) return;
-      await sessions.revoke(
+      const ended = await sessions.revoke(
         session.id,
         clock.now().toISOString(),
         'signed_out',
       );
+      if (ended) {
+        await audit?.record(session.userId, {
+          actorUserId: session.userId,
+          action: 'logout',
+          entityType: 'core.session',
+          entityId: session.id,
+          details: { reason: 'signed_out' },
+        });
+      }
     });
   };
 
   const signOutEverywhere: Sessions['signOutEverywhere'] = async (input) => ({
-    ended: await unitOfWork.run(() =>
-      sessions.revokeAllForUser(
+    ended: await unitOfWork.run(async () => {
+      const ended = await sessions.revokeAllForUser(
         input.userId,
         clock.now().toISOString(),
         'signed_out_everywhere',
         input.exceptSessionId ?? null,
-      ),
-    ),
+      );
+      if (ended > 0) {
+        await audit?.record(input.userId, {
+          actorUserId: input.userId,
+          action: 'logout',
+          entityType: 'core.user',
+          entityId: input.userId,
+          details: { reason: 'signed_out_everywhere', sessionsEnded: ended },
+        });
+      }
+      return ended;
+    }),
   });
 
   const listSessions: Sessions['listSessions'] = async (input) => {

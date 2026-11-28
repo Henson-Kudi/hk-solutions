@@ -27,6 +27,7 @@ these before proposing a change to how the repo is structured.
 | [0020](./0020-identity-access.md)                                  | Access: roles, memberships and choosing a business                 | Accepted                  |
 | [0021](./0021-identity-invites.md)                                 | Invites                                                            | Accepted                  |
 | [0022](./0022-identity-approval-pin.md)                            | The approval PIN and step-up on a shared device                    | Accepted                  |
+| [0023](./0023-account-audit-trail.md)                              | An audit trail for accounts                                        | Accepted                  |
 
 ## Adding one
 

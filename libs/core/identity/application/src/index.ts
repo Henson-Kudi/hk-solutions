@@ -1,6 +1,7 @@
 export * from './lib/access';
 export * from './lib/access-audit';
 export * from './lib/access-conformance';
+export * from './lib/account-audit';
 export * from './lib/accounts';
 export * from './lib/conformance';
 export * from './lib/in-memory';

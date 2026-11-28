@@ -5,11 +5,11 @@ and login is recorded as an event that is never changed or removed.
 
 Three libs, in the layers every core lib has:
 
-| Lib                          | Runs on    | Holds                                                                    |
-| ---------------------------- | ---------- | ------------------------------------------------------------------------ |
-| `@hk/core/audit/domain`      | anywhere   | The event, its canonical text, the hash chain, `verifyChain`             |
-| `@hk/core/audit/application` | anywhere   | The `AuditStore` port, `createAuditLog`, an in-memory store, conformance |
-| `@hk/core/audit/infra-pg`    | the server | The `audit_events` table, `PgAuditStore`, SHA-256, the write-once SQL    |
+| Lib                          | Runs on    | Holds                                                                          |
+| ---------------------------- | ---------- | ------------------------------------------------------------------------------ |
+| `@hk/core/audit/domain`      | anywhere   | The event, its canonical text, the hash chain, `verifyChain`                   |
+| `@hk/core/audit/application` | anywhere   | The `AuditStore` port, `createAuditLog`, an in-memory store, conformance       |
+| `@hk/core/audit/infra-pg`    | the server | The two tables, `PgAuditStore`, `PgAccountAuditStore`, SHA-256, write-once SQL |
 
 ## Recording an event
 
@@ -35,6 +35,38 @@ await withTenantTransaction(database, async () => {
   be edited or deleted afterwards. Pass the platform redactor as `redact` as a safety net.
 - No audit use case runs offline. A device's work reaches the server as sync commands, and the
   server records the events when it applies them.
+
+## Two kinds of trail
+
+A **business** has one chain, in `audit_events`, behind row-level security. That is what the
+example above writes to.
+
+An **account** has one chain too, in `account_audit_events`, for what happens to a person before
+any business is chosen: signing in, changing a password, adding a passkey (ADR 0023). It is the
+same `AuditLog` over a different store, recorded in a system transaction:
+
+```ts
+const accountLog = createAuditLog({
+  store: new PgAccountAuditStore(accountAuditEvents),
+  sha256: nodeSha256,
+  clock,
+  newId,
+});
+
+await withSystemTransaction(database, () =>
+  accountLog.record(accountAuditScope(userId), {
+    actor: { type: 'user', id: userId },
+    action: 'login',
+    entityType: 'core.session',
+    entityId: sessionId,
+    details: { method: 'password' },
+  }),
+);
+```
+
+`core/identity` does this for you (`createAccountAudit`). Always build an account's scope with
+`accountAuditScope(userId)`. Each store refuses the other's scopes, so passing the wrong log
+fails loudly.
 
 ## How tampering shows
 
@@ -63,9 +95,10 @@ if (!result.ok) {
 ## What stops a change, and what only shows it
 
 - The application has no update or delete: `AuditStore` only adds and reads.
-- The database refuses the service's role UPDATE, DELETE and TRUNCATE on the table
-  (`auditWriteOnceStatements`).
-- Row-level security keeps each business to its own events.
+- The database refuses the service's role UPDATE, DELETE and TRUNCATE on both tables
+  (`auditWriteOnceStatements`, `accountAuditWriteOnceStatements`).
+- Row-level security keeps each business to its own events. The account trail is a global
+  table; its store reads one account at a time, and only in a system transaction.
 - The table's owner and a superuser can still change rows. Nothing stops that; the chain shows
   it.
 
@@ -76,5 +109,5 @@ store the event as one step: two appends at once must not be given the same head
 
 ## Review
 
-`infra-pg/src/lib/schema.ts` and `write-once.ts` become a migration. They need Henson's
-line-by-line review.
+`infra-pg/src/lib/schema.ts`, `account-schema.ts` and `write-once.ts` become a migration. They
+need Henson's line-by-line review.

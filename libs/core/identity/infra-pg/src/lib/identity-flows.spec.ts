@@ -1,4 +1,12 @@
 import { randomBytes } from 'node:crypto';
+import { createAuditLog, type AuditLog } from '@hk/core/audit/application';
+import { accountAuditScope } from '@hk/core/audit/domain';
+import {
+  PgAccountAuditStore,
+  accountAuditEventsTable,
+  nodeSha256,
+  type AccountAuditEventsTable,
+} from '@hk/core/audit/infra-pg';
 import {
   createFakeEmailSender,
   createFakeSmsSender,
@@ -7,6 +15,7 @@ import {
 } from '@hk/core/comms/application';
 import {
   createAccess,
+  createAccountAudit,
   createAccounts,
   createFixedEntitlements,
   createInvites,
@@ -20,7 +29,11 @@ import {
   type StepUpService,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
-import { createDatabase, type Database } from '@hk/platform/db';
+import {
+  createDatabase,
+  withSystemTransaction,
+  type Database,
+} from '@hk/platform/db';
 import {
   createTestSchema,
   postgresTestUrl,
@@ -99,7 +112,11 @@ describe('test setup', () => {
 });
 
 describeWithPostgres('identity, end to end', () => {
-  let schema: TestSchema<IdentityTables & AccessTables>;
+  let schema: TestSchema<
+    IdentityTables &
+      AccessTables & { accountAuditEvents: AccountAuditEventsTable }
+  >;
+  let accountLog: AuditLog;
   let database: Database;
   let clock: FixedClock;
   let sms: ReturnType<typeof createFakeSmsSender>;
@@ -149,6 +166,7 @@ describeWithPostgres('identity, end to end', () => {
       define: (pgSchema) => ({
         ...identityTables(pgSchema),
         ...accessTables(pgSchema),
+        accountAuditEvents: accountAuditEventsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -168,7 +186,16 @@ describeWithPostgres('identity, end to end', () => {
       passes: 2,
       parallelism: 1,
     });
+    // The trail of each account: sign-ins and the like, which happen
+    // outside any business.
+    accountLog = createAuditLog({
+      store: new PgAccountAuditStore(schema.tables.accountAuditEvents),
+      sha256: nodeSha256,
+      clock,
+      newId,
+    });
     const identity = {
+      audit: createAccountAudit(accountLog),
       users,
       otps: new PgOtpRepository(schema.tables),
       sessions: new PgSessionRepository(schema.tables),
@@ -569,6 +596,73 @@ describeWithPostgres('identity, end to end', () => {
     );
   });
 
+  it('kept a trail of what happened to the owner’s account, which verifies', async () => {
+    const scope = accountAuditScope(ids.ada);
+    const events = await withSystemTransaction(database, () =>
+      accountLog.list(scope),
+    );
+    expect(
+      events.map((event) => [
+        event.action,
+        event.entityType,
+        event.actor.type,
+        event.details,
+      ]),
+    ).toEqual([
+      // Step 1: she verified her phone number, then signed in.
+      [
+        'update',
+        'core.user',
+        'user',
+        { change: 'identifier_verified', kind: 'phone', activated: true },
+      ],
+      ['login', 'core.session', 'user', { method: 'password' }],
+      // Step 7: the copied refresh token ended that session.
+      ['logout', 'core.session', 'system', { reason: 'reuse_detected' }],
+      // Step 8: a new sign-in, the reset that ended it, the old password
+      // tried and refused, and the sign-in with the new one.
+      ['login', 'core.session', 'user', { method: 'password' }],
+      [
+        'update',
+        'core.user',
+        'user',
+        { change: 'password_reset', sessionsEnded: 1 },
+      ],
+      [
+        'login_failed',
+        'core.user',
+        'system',
+        { method: 'password', locked: false },
+      ],
+      ['login', 'core.session', 'user', { method: 'password' }],
+      // Step 10: she signed out.
+      ['logout', 'core.session', 'user', { reason: 'signed_out' }],
+    ]);
+    expect(
+      await withSystemTransaction(database, () => accountLog.verify(scope)),
+    ).toMatchObject({ ok: true, checked: 8 });
+
+    // The others have trails of their own, and hers holds nothing of theirs.
+    for (const [userId, method] of [
+      [ids.cy, 'otp'],
+      [ids.mina, 'password'],
+    ] as const) {
+      const theirs = await withSystemTransaction(database, () =>
+        accountLog.list(accountAuditScope(userId)),
+      );
+      expect(theirs.map((event) => event.action)).toEqual(['update', 'login']);
+      expect(theirs[1]?.details).toEqual({ method });
+    }
+    const written = JSON.stringify(
+      (
+        await schema.admin.query(
+          `select * from ${schema.name}.account_audit_events`,
+        )
+      ).rows,
+    );
+    expect(written).not.toMatch(/\+237|example\.test|Example/);
+  });
+
   it('left no secret in the database', async () => {
     const everything: unknown[] = [];
     for (const name of [
@@ -580,6 +674,7 @@ describeWithPostgres('identity, end to end', () => {
       'invites',
       'invite_tokens',
       'member_pins',
+      'account_audit_events',
     ]) {
       everything.push(
         (await schema.admin.query(`select * from ${schema.name}.${name}`)).rows,

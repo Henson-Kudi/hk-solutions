@@ -2,7 +2,8 @@
 
 Who a person is, and how they prove it. Decisions and their reasons: `docs/adr/0016` (accounts),
 `docs/adr/0017` (sessions), `docs/adr/0018` (passkeys), `docs/adr/0020` (access),
-`docs/adr/0021` (invites) and `docs/adr/0022` (the approval PIN).
+`docs/adr/0021` (invites), `docs/adr/0022` (the approval PIN) and `docs/adr/0023` (the trail of
+an account).
 
 Identity was delivered in five parts (plan row 3.2): **accounts**, **sessions**, **passkeys**,
 **access** (roles, memberships, choosing a business, invites) and the **approval PIN** for
@@ -38,6 +39,11 @@ await accounts.verifyCode({ identifier: phone, code });
 
 Account use cases: `signUp`, `verifyCode`, `resendCode`, `requestPasswordReset`, `resetPassword`,
 `changePassword`.
+
+Pass `audit: createAccountAudit(accountLog)` to `createAccounts`, `createSessions` and
+`createPasskeys` to record sign-ins, sign-outs, password changes and passkeys in the account's
+own audit trail. `accountLog` is an audit log over `PgAccountAuditStore`, not the business one.
+Without it nothing is recorded.
 
 `createSessions` takes the same options plus `tokenCodec: createNodeTokenCodec()`. Session use
 cases: `signInWithPassword`, `requestSignInCode`, `signInWithCode`, `refresh`, `authenticate`,
@@ -173,6 +179,11 @@ server.
   `libs/contracts/permissions/src/lib/system-roles.ts`. A test fails without one.
 - **Only `infra-webauthn` imports the WebAuthn library.** Everything else goes through the
   `PasskeyVerifier` port.
+- **An account event is recorded in the transaction that makes the change.** Where a use case
+  commits before raising an error (a wrong password, a reused refresh token), the event belongs
+  in the part that commits. Never record an attempt for an identifier with no account, and never
+  one that was refused because the account is locked: a write-once table must not be fillable
+  from outside.
 - **A PIN attempt is counted before the PIN is checked**, in a transaction that commits, for the
   device and for the approver. Do not check first, and do not move the count into the unit of
   work that raises the error.

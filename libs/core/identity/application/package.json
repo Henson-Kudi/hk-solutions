@@ -14,6 +14,7 @@
     "@hk/platform/test-kit": "0.0.1",
     "@hk/contracts/permissions": "0.0.1",
     "@hk/contracts/product-manifest": "0.0.1",
-    "@hk/core/audit/application": "0.0.1"
+    "@hk/core/audit/application": "0.0.1",
+    "@hk/core/audit/domain": "0.0.1"
   }
 }

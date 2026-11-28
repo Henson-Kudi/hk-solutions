@@ -17,6 +17,8 @@ import {
 } from '@hk/core/identity/domain';
 import { DomainError } from '@hk/platform/universal';
 import type {
+  AccountAudit,
+  AccountAuditEvent,
   FoundSession,
   IdentityUnitOfWork,
   NewUser,
@@ -869,6 +871,19 @@ export const createFakePasskeyVerifier = (): PasskeyVerifier & {
         backedUp: sent.backedUp,
         userId: sent.userId,
       };
+    },
+  };
+};
+
+/** An account audit sink that remembers what it was given, FOR TESTS. */
+export const createRecordingAccountAudit = (): AccountAudit & {
+  events: (AccountAuditEvent & { userId: string })[];
+} => {
+  const events: (AccountAuditEvent & { userId: string })[] = [];
+  return {
+    events,
+    record: async (userId, event) => {
+      events.push({ ...event, userId });
     },
   };
 };
