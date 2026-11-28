@@ -42,12 +42,11 @@ import { PgAccountRepository, createPgAccountsUnitOfWork } from './pg-accounts';
 import { accountsTables, type AccountsTables } from './schema';
 
 /**
- * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 3.4). They were written,
+ * reviewed and merged before the implementation (PR 44), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * What the chart of accounts refuses on PostgreSQL: what every storage
  * refuses, what the table itself refuses whatever code writes to it, and
@@ -203,7 +202,7 @@ describeWithPostgres(
 
     describe('PgAccountRepository refuses what every storage refuses', () => {
       for (const testCase of accountRepositoryFailureConformance) {
-        it.failing(testCase.name, () => testCase.run(storage));
+        it(testCase.name, () => testCase.run(storage));
       }
     });
 
@@ -211,7 +210,7 @@ describeWithPostgres(
       const ROW = id(0xe001);
       const ROW_2 = id(0xe002);
 
-      it.failing('is behind the tenancy rules, with no exemption', async () => {
+      it('is behind the tenancy rules, with no exemption', async () => {
         expect(findTenantSchemaViolations(tablesOf(schema.tables))).toEqual([]);
         const inDatabase = await withSystemTransaction(database, () =>
           findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
@@ -221,60 +220,54 @@ describeWithPostgres(
         expect(inDatabase).toEqual([]);
       });
 
-      it.failing(
-        'shows a business its own accounts and no other’s, even to raw SQL',
-        async () => {
-          await seed(SHOP);
-          for (const other of [DEPOT, ELSEWHERE]) {
-            expect(
-              await inBusiness(other, sql`select id from ${table()}`),
-            ).toEqual([]);
-            expect(
-              await inBusiness(
-                other,
-                sql`update ${table()} set code = 'X' returning id`,
-              ),
-            ).toEqual([]);
-            expect(
-              await inBusiness(other, sql`delete from ${table()} returning id`),
-            ).toEqual([]);
-          }
+      it('shows a business its own accounts and no other’s, even to raw SQL', async () => {
+        await seed(SHOP);
+        for (const other of [DEPOT, ELSEWHERE]) {
           expect(
-            await asAdmin(
-              `select count(*)::int as n from ${schema.name}.accounts`,
+            await inBusiness(other, sql`select id from ${table()}`),
+          ).toEqual([]);
+          expect(
+            await inBusiness(
+              other,
+              sql`update ${table()} set code = 'X' returning id`,
             ),
-          ).toEqual([{ n: createTestChart().length }]);
-        },
-      );
+          ).toEqual([]);
+          expect(
+            await inBusiness(other, sql`delete from ${table()} returning id`),
+          ).toEqual([]);
+        }
+        expect(
+          await asAdmin(
+            `select count(*)::int as n from ${schema.name}.accounts`,
+          ),
+        ).toEqual([{ n: createTestChart().length }]);
+      });
 
-      it.failing(
-        'refuses a row written for another business or another account',
-        async () => {
-          expect(
-            await errorOf(() =>
-              insertRow(SHOP, ROW, { businessId: DEPOT.businessId }),
-            ),
-          ).toMatch(/row-level security/);
-          expect(
-            await errorOf(() =>
-              inBusiness(
-                SHOP,
-                sql`insert into ${table()}
+      it('refuses a row written for another business or another account', async () => {
+        expect(
+          await errorOf(() =>
+            insertRow(SHOP, ROW, { businessId: DEPOT.businessId }),
+          ),
+        ).toMatch(/row-level security/);
+        expect(
+          await errorOf(() =>
+            inBusiness(
+              SHOP,
+              sql`insert into ${table()}
                   (id, tenant_id, business_id, code, name_en, name_fr, type,
                    subtype, is_postable, locked, branch_policy, status)
                 values (${ROW}, ${ELSEWHERE.tenantId}, ${SHOP.businessId},
                         '900', 'T', 'T', 'ASSET', 'GENERAL', true, false,
                         'INHERIT', 'ACTIVE')`,
-              ),
             ),
-          ).toMatch(/row-level security/);
-          expect(
-            await asAdmin(`select id from ${schema.name}.accounts`),
-          ).toEqual([]);
-        },
-      );
+          ),
+        ).toMatch(/row-level security/);
+        expect(await asAdmin(`select id from ${schema.name}.accounts`)).toEqual(
+          [],
+        );
+      });
 
-      it.failing('cannot be reached with no business set', async () => {
+      it('cannot be reached with no business set', async () => {
         await seed(SHOP);
         await expect(
           withSystemTransaction(database, async () => {
@@ -286,7 +279,7 @@ describeWithPostgres(
         ).resolves.toEqual([]);
       });
 
-      it.failing.each([
+      it.each([
         ['a code with a space', { code: '9 0' }, 'accounts_code'],
         ['an empty code', { code: '' }, 'accounts_code'],
         ['a code of 21 characters', { code: '1'.repeat(21) }, 'accounts_code'],
@@ -369,88 +362,76 @@ describeWithPostgres(
         },
       );
 
-      it.failing(
-        'refuses a second account with a code or a role the business has',
-        async () => {
-          await insertRow(SHOP, ROW, { systemRole: 'ar.trade' });
-          expect(await errorOf(() => insertRow(SHOP, ROW_2))).toContain(
-            'accounts_business_code_uq',
-          );
-          expect(
-            await errorOf(() =>
-              insertRow(SHOP, ROW_2, { code: '901', systemRole: 'ar.trade' }),
-            ),
-          ).toContain('accounts_business_role_uq');
-          // Another business may use both.
-          await insertRow(DEPOT, ROW_2, { systemRole: 'ar.trade' });
-        },
-      );
+      it('refuses a second account with a code or a role the business has', async () => {
+        await insertRow(SHOP, ROW, { systemRole: 'ar.trade' });
+        expect(await errorOf(() => insertRow(SHOP, ROW_2))).toContain(
+          'accounts_business_code_uq',
+        );
+        expect(
+          await errorOf(() =>
+            insertRow(SHOP, ROW_2, { code: '901', systemRole: 'ar.trade' }),
+          ),
+        ).toContain('accounts_business_role_uq');
+        // Another business may use both.
+        await insertRow(DEPOT, ROW_2, { systemRole: 'ar.trade' });
+      });
 
-      it.failing(
-        'refuses a parent in another business, and removing a parent that has sub-accounts',
-        async () => {
-          await insertRow(SHOP, ROW);
-          expect(
-            await errorOf(() =>
-              insertRow(DEPOT, ROW_2, { code: '901', parentId: ROW }),
-            ),
-          ).toContain('accounts_parent_fk');
-          await insertRow(SHOP, ROW_2, { code: '901', parentId: ROW });
-          expect(
-            await errorOf(() =>
-              inBusiness(SHOP, sql`delete from ${table()} where id = ${ROW}`),
-            ),
-          ).toContain('accounts_parent_fk');
-        },
-      );
+      it('refuses a parent in another business, and removing a parent that has sub-accounts', async () => {
+        await insertRow(SHOP, ROW);
+        expect(
+          await errorOf(() =>
+            insertRow(DEPOT, ROW_2, { code: '901', parentId: ROW }),
+          ),
+        ).toContain('accounts_parent_fk');
+        await insertRow(SHOP, ROW_2, { code: '901', parentId: ROW });
+        expect(
+          await errorOf(() =>
+            inBusiness(SHOP, sql`delete from ${table()} where id = ${ROW}`),
+          ),
+        ).toContain('accounts_parent_fk');
+      });
     });
 
     describe('a change is whole or not made', () => {
-      it.failing(
-        'keeps nothing of a takeover when the ledger refuses the reclass journal',
-        async () => {
-          await seed(SHOP);
-          const { chart, ledger } = service();
-          ledger.posted(IDS.receivables);
-          ledger.failNextReclass();
-          expect(
-            await errorOf(() =>
-              chart.addAccount({
-                scope: SHOP,
-                actor: owner,
-                account: {
-                  code: '121',
-                  name: NAME,
-                  parentId: IDS.receivables,
-                  takesOverParent: true,
-                },
-              }),
-            ),
-          ).toBe('TEST_LEDGER_REFUSED');
-          // The parent had already been written without its role when the
-          // ledger refused: the transaction took that back.
-          expect(await stored()).toEqual(
-            [...createTestChart()].sort((a, b) => (a.code < b.code ? -1 : 1)),
-          );
-        },
-      );
+      it('keeps nothing of a takeover when the ledger refuses the reclass journal', async () => {
+        await seed(SHOP);
+        const { chart, ledger } = service();
+        ledger.posted(IDS.receivables);
+        ledger.failNextReclass();
+        expect(
+          await errorOf(() =>
+            chart.addAccount({
+              scope: SHOP,
+              actor: owner,
+              account: {
+                code: '121',
+                name: NAME,
+                parentId: IDS.receivables,
+                takesOverParent: true,
+              },
+            }),
+          ),
+        ).toBe('TEST_LEDGER_REFUSED');
+        // The parent had already been written without its role when the
+        // ledger refused: the transaction took that back.
+        expect(await stored()).toEqual(
+          [...createTestChart()].sort((a, b) => (a.code < b.code ? -1 : 1)),
+        );
+      });
 
-      it.failing(
-        'keeps nothing of an imported chart when one account is refused',
-        async () => {
-          const { chart } = service();
-          const csv =
-            'code,name,type,parent,role\n1,Assets,ASSET,,\n10,Cash,ASSET,1,cash.main\n12,Receivables,ASSET,1,ar.trade\n13,Rent,EXPENSE,1,';
-          expect(
-            await errorOf(() =>
-              chart.importChart({ scope: SHOP, actor: owner, csv }),
-            ),
-          ).toBe(ACCOUNT_ERRORS.IMPORT_INVALID);
-          expect(
-            await asAdmin(`select id from ${schema.name}.accounts`),
-          ).toEqual([]);
-        },
-      );
+      it('keeps nothing of an imported chart when one account is refused', async () => {
+        const { chart } = service();
+        const csv =
+          'code,name,type,parent,role\n1,Assets,ASSET,,\n10,Cash,ASSET,1,cash.main\n12,Receivables,ASSET,1,ar.trade\n13,Rent,EXPENSE,1,';
+        expect(
+          await errorOf(() =>
+            chart.importChart({ scope: SHOP, actor: owner, csv }),
+          ),
+        ).toBe(ACCOUNT_ERRORS.IMPORT_INVALID);
+        expect(await asAdmin(`select id from ${schema.name}.accounts`)).toEqual(
+          [],
+        );
+      });
     });
 
     describe('two requests at the same moment', () => {
@@ -466,7 +447,7 @@ describeWithPostgres(
           )
         ).sort();
 
-      it.failing('cannot both give a business its first chart', async () => {
+      it('cannot both give a business its first chart', async () => {
         const { chart } = service();
         const csv =
           'code,name,type,parent,role\n1,Assets,ASSET,,\n10,Cash,ASSET,1,cash.main\n12,Receivables,ASSET,1,ar.trade';
@@ -485,7 +466,7 @@ describeWithPostgres(
         expect([TEST_CHART_TEMPLATE.accounts.length, 3]).toContain(count);
       });
 
-      it.failing('cannot both add an account with the same code', async () => {
+      it('cannot both add an account with the same code', async () => {
         await seed(SHOP);
         const { chart } = service();
         const add = (parentId: string) => () =>
@@ -506,121 +487,109 @@ describeWithPostgres(
         ).toHaveLength(1);
       });
 
-      it.failing(
-        'cannot both be the first sub-account that takes over a parent',
-        async () => {
-          await seed(SHOP);
-          const { chart, ledger } = service();
-          ledger.posted(IDS.receivables);
-          const heir = (code: string) => () =>
-            chart.addAccount({
-              scope: SHOP,
-              actor: owner,
-              account: {
-                code,
-                name: NAME,
-                parentId: IDS.receivables,
-                takesOverParent: true,
-              },
-            });
-          expect(
-            await outcomes([heir('121'), heir('122'), heir('123')]),
-          ).toEqual([
+      it('cannot both be the first sub-account that takes over a parent', async () => {
+        await seed(SHOP);
+        const { chart, ledger } = service();
+        ledger.posted(IDS.receivables);
+        const heir = (code: string) => () =>
+          chart.addAccount({
+            scope: SHOP,
+            actor: owner,
+            account: {
+              code,
+              name: NAME,
+              parentId: IDS.receivables,
+              takesOverParent: true,
+            },
+          });
+        expect(await outcomes([heir('121'), heir('122'), heir('123')])).toEqual(
+          [
             ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
             ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
             'done',
-          ]);
-          const after = await stored();
-          expect(
-            after.filter((account) => account.systemRole === 'ar.trade'),
-          ).toHaveLength(1);
-          expect(
-            after.filter((account) => account.parentId === IDS.receivables),
-          ).toHaveLength(1);
-          // The balance was moved once.
-          expect(ledger.reclasses).toHaveLength(1);
-        },
-      );
+          ],
+        );
+        const after = await stored();
+        expect(
+          after.filter((account) => account.systemRole === 'ar.trade'),
+        ).toHaveLength(1);
+        expect(
+          after.filter((account) => account.parentId === IDS.receivables),
+        ).toHaveLength(1);
+        // The balance was moved once.
+        expect(ledger.reclasses).toHaveLength(1);
+      });
 
-      it.failing(
-        'cannot both move a role, each to its own account',
-        async () => {
-          await seed(SHOP);
-          const { chart } = service();
-          const give = (accountId: string) => () =>
-            chart.assignRole({
-              scope: SHOP,
-              actor: owner,
-              role: 'inventory.goods',
-              accountId,
-            });
-          await Promise.all([give(IDS.stock)(), give(IDS.rent)()]);
-          expect(
-            (await stored()).filter(
-              (account) => account.systemRole === 'inventory.goods',
-            ),
-          ).toHaveLength(1);
-        },
-      );
+      it('cannot both move a role, each to its own account', async () => {
+        await seed(SHOP);
+        const { chart } = service();
+        const give = (accountId: string) => () =>
+          chart.assignRole({
+            scope: SHOP,
+            actor: owner,
+            role: 'inventory.goods',
+            accountId,
+          });
+        await Promise.all([give(IDS.stock)(), give(IDS.rent)()]);
+        expect(
+          (await stored()).filter(
+            (account) => account.systemRole === 'inventory.goods',
+          ),
+        ).toHaveLength(1);
+      });
 
-      it.failing(
-        'cannot archive a parent’s last sub-account while another is being added beneath it',
-        async () => {
-          await seed(SHOP);
-          const { chart } = service();
-          await Promise.all([
-            chart.archiveAccount({
-              scope: SHOP,
-              actor: owner,
-              accountId: IDS.rent,
-            }),
-            chart.addAccount({
-              scope: SHOP,
-              actor: owner,
-              account: { code: '63', name: NAME, parentId: IDS.expenses },
-            }),
-          ]);
-          const after = await stored();
-          const expenses = after.find((account) => account.id === IDS.expenses);
-          // Whichever came first, the parent of an active sub-account is not
-          // left as an account that can be posted to.
-          expect(expenses?.isPostable).toBe(false);
-        },
-      );
+      it('cannot archive a parent’s last sub-account while another is being added beneath it', async () => {
+        await seed(SHOP);
+        const { chart } = service();
+        await Promise.all([
+          chart.archiveAccount({
+            scope: SHOP,
+            actor: owner,
+            accountId: IDS.rent,
+          }),
+          chart.addAccount({
+            scope: SHOP,
+            actor: owner,
+            account: { code: '63', name: NAME, parentId: IDS.expenses },
+          }),
+        ]);
+        const after = await stored();
+        const expenses = after.find((account) => account.id === IDS.expenses);
+        // Whichever came first, the parent of an active sub-account is not
+        // left as an account that can be posted to.
+        expect(expenses?.isPostable).toBe(false);
+      });
 
-      it.failing(
-        'do not wait for each other when they are for different businesses',
-        async () => {
-          await seed(SHOP);
-          await seed(
-            DEPOT,
-            createTestChart().map((account, index) => ({
-              ...account,
-              id: id(0xc000 + index),
-              parentId: null,
-              isPostable: account.status === 'ACTIVE',
-            })),
-          );
-          // The shop's chart stays locked while the depot's is changed.
-          let release = (): void => undefined;
-          const held = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          let lockTaken = (): void => undefined;
-          const taken = new Promise<void>((resolve) => {
-            lockTaken = resolve;
-          });
-          const shop = storage.unitOfWork.tenant(SHOP, async () => {
-            await storage.accounts.lock();
-            lockTaken();
-            await held;
-          });
-          await taken;
-          await storage.unitOfWork.tenant(DEPOT, () => storage.accounts.lock());
-          release();
-          await shop;
-        },
-      );
+      it('do not wait for each other when they are for different businesses', async () => {
+        await seed(SHOP);
+        await seed(
+          DEPOT,
+          createTestChart().map((account, index) => ({
+            ...account,
+            id: id(0xc000 + index),
+            parentId: null,
+            isPostable: account.status === 'ACTIVE',
+          })),
+        );
+        // The shop's chart stays locked while the depot's is changed.
+        let release = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let lockTaken = (): void => undefined;
+        const taken = new Promise<void>((resolve) => {
+          lockTaken = resolve;
+        });
+        const shop = storage.unitOfWork.tenant(SHOP, async () => {
+          await storage.accounts.lock();
+          lockTaken();
+          await held;
+        });
+        await taken;
+        await storage.unitOfWork.tenant(DEPOT, () => storage.accounts.lock());
+        release();
+        await shop;
+      });
     });
   },
 );
