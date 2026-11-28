@@ -3,6 +3,8 @@
  * branch on and translate.
  */
 export const ACCOUNT_ERRORS = {
+  /** The person may not do this to the chart. */
+  ACCESS_DENIED: 'ACCOUNTS_ACCESS_DENIED',
   ACCOUNT_NOT_FOUND: 'ACCOUNTS_ACCOUNT_NOT_FOUND',
   /** An account's code is empty, too long, or holds characters a code cannot. */
   CODE_INVALID: 'ACCOUNTS_CODE_INVALID',
