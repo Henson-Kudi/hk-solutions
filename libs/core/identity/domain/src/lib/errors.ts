@@ -111,6 +111,35 @@ export const IDENTITY_ERRORS = {
   INVITE_RESEND_TOO_SOON: 'IDENTITY_INVITE_RESEND_TOO_SOON',
   /** The invite has been sent as often as is allowed. Cancel it and make a new one. */
   INVITE_RESEND_LIMIT: 'IDENTITY_INVITE_RESEND_LIMIT',
+  /** A PIN is six digits. */
+  PIN_FORMAT: 'IDENTITY_PIN_FORMAT',
+  /** The PIN is one repeated digit, or a run such as 123456. */
+  PIN_WEAK: 'IDENTITY_PIN_WEAK',
+  /** The PIN is wrong. Details carry how many attempts are left. */
+  PIN_INVALID: 'IDENTITY_PIN_INVALID',
+  /**
+   * Too many wrong PINs on this device, or for this approver. Details carry
+   * retryAfterSeconds.
+   */
+  PIN_LOCKED: 'IDENTITY_PIN_LOCKED',
+  /**
+   * The device has not synced for too long to approve offline. It must
+   * connect first.
+   */
+  PIN_STALE: 'IDENTITY_PIN_STALE',
+  /**
+   * Replacing a PIN needs the current PIN, or a sign-in in the last few
+   * minutes.
+   */
+  PIN_PROOF_REQUIRED: 'IDENTITY_PIN_PROOF_REQUIRED',
+  /**
+   * This person cannot approve this here: they have no PIN, are not an
+   * active member, do not hold the permission, or may not work in the
+   * branch. One code for all.
+   */
+  STEP_UP_NOT_ALLOWED: 'IDENTITY_STEP_UP_NOT_ALLOWED',
+  /** The device did not give a usable id. */
+  DEVICE_INVALID: 'IDENTITY_DEVICE_INVALID',
 } as const;
 
 export type IdentityErrorCode =

@@ -165,11 +165,18 @@ describeWithPostgres('access on PostgreSQL', () => {
 
   describe('the tables', () => {
     const tenantScoped = () => {
-      const { roles, memberships, invites } = schema.tables;
-      return tablesOf({ roles, memberships, invites });
+      const { roles, memberships, invites, memberPins, stepUpAttempts } =
+        schema.tables;
+      return tablesOf({
+        roles,
+        memberships,
+        invites,
+        memberPins,
+        stepUpAttempts,
+      });
     };
 
-    it('keep roles, memberships and invites behind the tenancy rules, with no exemption', async () => {
+    it('keep roles, memberships, invites, PINs and PIN attempts behind the tenancy rules, with no exemption', async () => {
       expect(findTenantSchemaViolations(tenantScoped())).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {

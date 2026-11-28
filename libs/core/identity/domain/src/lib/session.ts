@@ -178,14 +178,27 @@ export const LOCKOUT_RULES = {
   windowSeconds: 60 * 60,
 } as const;
 
-/** The count of password attempts for one user since the last success. */
-export interface PasswordAttempts {
+/** A count of attempts since the last success: of passwords, or of PINs. */
+export interface Attempts {
   /** Attempts started and not followed by a success. */
   count: number;
   /** ISO 8601 instant of the latest attempt, or null when there is none. */
   lastAttemptAt: string | null;
-  /** ISO 8601 instant until which password sign-in is locked, or null. */
+  /** ISO 8601 instant until which no attempt is allowed, or null. */
   lockedUntil: string | null;
+}
+
+/** The count of password attempts for one user since the last success. */
+export type PasswordAttempts = Attempts;
+
+/** The limits a count of attempts is judged by. */
+export interface AttemptRules {
+  /** Wrong attempts in a row that lock. */
+  maxAttempts: number;
+  /** How long the lock lasts. */
+  lockSeconds: number;
+  /** Attempts older than this no longer count. */
+  windowSeconds: number;
 }
 
 export const NO_PASSWORD_ATTEMPTS: PasswordAttempts = {
@@ -195,20 +208,21 @@ export const NO_PASSWORD_ATTEMPTS: PasswordAttempts = {
 };
 
 export type AttemptVerdict =
-  /** The password may be checked. Store `next` BEFORE checking it. */
-  | { allowed: true; next: PasswordAttempts }
+  /** The secret may be checked. Store `next` BEFORE checking it. */
+  | { allowed: true; next: Attempts }
   | { allowed: false; retryAfterSeconds: number };
 
 /**
- * Decides whether a password may be checked now, and what the count becomes.
+ * Decides whether a secret may be checked now, and what the count becomes.
  *
- * The attempt is counted before the password is checked, and a success
+ * The attempt is counted before the secret is checked, and a success
  * clears the count. Counting first is what makes the limit hold when many
  * guesses arrive at once: each one must take a place before it is checked.
  */
-export const judgePasswordAttempt = (
-  state: PasswordAttempts,
+export const judgeAttempt = (
+  state: Attempts,
   now: Date,
+  rules: AttemptRules,
 ): AttemptVerdict => {
   const nowIso = now.toISOString();
   if (state.lockedUntil !== null && state.lockedUntil > nowIso) {
@@ -219,7 +233,7 @@ export const judgePasswordAttempt = (
       ),
     };
   }
-  const windowStart = plusSeconds(now, -LOCKOUT_RULES.windowSeconds);
+  const windowStart = plusSeconds(now, -rules.windowSeconds);
   const stale =
     state.lastAttemptAt === null ||
     state.lastAttemptAt <= windowStart ||
@@ -232,12 +246,16 @@ export const judgePasswordAttempt = (
       count,
       lastAttemptAt: nowIso,
       lockedUntil:
-        count >= LOCKOUT_RULES.maxAttempts
-          ? plusSeconds(now, LOCKOUT_RULES.lockSeconds)
-          : null,
+        count >= rules.maxAttempts ? plusSeconds(now, rules.lockSeconds) : null,
     },
   };
 };
+
+/** Decides whether a password may be checked now: judgeAttempt with the password limits. */
+export const judgePasswordAttempt = (
+  state: PasswordAttempts,
+  now: Date,
+): AttemptVerdict => judgeAttempt(state, now, LOCKOUT_RULES);
 
 /** How many more wrong passwords are allowed before the lock. */
 export const passwordAttemptsLeft = (state: PasswordAttempts): number =>

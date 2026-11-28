@@ -1,12 +1,12 @@
 # core/identity
 
 Who a person is, and how they prove it. Decisions and their reasons: `docs/adr/0016` (accounts),
-`docs/adr/0017` (sessions), `docs/adr/0018` (passkeys), `docs/adr/0020` (access) and
-`docs/adr/0021` (invites).
+`docs/adr/0017` (sessions), `docs/adr/0018` (passkeys), `docs/adr/0020` (access),
+`docs/adr/0021` (invites) and `docs/adr/0022` (the approval PIN).
 
-Identity is delivered in five parts (plan row 3.2). Parts 1 to 4 are here: **accounts**,
-**sessions**, **passkeys**, and **access** (roles, memberships, choosing a business, and
-invites). Shared devices follow.
+Identity was delivered in five parts (plan row 3.2): **accounts**, **sessions**, **passkeys**,
+**access** (roles, memberships, choosing a business, invites) and the **approval PIN** for
+shared devices.
 
 | Lib              | Runs on              | What it holds                                                           |
 | ---------------- | -------------------- | ----------------------------------------------------------------------- |
@@ -115,7 +115,34 @@ const membership = await invites.acceptInvite({ token, userId });
 Invite use cases: `inviteMember`, `resendInvite`, `cancelInvite`, `listInvites`, `previewInvite`,
 `acceptInvite`.
 
-None of the use cases runs offline.
+`createStepUp` is the approval PIN. A member sets their own; on a cashier's till, someone with
+more access types theirs to approve one thing:
+
+```ts
+const stepUp = createStepUp({
+  ...accessOptions,
+  pins: new PgPinRepository(tables, newId),
+  stepUpAttempts: new PgStepUpAttemptsRepository(tables, newId),
+  pinHasher: createArgon2idPasswordHasher(),
+});
+
+await stepUp.setPin({ scope, userId, pin, signedInAt }); // signedInAt from authenticate()
+const approvers = await stepUp.listApprovers({ scope, requestedBy, permission: 'invoices:void' });
+const approval = await stepUp.approve({
+  scope,
+  requestedBy, // the cashier signed in on the device
+  deviceId,
+  approverUserId,
+  pin,
+  permission: 'invoices:void',
+  branchId,
+});
+```
+
+Step-up use cases: `setPin`, `removePin`, `pinStatus`, `listApprovers`, `approve`.
+
+`approve`, `listApprovers` and `pinStatus` run offline. Every other use case here needs the
+server.
 
 ## Rules worth knowing before changing anything
 
@@ -146,14 +173,23 @@ None of the use cases runs offline.
   `libs/contracts/permissions/src/lib/system-roles.ts`. A test fails without one.
 - **Only `infra-webauthn` imports the WebAuthn library.** Everything else goes through the
   `PasskeyVerifier` port.
-- **Nothing here may put a phone number, an email, a code or a password in an error or a log.**
-  Use `maskIdentifier`.
-- **Codes and passwords are never stored.** Codes are stored as a keyed hash, passwords as Argon2id.
+- **A PIN attempt is counted before the PIN is checked**, in a transaction that commits, for the
+  device and for the approver. Do not check first, and do not move the count into the unit of
+  work that raises the error.
+- **A PIN is not a way to sign in**, and only its owner sets it. Do not add a way for one person
+  to set another's.
+- **The offline use cases must behave the same on every storage.** A new adapter for PINs runs
+  `runStepUpParityScenario` and compares with `STEP_UP_PARITY_TRANSCRIPT`.
+- **Nothing here may put a phone number, an email, a code, a PIN or a password in an error or a
+  log.** Use `maskIdentifier`.
+- **Codes, PINs and passwords are never stored.** Codes are stored as a keyed hash, passwords and
+  PINs as Argon2id. A PIN's hash is still a secret: six digits can be tried exhaustively.
 - A new adapter for a repository must pass its conformance suite: `userRepositoryConformance`,
   `otpRepositoryConformance`, `sessionRepositoryConformance`, `passwordAttemptsConformance`,
   `passkeyRepositoryConformance`, `passkeyChallengeConformance`, `roleRepositoryConformance`,
   `membershipRepositoryConformance`, `membershipDirectoryConformance`,
-  `inviteRepositoryConformance`, `inviteTokenDirectoryConformance`.
+  `inviteRepositoryConformance`, `inviteTokenDirectoryConformance`, `pinRepositoryConformance`,
+  `stepUpAttemptsConformance`.
 
 ## Testing
 
@@ -163,3 +199,6 @@ verifier is tested with `VirtualAuthenticator`, a software authenticator that ma
 signatures; it lives in `infra-webauthn` and is not exported.
 `createInMemoryIdentityStore` gives repositories with a unit of work that rolls back on failure,
 like a database. The `infra-pg` tests need PostgreSQL (`pnpm infra:up`).
+
+`infra-pg/src/lib/identity-flows.spec.ts` walks the whole journey on PostgreSQL, from sign-up to
+an approval at a till. Read it first to see how the parts fit together.

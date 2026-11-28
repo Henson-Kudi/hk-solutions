@@ -5,11 +5,15 @@ import {
 import type { ProductKey } from '@hk/contracts/product-manifest';
 import {
   IDENTITY_ERRORS,
+  NO_PASSWORD_ATTEMPTS,
   isInviteExpired,
   sameIdentifier,
+  type Attempts,
   type Invite,
+  type MemberPin,
   type Membership,
   type Role,
+  type StepUpSubject,
 } from '@hk/core/identity/domain';
 import { DomainError } from '@hk/platform/universal';
 import type {
@@ -23,8 +27,10 @@ import type {
   InviteTokenDirectory,
   MembershipDirectory,
   MembershipRepository,
+  PinRepository,
   ProductEntitlements,
   RoleRepository,
+  StepUpAttemptsRepository,
 } from './ports';
 
 /**
@@ -63,6 +69,8 @@ interface State {
   directory: DirectoryEntry[];
   invites: Record<string, Invite[]>;
   pointers: InvitePointer[];
+  pins: Record<string, MemberPin[]>;
+  attempts: Record<string, Record<string, Attempts>>;
 }
 
 export interface InMemoryAccessStore {
@@ -71,6 +79,8 @@ export interface InMemoryAccessStore {
   directory: MembershipDirectory;
   invites: InviteRepository;
   inviteTokens: InviteTokenDirectory;
+  pins: PinRepository;
+  stepUpAttempts: StepUpAttemptsRepository;
   unitOfWork: AccessUnitOfWork;
 }
 
@@ -81,6 +91,8 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
     directory: [],
     invites: {},
     pointers: [],
+    pins: {},
+    attempts: {},
   };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
@@ -325,6 +337,56 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
     },
   };
 
+  const pinsOf = (what: string): MemberPin[] =>
+    (state.pins[scopeKey(what)] ??= []);
+
+  const pins: PinRepository = {
+    findByMembership: async (membershipId) =>
+      copy(
+        pinsOf('pins.findByMembership').find(
+          (item) => item.membershipId === membershipId,
+        ) ?? null,
+      ),
+    membershipsWithPin: async () =>
+      pinsOf('pins.membershipsWithPin')
+        .map((item) => item.membershipId)
+        .sort(),
+    save: async (pin) => {
+      const all = pinsOf('pins.save');
+      const index = all.findIndex(
+        (item) => item.membershipId === pin.membershipId,
+      );
+      if (index < 0) all.push(copy(pin));
+      else all[index] = copy(pin);
+    },
+    remove: async (membershipId) => {
+      const all = pinsOf('pins.remove');
+      const index = all.findIndex((item) => item.membershipId === membershipId);
+      if (index < 0) return false;
+      all.splice(index, 1);
+      return true;
+    },
+  };
+
+  const attemptsOf = (what: string): Record<string, Attempts> =>
+    (state.attempts[scopeKey(what)] ??= {});
+  const subjectKey = (subject: StepUpSubject): string =>
+    `${subject.kind}/${subject.id}`;
+
+  const stepUpAttempts: StepUpAttemptsRepository = {
+    read: async (subject) =>
+      copy(
+        attemptsOf('stepUpAttempts.read')[subjectKey(subject)] ??
+          NO_PASSWORD_ATTEMPTS,
+      ),
+    save: async (subject, attempts) => {
+      attemptsOf('stepUpAttempts.save')[subjectKey(subject)] = copy(attempts);
+    },
+    clear: async (subject) => {
+      delete attemptsOf('stepUpAttempts.clear')[subjectKey(subject)];
+    },
+  };
+
   const run = async <T>(
     next: NonNullable<typeof place>,
     action: () => Promise<T>,
@@ -363,6 +425,8 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
     directory,
     invites,
     inviteTokens,
+    pins,
+    stepUpAttempts,
     unitOfWork: {
       tenant: (scope, action) => run({ kind: 'tenant', scope }, action),
       system: (action) => run({ kind: 'system' }, action),
