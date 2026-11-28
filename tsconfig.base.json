@@ -88,7 +88,8 @@
       ],
       "@hk/core/accounts/infra-pg": [
         "./libs/core/accounts/infra-pg/src/index.ts"
-      ]
+      ],
+      "@hk/core/ledger/domain": ["./libs/core/ledger/domain/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]
