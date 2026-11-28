@@ -13,6 +13,7 @@ import {
 import type { Clock, DomainError } from '@hk/platform/universal';
 import { identityFailure } from './otp-flow';
 import type {
+  AccountAudit,
   IdentityUnitOfWork,
   PasskeyChallengeRepository,
   PasskeyRepository,
@@ -79,6 +80,8 @@ export interface PasskeysOptions {
   clock: Clock;
   /** Makes ids. A UUID v7 generator in production. */
   newId: () => string;
+  /** Optional: where sign-ins and changes to passkeys are recorded. */
+  audit?: AccountAudit;
 }
 
 export interface Passkeys {
@@ -281,6 +284,13 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
         lastUsedAt: null,
       };
       await passkeys.create(created);
+      await options.audit?.record(user.id, {
+        actorUserId: user.id,
+        action: 'create',
+        entityType: 'core.passkey',
+        entityId: created.id,
+        details: { multiDevice: created.multiDevice },
+      });
       return created;
     });
     if (!passkey) throw passkeyInvalid();
@@ -361,9 +371,19 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
   };
 
   const removePasskey: Passkeys['removePasskey'] = async (input) => {
-    const removed = await unitOfWork.run(() =>
-      passkeys.remove(input.userId, input.passkeyId),
-    );
+    const removed = await unitOfWork.run(async () => {
+      const gone = await passkeys.remove(input.userId, input.passkeyId);
+      if (gone) {
+        await options.audit?.record(input.userId, {
+          actorUserId: input.userId,
+          action: 'delete',
+          entityType: 'core.passkey',
+          entityId: input.passkeyId,
+          details: {},
+        });
+      }
+      return gone;
+    });
     if (!removed) throw passkeyNotFound();
   };
 

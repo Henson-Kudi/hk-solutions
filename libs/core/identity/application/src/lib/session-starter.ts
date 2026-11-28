@@ -6,7 +6,7 @@ import {
   type SignInMethod,
 } from '@hk/core/identity/domain';
 import type { Clock } from '@hk/platform/universal';
-import type { SessionRepository, TokenCodec } from './ports';
+import type { AccountAudit, SessionRepository, TokenCodec } from './ports';
 
 /**
  * Starting a session and making token pairs. Shared by every way of
@@ -34,6 +34,8 @@ export interface SessionStarterOptions {
   tokenCodec: TokenCodec;
   clock: Clock;
   newId: () => string;
+  /** Optional: where sign-ins are recorded. */
+  audit?: AccountAudit;
 }
 
 export interface SessionStarter {
@@ -58,7 +60,7 @@ export interface SessionStarter {
 export const createSessionStarter = (
   options: SessionStarterOptions,
 ): SessionStarter => {
-  const { sessions, tokenCodec, clock, newId } = options;
+  const { sessions, tokenCodec, clock, newId, audit } = options;
 
   const mintPair: SessionStarter['mintPair'] = (session, parentId, now) => {
     const accessToken = tokenCodec.generate('access');
@@ -103,6 +105,14 @@ export const createSessionStarter = (
     };
     const { pair, tokens } = mintPair(session, null, now);
     await sessions.create(session, pair);
+    // Every way of signing in ends here, so this is where it is recorded.
+    await audit?.record(userId, {
+      actorUserId: userId,
+      action: 'login',
+      entityType: 'core.session',
+      entityId: session.id,
+      details: { method },
+    });
     return tokens;
   };
 

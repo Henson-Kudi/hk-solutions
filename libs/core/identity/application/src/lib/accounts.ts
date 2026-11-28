@@ -19,6 +19,7 @@ import {
   type CodeSent,
 } from './otp-flow';
 import type {
+  AccountAudit,
   IdentityUnitOfWork,
   OtpCodec,
   OtpRepository,
@@ -87,6 +88,8 @@ export interface AccountsOptions {
   newId: () => string;
   /** The product's name as it appears in messages. */
   appName: string;
+  /** Optional: where changes to an account are recorded. */
+  audit?: AccountAudit;
 }
 
 export interface Accounts {
@@ -148,6 +151,7 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     passwordHasher,
     clock,
     newId,
+    audit,
   } = options;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
 
@@ -255,6 +259,21 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
           identifier.value,
           nowIso(),
         );
+        // An account's trail starts here, not at sign-up: until something is
+        // verified, nobody has shown the account is theirs.
+        await audit?.record(user.id, {
+          actorUserId: user.id,
+          action: 'update',
+          entityType: 'core.user',
+          entityId: user.id,
+          details: {
+            change: 'identifier_verified',
+            // Which kind, never the phone number or email itself.
+            kind: identifier.value.kind,
+            activated:
+              user.status === 'pending' && verified.status === 'active',
+          },
+        });
       },
     );
 
@@ -341,8 +360,19 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
       async () => {
         const at = nowIso();
         await users.setPasswordHash(user.id, hash, at);
-        await sessions.revokeAllForUser(user.id, at, 'password_changed');
+        const ended = await sessions.revokeAllForUser(
+          user.id,
+          at,
+          'password_changed',
+        );
         await passwordAttempts.clear(user.id);
+        await audit?.record(user.id, {
+          actorUserId: user.id,
+          action: 'update',
+          entityType: 'core.user',
+          entityId: user.id,
+          details: { change: 'password_reset', sessionsEnded: ended },
+        });
       },
     );
     return { userId: user.id };
@@ -390,12 +420,22 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     await unitOfWork.run(async () => {
       const at = nowIso();
       await users.setPasswordHash(user.id, hash, at);
-      await sessions.revokeAllForUser(
+      const ended = await sessions.revokeAllForUser(
         user.id,
         at,
         'password_changed',
         input.keepSessionId ?? null,
       );
+      await audit?.record(user.id, {
+        actorUserId: user.id,
+        action: 'update',
+        entityType: 'core.user',
+        entityId: user.id,
+        details: {
+          change: currentHash === null ? 'password_set' : 'password_changed',
+          sessionsEnded: ended,
+        },
+      });
     });
   };
 

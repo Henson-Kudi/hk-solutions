@@ -40,3 +40,17 @@ export const auditWriteOnceStatements = (
     `revoke update, delete, truncate on table ${schema}.audit_events from ${role}`,
   ];
 };
+
+/**
+ * The same, for the trail of accounts (`account_audit_events`). Belongs in
+ * the migration that creates that table.
+ */
+export const accountAuditWriteOnceStatements = (
+  options: WriteOnceOptions,
+): string[] => {
+  const schema = identifier(options.schema, 'Schema name');
+  const role = identifier(options.appRole, 'Role name');
+  return [
+    `revoke update, delete, truncate on table ${schema}.account_audit_events from ${role}`,
+  ];
+};

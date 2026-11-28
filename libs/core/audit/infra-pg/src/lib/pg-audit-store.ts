@@ -1,6 +1,7 @@
 import type { AuditStore } from '@hk/core/audit/application';
 import {
   AUDIT_ERRORS,
+  isAccountAuditScope,
   type AuditAction,
   type AuditActorType,
   type AuditEvent,
@@ -43,6 +44,8 @@ export class PgAuditStore
   private assertScope(scope: AuditScope): void {
     const context = requireTenantContext();
     if (
+      // An account's chain is kept elsewhere (PgAccountAuditStore).
+      isAccountAuditScope(scope) ||
       scope.tenantId !== context.tenantId ||
       scope.businessId !== context.businessId
     ) {
