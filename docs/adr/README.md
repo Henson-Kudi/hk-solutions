@@ -33,6 +33,7 @@ these before proposing a change to how the repo is structured.
 | [0026](./0026-tenancy-settings.md)                                 | Tenancy: settings with branch overrides                            | Accepted                  |
 | [0027](./0027-chart-of-accounts-rules.md)                          | The rules of a chart of accounts                                   | Accepted                  |
 | [0028](./0028-chart-of-accounts-use-cases-and-storage.md)          | The chart of accounts: use cases and storage                       | Accepted                  |
+| [0029](./0029-ledger-rules.md)                                     | The rules of the ledger                                            | Accepted                  |
 
 ## Adding one
 
