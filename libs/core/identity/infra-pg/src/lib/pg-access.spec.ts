@@ -165,11 +165,11 @@ describeWithPostgres('access on PostgreSQL', () => {
 
   describe('the tables', () => {
     const tenantScoped = () => {
-      const { roles, memberships } = schema.tables;
-      return tablesOf({ roles, memberships });
+      const { roles, memberships, invites } = schema.tables;
+      return tablesOf({ roles, memberships, invites });
     };
 
-    it('keep roles and memberships behind the tenancy rules, with no exemption', async () => {
+    it('keep roles, memberships and invites behind the tenancy rules, with no exemption', async () => {
       expect(findTenantSchemaViolations(tenantScoped())).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
@@ -190,14 +190,23 @@ describeWithPostgres('access on PostgreSQL', () => {
       expect(inDatabase).toEqual([]);
     });
 
-    it('exempt the directory, and only the directory', () => {
-      expect(ACCESS_GLOBAL_TABLES).toEqual(['user_businesses']);
+    it('exempt the two directories, and only them', () => {
+      expect(ACCESS_GLOBAL_TABLES).toEqual([
+        'user_businesses',
+        'invite_tokens',
+      ]);
       const flagged = new Set(
         findTenantSchemaViolations(
-          tablesOf({ directory: schema.tables.userBusinesses }),
+          tablesOf({
+            directory: schema.tables.userBusinesses,
+            inviteTokens: schema.tables.inviteTokens,
+          }),
         ).map((violation) => violation.table),
       );
-      expect([...flagged]).toEqual([`${schema.name}.user_businesses`]);
+      expect([...flagged].sort()).toEqual([
+        `${schema.name}.invite_tokens`,
+        `${schema.name}.user_businesses`,
+      ]);
     });
 
     const insertRole = (

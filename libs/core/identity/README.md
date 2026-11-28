@@ -1,11 +1,12 @@
 # core/identity
 
 Who a person is, and how they prove it. Decisions and their reasons: `docs/adr/0016` (accounts),
-`docs/adr/0017` (sessions), `docs/adr/0018` (passkeys) and `docs/adr/0020` (access).
+`docs/adr/0017` (sessions), `docs/adr/0018` (passkeys), `docs/adr/0020` (access) and
+`docs/adr/0021` (invites).
 
-Identity is delivered in five parts (plan row 3.2). Parts 1 to 3 are here (**accounts**,
-**sessions**, **passkeys**) and the first half of part 4, **access**: roles, memberships and
-choosing a business. Invites and shared devices follow.
+Identity is delivered in five parts (plan row 3.2). Parts 1 to 4 are here: **accounts**,
+**sessions**, **passkeys**, and **access** (roles, memberships, choosing a business, and
+invites). Shared devices follow.
 
 | Lib              | Runs on              | What it holds                                                           |
 | ---------------- | -------------------- | ----------------------------------------------------------------------- |
@@ -89,6 +90,31 @@ Access use cases: `provisionBusiness`, `authorize`, `listBusinesses`, `listRoles
 `updateRole`, `deleteRole`, `listMembers`, `addMember`, `changeMemberRole`, `setMemberBranches`,
 `suspendMember`, `reinstateMember`, `removeMember`.
 
+`createInvites` takes the same storage plus `invites`, `inviteTokens`, a `tokenCodec`, the
+`messenger`, and two things from outside identity: the business's name and the address of the
+invite page.
+
+```ts
+const invites = createInvites({
+  ...accessOptions,
+  invites: new PgInviteRepository(tables),
+  inviteTokens: new PgInviteTokenDirectory(tables),
+  tokenCodec: createNodeTokenCodec(),
+  messenger,
+  businesses, // { nameOf(scope) }, answered by tenancy
+  appName,
+  inviteLink: (token) => `https://app.hk.example/invite/${token}`,
+});
+
+await invites.inviteMember({ scope, actorUserId, identifier: phone, roleId });
+// The person opens the link, signs in with that phone number, then:
+const preview = await invites.previewInvite({ token }); // needs no account
+const membership = await invites.acceptInvite({ token, userId });
+```
+
+Invite use cases: `inviteMember`, `resendInvite`, `cancelInvite`, `listInvites`, `previewInvite`,
+`acceptInvite`.
+
 None of the use cases runs offline.
 
 ## Rules worth knowing before changing anything
@@ -103,9 +129,16 @@ None of the use cases runs offline.
 - **Tokens are returned once and never stored.** Only their SHA-256 is.
 - **A passkey challenge is taken out of storage before the response is checked**, in a transaction
   that commits. Do not check first and remove after.
-- **`roles` and `memberships` are tenant-scoped; `user_businesses` is the only global access
-  table.** It only says where to look: `authorize` always reads the membership inside the
-  business before answering. Do not answer from the directory alone.
+- **`roles`, `memberships` and `invites` are tenant-scoped; `user_businesses` and `invite_tokens`
+  are the only global access tables.** Each only says where to look: `authorize` always reads the
+  membership inside the business before answering, and an invite link is honoured only by the
+  invite itself, read inside its business. Do not answer from either directory alone.
+- **An invite is only as good as the member who sent it.** Accepting checks that the sender
+  could still add the person today. Admission goes through `admit` in `access-core.ts`, the same
+  code `addMember` uses; do not write a second way of creating a membership.
+- **An invite's token goes into the message and nowhere else.** It is not returned to the caller,
+  not stored and not written to the audit trail. Neither is the invited phone number or email
+  written to the audit trail.
 - **Nobody grants, or acts on, access greater than their own**, the owner's membership is never
   changed, and nobody changes their own. These checks are in `access.ts`; a new way of changing a
   role or a member must go through them.
@@ -119,7 +152,8 @@ None of the use cases runs offline.
 - A new adapter for a repository must pass its conformance suite: `userRepositoryConformance`,
   `otpRepositoryConformance`, `sessionRepositoryConformance`, `passwordAttemptsConformance`,
   `passkeyRepositoryConformance`, `passkeyChallengeConformance`, `roleRepositoryConformance`,
-  `membershipRepositoryConformance`, `membershipDirectoryConformance`.
+  `membershipRepositoryConformance`, `membershipDirectoryConformance`,
+  `inviteRepositoryConformance`, `inviteTokenDirectoryConformance`.
 
 ## Testing
 

@@ -5,6 +5,9 @@ import {
 import type { ProductKey } from '@hk/contracts/product-manifest';
 import {
   IDENTITY_ERRORS,
+  isInviteExpired,
+  sameIdentifier,
+  type Invite,
   type Membership,
   type Role,
 } from '@hk/core/identity/domain';
@@ -15,6 +18,9 @@ import type {
   AccessUnitOfWork,
   BusinessScope,
   DirectoryEntry,
+  InvitePointer,
+  InviteRepository,
+  InviteTokenDirectory,
   MembershipDirectory,
   MembershipRepository,
   ProductEntitlements,
@@ -25,8 +31,9 @@ import type {
  * In-memory access storage, for tests and local tools.
  *
  * It keeps the same wall the database does. Roles and memberships can be
- * reached only inside `unitOfWork.tenant`, and only those of that business;
- * the directory can be read only inside `unitOfWork.system`. Code that
+ * and invites can be reached only inside `unitOfWork.tenant`, and only those
+ * of that business; the two directories can be read only inside
+ * `unitOfWork.system`. Code that
  * reaches across, which row-level security would stop on the server, fails
  * here too.
  */
@@ -54,17 +61,27 @@ interface State {
   roles: Record<string, Role[]>;
   memberships: Record<string, Membership[]>;
   directory: DirectoryEntry[];
+  invites: Record<string, Invite[]>;
+  pointers: InvitePointer[];
 }
 
 export interface InMemoryAccessStore {
   roles: RoleRepository;
   memberships: MembershipRepository;
   directory: MembershipDirectory;
+  invites: InviteRepository;
+  inviteTokens: InviteTokenDirectory;
   unitOfWork: AccessUnitOfWork;
 }
 
 export const createInMemoryAccessStore = (): InMemoryAccessStore => {
-  let state: State = { roles: {}, memberships: {}, directory: [] };
+  let state: State = {
+    roles: {},
+    memberships: {},
+    directory: [],
+    invites: {},
+    pointers: [],
+  };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
     | { kind: 'tenant'; scope: BusinessScope }
@@ -211,6 +228,103 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
     },
   };
 
+  const invitesOf = (what: string): Invite[] =>
+    (state.invites[scopeKey(what)] ??= []);
+
+  const invites: InviteRepository = {
+    create: async (invite) => {
+      const all = invitesOf('invites.create');
+      if (
+        invite.status === 'pending' &&
+        all.some(
+          (item) =>
+            item.status === 'pending' &&
+            sameIdentifier(item.identifier, invite.identifier),
+        )
+      ) {
+        throw new DomainError(
+          IDENTITY_ERRORS.INVITE_EXISTS,
+          'An invite to this phone number or email is already waiting.',
+          { kind: 'conflict' },
+        );
+      }
+      all.push(copy(invite));
+    },
+    findById: async (inviteId) =>
+      copy(
+        invitesOf('invites.findById').find((item) => item.id === inviteId) ??
+          null,
+      ),
+    findPendingFor: async (identifier) =>
+      copy(
+        invitesOf('invites.findPendingFor').find(
+          (item) =>
+            item.status === 'pending' &&
+            sameIdentifier(item.identifier, identifier),
+        ) ?? null,
+      ),
+    list: async () =>
+      copy(
+        [...invitesOf('invites.list')].sort((a, b) =>
+          a.createdAt === b.createdAt
+            ? a.id < b.id
+              ? 1
+              : -1
+            : a.createdAt < b.createdAt
+              ? 1
+              : -1,
+        ),
+      ),
+    countWaiting: async (now) =>
+      invitesOf('invites.countWaiting').filter(
+        (item) => item.status === 'pending' && !isInviteExpired(item, now),
+      ).length,
+    countCreatedSince: async (since) =>
+      invitesOf('invites.countCreatedSince').filter(
+        (item) => Date.parse(item.createdAt) >= Date.parse(since),
+      ).length,
+    update: async (invite) => {
+      const all = invitesOf('invites.update');
+      const index = all.findIndex((item) => item.id === invite.id);
+      if (index < 0 || all[index]?.version !== invite.version) throw stale();
+      const next = { ...copy(invite), version: invite.version + 1 };
+      all[index] = next;
+      return copy(next);
+    },
+  };
+
+  const inviteTokens: InviteTokenDirectory = {
+    put: async (pointer) => {
+      // Written with the invite it points to, so inside the business.
+      const key = scopeKey('inviteTokens.put');
+      if (keyOf(pointer) !== key) throw outside('inviteTokens.put');
+      const others = state.pointers.filter(
+        (item) => item.inviteId !== pointer.inviteId,
+      );
+      // One token leads to one invite, as the primary key says on the server.
+      if (others.some((item) => item.tokenHash === pointer.tokenHash)) {
+        throw new DomainError(
+          'INVITE_TOKEN_TAKEN',
+          'This token already leads to another invite.',
+          { kind: 'invariant' },
+        );
+      }
+      state.pointers = [...others, copy(pointer)];
+    },
+    removeForInvite: async (inviteId) => {
+      const key = scopeKey('inviteTokens.removeForInvite');
+      state.pointers = state.pointers.filter(
+        (item) => !(item.inviteId === inviteId && keyOf(item) === key),
+      );
+    },
+    find: async (tokenHash) => {
+      inSystem('inviteTokens.find');
+      return copy(
+        state.pointers.find((item) => item.tokenHash === tokenHash) ?? null,
+      );
+    },
+  };
+
   const run = async <T>(
     next: NonNullable<typeof place>,
     action: () => Promise<T>,
@@ -247,6 +361,8 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
     roles,
     memberships,
     directory,
+    invites,
+    inviteTokens,
     unitOfWork: {
       tenant: (scope, action) => run({ kind: 'tenant', scope }, action),
       system: (action) => run({ kind: 'system' }, action),

@@ -1,6 +1,9 @@
 import type {
   AccessUnitOfWork,
   DirectoryEntry,
+  InvitePointer,
+  InviteRepository,
+  InviteTokenDirectory,
   MembershipDirectory,
   MembershipRepository,
   RoleRepository,
@@ -8,6 +11,9 @@ import type {
 import {
   IDENTITY_ERRORS,
   SYSTEM_ROLE_KEYS,
+  type Identifier,
+  type Invite,
+  type InviteStatus,
   type MemberStatus,
   type Membership,
   type Role,
@@ -25,7 +31,7 @@ import {
   type Row,
 } from '@hk/platform/db';
 import { DomainError, isDomainError } from '@hk/platform/universal';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ne, sql, type SQL } from 'drizzle-orm';
 import type { AccessTables } from './access-schema';
 
 /**
@@ -333,6 +339,245 @@ export class PgMembershipDirectory implements MembershipDirectory {
       businessId: row.businessId,
       active: row.active,
     }));
+  }
+}
+
+type InvitesTable = AccessTables['invites'];
+
+const toInvite = (row: Row<InvitesTable>): Invite => ({
+  id: row.id,
+  identifier: {
+    kind: row.identifierKind as Identifier['kind'],
+    value: row.identifierValue,
+  },
+  roleId: row.roleId,
+  branchIds: row.branchIds,
+  status: row.status as InviteStatus,
+  invitedBy: row.invitedBy,
+  tokenHash: row.tokenHash,
+  createdAt: row.invitedAt.toISOString(),
+  expiresAt: row.expiresAt.toISOString(),
+  lastSentAt: row.lastSentAt ? row.lastSentAt.toISOString() : null,
+  sendCount: row.sendCount,
+  acceptedBy: row.acceptedBy,
+  acceptedAt: row.acceptedAt ? row.acceptedAt.toISOString() : null,
+  version: row.version,
+});
+
+const dateOrNull = (value: string | null): Date | null =>
+  value === null ? null : new Date(value);
+
+class InviteRows extends ScopedRepository<InvitesTable> {
+  constructor(table: InvitesTable) {
+    super(table);
+  }
+
+  byId = (id: string) => this.findById(id);
+
+  pendingFor = async (identifier: Identifier) =>
+    (
+      await this.find(
+        and(
+          eq(this.table.identifierKind, identifier.kind),
+          eq(this.table.identifierValue, identifier.value),
+          eq(this.table.status, 'pending'),
+        ),
+        { limit: 1 },
+      )
+    )[0];
+
+  all = () =>
+    this.transaction
+      .select()
+      .from(this.table)
+      .where(this.scope())
+      .orderBy(desc(this.table.invitedAt), desc(this.table.id));
+
+  private async count(condition: SQL | undefined): Promise<number> {
+    const rows = await this.transaction
+      .select({ n: sql<number>`count(*)::int` })
+      .from(this.table)
+      .where(this.scope(condition));
+    return rows[0]?.n ?? 0;
+  }
+
+  countWaiting = (now: string) =>
+    this.count(
+      and(
+        eq(this.table.status, 'pending'),
+        gte(this.table.expiresAt, new Date(now)),
+      ),
+    );
+
+  countCreatedSince = (since: string) =>
+    this.count(gte(this.table.invitedAt, new Date(since)));
+
+  /** Inserts, unless a pending invite for the identifier is already there. */
+  async addUnlessWaiting(invite: Invite): Promise<boolean> {
+    const context = requireTenantContext();
+    const rows = await this.transaction
+      .insert(this.table)
+      .values({
+        id: invite.id,
+        tenantId: context.tenantId,
+        businessId: context.businessId,
+        createdBy: context.userId ?? null,
+        identifierKind: invite.identifier.kind,
+        identifierValue: invite.identifier.value,
+        roleId: invite.roleId,
+        branchIds: invite.branchIds === null ? null : [...invite.branchIds],
+        status: invite.status,
+        invitedBy: invite.invitedBy,
+        tokenHash: invite.tokenHash,
+        invitedAt: new Date(invite.createdAt),
+        expiresAt: new Date(invite.expiresAt),
+        lastSentAt: dateOrNull(invite.lastSentAt),
+        sendCount: invite.sendCount,
+        acceptedBy: invite.acceptedBy,
+        acceptedAt: dateOrNull(invite.acceptedAt),
+      })
+      // The partial unique index decides, so two invites to one person at
+      // the same moment cannot both be stored.
+      .onConflictDoNothing({
+        target: [
+          this.table.businessId,
+          this.table.identifierKind,
+          this.table.identifierValue,
+        ],
+        where: sql`${this.table.status} = 'pending'`,
+      })
+      .returning({ id: this.table.id });
+    return rows.length > 0;
+  }
+
+  change = (invite: Invite) =>
+    this.update(invite.id, invite.version, {
+      status: invite.status,
+      invitedBy: invite.invitedBy,
+      tokenHash: invite.tokenHash,
+      expiresAt: new Date(invite.expiresAt),
+      lastSentAt: dateOrNull(invite.lastSentAt),
+      sendCount: invite.sendCount,
+      acceptedBy: invite.acceptedBy,
+      acceptedAt: dateOrNull(invite.acceptedAt),
+    });
+}
+
+export class PgInviteRepository implements InviteRepository {
+  private readonly rows: InviteRows;
+
+  constructor(tables: AccessTables) {
+    this.rows = new InviteRows(tables.invites);
+  }
+
+  async create(invite: Invite): Promise<void> {
+    if (!(await this.rows.addUnlessWaiting(invite))) {
+      throw new DomainError(
+        IDENTITY_ERRORS.INVITE_EXISTS,
+        'An invite to this phone number or email is already waiting.',
+        { kind: 'conflict' },
+      );
+    }
+  }
+
+  async findById(inviteId: string): Promise<Invite | null> {
+    const row = await this.rows.byId(inviteId);
+    return row ? toInvite(row) : null;
+  }
+
+  async findPendingFor(identifier: Identifier): Promise<Invite | null> {
+    const row = await this.rows.pendingFor(identifier);
+    return row ? toInvite(row) : null;
+  }
+
+  async list(): Promise<Invite[]> {
+    return (await this.rows.all()).map(toInvite);
+  }
+
+  countWaiting(now: string): Promise<number> {
+    return this.rows.countWaiting(now);
+  }
+
+  countCreatedSince(since: string): Promise<number> {
+    return this.rows.countCreatedSince(since);
+  }
+
+  async update(invite: Invite): Promise<Invite> {
+    return toInvite(await orStale(() => this.rows.change(invite)));
+  }
+}
+
+export class PgInviteTokenDirectory implements InviteTokenDirectory {
+  constructor(private readonly tables: AccessTables) {}
+
+  async put(pointer: InvitePointer): Promise<void> {
+    const { inviteTokens } = this.tables;
+    // Written in the tenant transaction that stores the invite, and only
+    // for that business: a pointer can never lead into another one.
+    const transaction = requireTenantTransaction();
+    const context = requireTenantContext();
+    if (
+      pointer.tenantId !== context.tenantId ||
+      pointer.businessId !== context.businessId
+    ) {
+      throw new DomainError(
+        'DIRECTORY_SCOPE_MISMATCH',
+        'An invite pointer can only be written for the business this work is running for.',
+        { kind: 'invariant' },
+      );
+    }
+    // A token hash that is already there for another invite is refused by
+    // the primary key: one token leads to one invite.
+    await transaction
+      .insert(inviteTokens)
+      .values({
+        tokenHash: pointer.tokenHash,
+        tenantId: pointer.tenantId,
+        businessId: pointer.businessId,
+        inviteId: pointer.inviteId,
+      })
+      .onConflictDoUpdate({
+        target: inviteTokens.inviteId,
+        set: { tokenHash: pointer.tokenHash, createdAt: sql`now()` },
+        // Only ever this business's own pointer.
+        setWhere: and(
+          eq(inviteTokens.tenantId, context.tenantId),
+          eq(inviteTokens.businessId, context.businessId),
+        ),
+      });
+  }
+
+  async removeForInvite(inviteId: string): Promise<void> {
+    const { inviteTokens } = this.tables;
+    const transaction = requireTenantTransaction();
+    const context = requireTenantContext();
+    await transaction
+      .delete(inviteTokens)
+      .where(
+        and(
+          eq(inviteTokens.inviteId, inviteId),
+          eq(inviteTokens.tenantId, context.tenantId),
+          eq(inviteTokens.businessId, context.businessId),
+        ),
+      );
+  }
+
+  async find(tokenHash: string): Promise<InvitePointer | null> {
+    const { inviteTokens } = this.tables;
+    const rows = await requireSystemTransaction()
+      .select()
+      .from(inviteTokens)
+      .where(eq(inviteTokens.tokenHash, tokenHash))
+      .limit(1);
+    const row = rows[0];
+    return row
+      ? {
+          tokenHash: row.tokenHash,
+          tenantId: row.tenantId,
+          businessId: row.businessId,
+          inviteId: row.inviteId,
+        }
+      : null;
   }
 }
 
