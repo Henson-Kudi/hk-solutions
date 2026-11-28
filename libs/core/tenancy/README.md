@@ -1,8 +1,8 @@
 # core/tenancy
 
 Who subscribes, the businesses they run, and the places those work in. Decisions and their
-reasons: `docs/adr/0024` (accounts and businesses) and `docs/adr/0025` (branches and
-warehouses).
+reasons: `docs/adr/0024` (accounts and businesses), `docs/adr/0025` (branches and warehouses)
+and `docs/adr/0026` (settings).
 
 ```
 Account (the "tenant")   the subscriber: a person or a group
@@ -11,8 +11,8 @@ Account (the "tenant")   the subscriber: a person or a group
             └─ Warehouse where stock is kept (the register only)
 ```
 
-Tenancy is delivered in three parts (plan row 3.3). Two are here: **accounts and businesses**,
-and **branches and warehouses**. Settings with branch overrides follow.
+Tenancy was delivered in three parts (plan row 3.3): **accounts and businesses**, **branches
+and warehouses**, and **settings** with branch overrides.
 
 | Lib           | Runs on              | What it holds                                                  |
 | ------------- | -------------------- | -------------------------------------------------------------- |
@@ -84,9 +84,32 @@ Identity's invites need a business's name. Give them tenancy's:
 createInvites({ ..., businesses: { nameOf: (scope) => businesses.businessName(scope) } });
 ```
 
+Settings are a third service. Tenancy stores and resolves them; the product that owns a
+setting declares it:
+
+```ts
+const settings = createSettings({ businesses, branches, settings: new PgSettingsRepository(tables, newId), unitOfWork, audit });
+
+// In the product that owns the setting:
+const preorders: SettingDefinition<PreorderSettings> = {
+  key: 'sales.preorders',
+  defaults: { enabled: true, reservation: 'ON_FIRST_PAYMENT' /* ... */ },
+  parse, // checks the fields being set; refuses any it does not know
+  businessOnly: [], // fields a branch may not override
+  permission: 'business:update',
+};
+
+const { values, sources } = await settings.readSetting({ scope, actor, definition: preorders, branchId });
+await settings.changeBranchSetting({ scope, actor, definition: preorders, branchId, changes: { reservation: 'ON_CREATE' } });
+```
+
+A field is resolved default → business → branch, field by field. Giving a field `null` clears
+it from that layer. Use cases: `readSetting` (runs offline), `changeBusinessSetting`,
+`changeBranchSetting`.
+
 ## Rules worth knowing before changing anything
 
-- **`businesses`, `branches` and `warehouses` are tenant-scoped; `tenants` is the only global
+- **`businesses`, `branches`, `warehouses` and `settings` are tenant-scoped; `tenants` is the only global
   tenancy table.** A business's
   row is its own (`id = business_id`), so a business sees one row. Do not add a way to list
   businesses across the wall: identity's `listBusinesses` is the list.
@@ -111,9 +134,17 @@ createInvites({ ..., businesses: { nameOf: (scope) => businesses.businessName(sc
   allowed". Every use case that takes a branch or a warehouse goes through that check.
 - **"One name, one code" is decided by the unique indexes.** The repository turns the index that
   refused into the right error. Do not replace that with a read before the write.
+- **Tenancy knows no setting.** Do not add a setting's fields or rules here: they belong in a
+  `SettingDefinition` in the product that owns it. The tests use a made-up one
+  (`TEST_ORDERS_SETTING`).
+- **A change to a setting takes the setting's lock first**, then reads, alters and writes the
+  layer. Without it, two changes at once lose one's fields.
+- **`readSetting` must behave the same on every storage.** A new adapter runs
+  `runSettingsParityScenario` and compares with `SETTINGS_PARITY_TRANSCRIPT`.
+- **The audit trail carries the names of the fields that changed, never their values.**
 - A new adapter for a repository must pass its conformance suite:
   `tenantRepositoryConformance`, `businessRepositoryConformance`, `branchRepositoryConformance`,
-  `warehouseRepositoryConformance`.
+  `warehouseRepositoryConformance`, `settingsRepositoryConformance`.
 
 ## Testing
 

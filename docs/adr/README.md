@@ -30,6 +30,7 @@ these before proposing a change to how the repo is structured.
 | [0023](./0023-account-audit-trail.md)                              | An audit trail for accounts                                        | Accepted                  |
 | [0024](./0024-tenancy-accounts-and-businesses.md)                  | Tenancy: accounts and businesses                                   | Accepted                  |
 | [0025](./0025-tenancy-branches-and-warehouses.md)                  | Tenancy: branches and the register of warehouses                   | Accepted                  |
+| [0026](./0026-tenancy-settings.md)                                 | Tenancy: settings with branch overrides                            | Accepted                  |
 
 ## Adding one
 

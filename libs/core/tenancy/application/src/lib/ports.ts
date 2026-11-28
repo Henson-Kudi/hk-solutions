@@ -2,6 +2,7 @@ import type {
   Branch,
   Business,
   BusinessPack,
+  SettingLayer,
   Tenant,
   Warehouse,
 } from '@hk/core/tenancy/domain';
@@ -120,6 +121,33 @@ export interface WarehouseRepository {
 }
 
 /**
+ * The stored layers of the current business's settings: for each setting,
+ * what the business chose, and what each branch chose instead. Every
+ * implementation passes settingsRepositoryConformance. Calls run inside
+ * TenancyUnitOfWork.tenant.
+ *
+ * `branchId` null is the business's own layer.
+ */
+export interface SettingsRepository {
+  /** The layer, or null when nothing is stored for it. */
+  read(key: string, branchId: string | null): Promise<SettingLayer | null>;
+  /** Stores the layer, replacing the one that was there. */
+  write(
+    key: string,
+    branchId: string | null,
+    layer: SettingLayer,
+  ): Promise<void>;
+  /** Removes the layer. False when there was none. */
+  remove(key: string, branchId: string | null): Promise<boolean>;
+  /**
+   * Makes every other change to this setting of this business wait until
+   * the unit of work ends. A change reads a layer, alters it and writes it
+   * back; without this, two changes at once would lose one's fields.
+   */
+  lock(key: string): Promise<void>;
+}
+
+/**
  * The country packs, by country. On the server this is the pack registry
  * (`createPackRegistry([...])`), which has this shape.
  */
@@ -144,7 +172,7 @@ export interface BusinessAccess {
 export interface TenancyAuditEvent {
   actorUserId: string | null;
   action: 'create' | 'update' | 'delete';
-  /** "core.business", "core.branch" or "core.warehouse". */
+  /** "core.business", "core.branch", "core.warehouse" or "core.setting". */
   entityType: string;
   entityId: string;
   /**
