@@ -62,9 +62,18 @@ describe('system roles', () => {
     expect(defaultPermissionsOf('owner')).toEqual([...ALL_PERMISSIONS]);
   });
 
-  it('lets nobody but the owner change what the business is', () => {
+  it('lets nobody but the owner change what the business is, or open a branch', () => {
     for (const role of SYSTEM_ROLE_KEYS) {
       expect(has(role, 'business:update')).toBe(role === 'owner');
+      expect(has(role, 'branches:manage')).toBe(role === 'owner');
+    }
+  });
+
+  it('lets the owner and the manager, and nobody else, keep the register of warehouses', () => {
+    for (const role of SYSTEM_ROLE_KEYS) {
+      expect(has(role, 'warehouses:manage')).toBe(
+        role === 'owner' || role === 'manager',
+      );
     }
   });
 

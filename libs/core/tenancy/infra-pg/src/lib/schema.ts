@@ -1,12 +1,14 @@
 import { tenantColumns, tenantIsolation } from '@hk/platform/db';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
   integer,
   jsonb,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   type PgSchema,
 } from 'drizzle-orm/pg-core';
@@ -19,11 +21,12 @@ import {
  * Needs Henson's line-by-line review, like every table definition that
  * becomes a migration.
  *
- * `businesses` IS tenant-scoped: it has the tenant columns and the
- * row-level security policy, and is reached through ScopedRepository. A
- * business's row holds its registration numbers, and is that business's
- * data. Its `id` is its own `business_id`, so each business sees exactly
- * one row: its own.
+ * `businesses`, `branches` and `warehouses` ARE tenant-scoped: they have
+ * the tenant columns and the row-level security policy, and are reached
+ * through ScopedRepository. A business's row holds its registration
+ * numbers, and is that business's data. Its `id` is its own `business_id`,
+ * so each business sees exactly one row: its own. Its branches and
+ * warehouses are the places it works in, and nobody else's to see.
  *
  * `tenants` is NOT, on purpose, and is the only one. An account is the root
  * that businesses hang from: it exists before its first business and spans
@@ -119,13 +122,102 @@ export const tenancyTables = (schema: PgSchema) => {
     ],
   );
 
-  return { tenants, businesses };
+  const branches = schema.table(
+    'branches',
+    {
+      ...tenantColumns,
+      name: text('name').notNull(),
+      /** Printed inside document numbers: capitals and digits only. */
+      code: text('code').notNull(),
+      /** The branch the business started with. Exactly one per business. */
+      isMain: boolean('is_main').notNull(),
+      /** "active" or "archived". */
+      status: text('status').notNull(),
+      openedAt: timestamp('opened_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+    },
+    (table) => [
+      // One name, whatever the case, and one code, in a business. An
+      // archived branch keeps both: its records still carry them.
+      uniqueIndex('branches_business_name_uq').on(
+        table.businessId,
+        sql`lower(${table.name})`,
+      ),
+      uniqueIndex('branches_business_code_uq').on(table.businessId, table.code),
+      // One main branch in a business.
+      uniqueIndex('branches_business_main_uq')
+        .on(table.businessId)
+        .where(sql`${table.isMain}`),
+      check('branches_status', sql`${table.status} in ('active', 'archived')`),
+      check('branches_code', sql`${table.code} ~ '^[A-Z0-9]{2,8}$'`),
+      check('branches_name', sql`char_length(${table.name}) between 2 and 60`),
+      // The main branch is never archived.
+      check(
+        'branches_main_open',
+        sql`not ${table.isMain} or ${table.status} = 'active'`,
+      ),
+      ...tenantIsolation('branches', table),
+    ],
+  );
+
+  const warehouses = schema.table(
+    'warehouses',
+    {
+      ...tenantColumns,
+      /**
+       * The branch it belongs to. A warehouse does not move between
+       * branches. Not a foreign key, as elsewhere here: a branch is never
+       * deleted, only archived, and the use case checks the branch is one
+       * of this business's before a warehouse is added to it.
+       */
+      branchId: uuid('branch_id').notNull(),
+      name: text('name').notNull(),
+      code: text('code').notNull(),
+      /** "active" or "archived". */
+      status: text('status').notNull(),
+      openedAt: timestamp('opened_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+    },
+    (table) => [
+      // One name and one code in the whole business, not per branch: a
+      // stock report names a warehouse without naming its branch.
+      uniqueIndex('warehouses_business_name_uq').on(
+        table.businessId,
+        sql`lower(${table.name})`,
+      ),
+      uniqueIndex('warehouses_business_code_uq').on(
+        table.businessId,
+        table.code,
+      ),
+      index('warehouses_business_branch_idx').on(
+        table.businessId,
+        table.branchId,
+      ),
+      check(
+        'warehouses_status',
+        sql`${table.status} in ('active', 'archived')`,
+      ),
+      check('warehouses_code', sql`${table.code} ~ '^[A-Z0-9]{2,8}$'`),
+      check(
+        'warehouses_name',
+        sql`char_length(${table.name}) between 2 and 60`,
+      ),
+      ...tenantIsolation('warehouses', table),
+    ],
+  );
+
+  return { tenants, businesses, branches, warehouses };
 };
 
 export type TenancyTables = ReturnType<typeof tenancyTables>;
 
 /**
  * The one tenancy table that is global, as a "table" name for the tenancy
- * schema check's exempt list. `businesses` is not on it and must never be.
+ * schema check's exempt list. `businesses`, `branches` and `warehouses` are
+ * not on it and must never be.
  */
 export const TENANCY_GLOBAL_TABLES = ['tenants'] as const;

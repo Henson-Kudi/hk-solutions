@@ -87,6 +87,8 @@ describe('productOf and permissionsOf', () => {
       'roles:view',
       'roles:manage',
       'business:update',
+      'branches:manage',
+      'warehouses:manage',
     ]);
     expect(permissionsOf('crm')).toEqual([]);
   });

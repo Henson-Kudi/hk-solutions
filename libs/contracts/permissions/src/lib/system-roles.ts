@@ -134,6 +134,12 @@ const GRANTS: {
   },
   // Only the owner changes what the business is.
   business: {},
+  // A branch is a place the business pays for: only the owner opens one.
+  branches: {},
+  // A manager, who runs the stock day to day, may add a warehouse.
+  warehouses: {
+    manager: ['manage'],
+  },
 };
 
 /**

@@ -37,6 +37,31 @@ export const TENANCY_ERRORS = {
   SETUP_STEP_INVALID: 'TENANCY_SETUP_STEP_INVALID',
   /** Someone else changed it first. Read it again and retry. */
   CHANGED_MEANWHILE: 'TENANCY_CHANGED_MEANWHILE',
+  /** A branch's or warehouse's code is 2 to 8 letters and digits. */
+  CODE_INVALID: 'TENANCY_CODE_INVALID',
+  /**
+   * The business has no such branch, it is archived, or the person may not
+   * work in it. One code for all, so a member limited to some branches
+   * learns nothing about the others.
+   */
+  BRANCH_NOT_FOUND: 'TENANCY_BRANCH_NOT_FOUND',
+  /** The business already has a branch with this name. */
+  BRANCH_NAME_TAKEN: 'TENANCY_BRANCH_NAME_TAKEN',
+  /** The business already has a branch with this code. */
+  BRANCH_CODE_TAKEN: 'TENANCY_BRANCH_CODE_TAKEN',
+  /** The business has as many branches as are allowed. */
+  BRANCH_LIMIT: 'TENANCY_BRANCH_LIMIT',
+  /** The main branch cannot be archived. */
+  BRANCH_MAIN_PROTECTED: 'TENANCY_BRANCH_MAIN_PROTECTED',
+  /** A branch with warehouses still open cannot be archived. Archive them first. */
+  BRANCH_HAS_WAREHOUSES: 'TENANCY_BRANCH_HAS_WAREHOUSES',
+  WAREHOUSE_NOT_FOUND: 'TENANCY_WAREHOUSE_NOT_FOUND',
+  /** The business already has a warehouse with this name. */
+  WAREHOUSE_NAME_TAKEN: 'TENANCY_WAREHOUSE_NAME_TAKEN',
+  /** The business already has a warehouse with this code. */
+  WAREHOUSE_CODE_TAKEN: 'TENANCY_WAREHOUSE_CODE_TAKEN',
+  /** The business has as many warehouses as are allowed. */
+  WAREHOUSE_LIMIT: 'TENANCY_WAREHOUSE_LIMIT',
 } as const;
 
 export type TenancyErrorCode =
