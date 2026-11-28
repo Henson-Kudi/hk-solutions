@@ -74,7 +74,12 @@
       ],
       "@hk/core/identity/infra-webauthn": [
         "./libs/core/identity/infra-webauthn/src/index.ts"
-      ]
+      ],
+      "@hk/core/tenancy/domain": ["./libs/core/tenancy/domain/src/index.ts"],
+      "@hk/core/tenancy/application": [
+        "./libs/core/tenancy/application/src/index.ts"
+      ],
+      "@hk/core/tenancy/infra-pg": ["./libs/core/tenancy/infra-pg/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

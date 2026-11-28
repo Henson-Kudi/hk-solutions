@@ -132,6 +132,8 @@ const GRANTS: {
   roles: {
     manager: ['view'],
   },
+  // Only the owner changes what the business is.
+  business: {},
 };
 
 /**
