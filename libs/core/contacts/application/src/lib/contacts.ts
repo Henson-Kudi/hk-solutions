@@ -32,11 +32,13 @@ import type {
   BusinessGate,
   BusinessScope,
   ContactChart,
+  ContactLedger,
   ContactProfiles,
   ContactRepository,
   ContactUsage,
   ContactsAudit,
   ContactsUnitOfWork,
+  OpeningSide,
 } from './ports';
 
 /**
@@ -75,6 +77,11 @@ export const CONTACT_USE_CASES = {
     name: 'core.contacts.set_account_prefix',
     offline: false,
   },
+  // It posts to the books, which the server keeps.
+  recordOpeningBalance: {
+    name: 'core.contacts.record_opening_balance',
+    offline: false,
+  },
 } as const;
 
 /** The permissions of contacts (@hk/contracts/permissions). The owner needs none. */
@@ -85,6 +92,7 @@ export const CONTACT_PERMISSIONS = {
   archive: 'contacts:archive',
   kyc: 'contacts:kyc',
   configure: 'contacts:configure',
+  openingBalance: 'contacts:opening_balance',
 } as const;
 
 type ContactPermission =
@@ -104,6 +112,8 @@ export interface ContactsOptions {
    */
   numbering?: 'assign' | 'defer';
   audit?: ContactsAudit;
+  /** The books, for opening balances. Without it they are refused. */
+  ledger?: ContactLedger;
 }
 
 interface InBusiness {
@@ -192,6 +202,24 @@ export interface ContactsService {
   setAccountPrefix(
     input: InBusiness & { role: AccountRole; prefix: unknown },
   ): Promise<AccountNumbering>;
+  /**
+   * Records what a customer owed the business, or the business a
+   * supplier, before it used HK: an OPENING journal against the equity
+   * account the business chose (capital, retained earnings). Once per
+   * contact and role.
+   */
+  recordOpeningBalance(
+    input: InBusiness & {
+      contactId: string;
+      role: AccountRole;
+      amount: string;
+      side: OpeningSide;
+      offsetAccountId: string;
+      branchId: string;
+      /** The day it is recorded at; today when left out. */
+      asOf?: string;
+    },
+  ): Promise<{ journalNumber: string; replayed: boolean }>;
 }
 
 const failure = (
@@ -547,5 +575,11 @@ export const createContacts = (options: ContactsOptions): ContactsService => {
         }
         return numberingOf(input.role);
       }),
+    recordOpeningBalance: () =>
+      Promise.reject(
+        new Error(
+          'core/contacts opening balances are not implemented yet (ADR 0035).',
+        ),
+      ),
   };
 };

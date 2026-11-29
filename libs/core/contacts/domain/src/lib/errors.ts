@@ -20,6 +20,10 @@ export const CONTACT_ERRORS = {
   ID_TAKEN: 'CONTACTS_ID_TAKEN',
   /** Someone else changed it first. Read it again and retry. */
   CHANGED_MEANWHILE: 'CONTACTS_CHANGED_MEANWHILE',
+  /** The contact does not hold the role an opening balance is for. */
+  ROLE_NOT_HELD: 'CONTACTS_ROLE_NOT_HELD',
+  /** The business has not connected contacts to its books. */
+  LEDGER_NOT_CONFIGURED: 'CONTACTS_LEDGER_NOT_CONFIGURED',
 } as const;
 
 export type ContactErrorCode =

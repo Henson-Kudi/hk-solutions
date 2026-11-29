@@ -87,6 +87,7 @@ describe('productOf and permissionsOf', () => {
       'contacts:archive',
       'contacts:kyc',
       'contacts:configure',
+      'contacts:opening_balance',
       'members:view',
       'members:invite',
       'members:update',

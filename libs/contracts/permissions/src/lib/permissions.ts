@@ -41,11 +41,21 @@ export const RESOURCES = {
   /**
    * The business's customers, suppliers and other contacts. `kyc` is seeing
    * and changing a person's identity document; `configure` is how their
-   * accounts are numbered and which collective account each sits under.
+   * accounts are numbered and which collective account each sits under;
+   * `opening_balance` records what a contact owed, or was owed, before
+   * the business used HK: it posts to the books.
    */
   contacts: {
     product: CORE,
-    actions: ['view', 'create', 'update', 'archive', 'kyc', 'configure'],
+    actions: [
+      'view',
+      'create',
+      'update',
+      'archive',
+      'kyc',
+      'configure',
+      'opening_balance',
+    ],
   },
   invoices: {
     product: 'sales',

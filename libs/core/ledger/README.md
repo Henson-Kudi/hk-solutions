@@ -305,6 +305,18 @@ Decisions and their reasons: `docs/adr/0032`.
 The failure-path tests are `third-party.failure.spec.ts` in `domain`, `application` and
 `infra-pg`, and the storage cases in `application/src/lib/contact-balances-conformance.ts`.
 
+## A contact's opening balance
+
+`domain/src/lib/contact-opening.ts` plans it; `application/src/lib/contact-ledger.ts`
+(`createContactLedger`) posts it for core/contacts, inside the contacts' unit of work. Decisions
+and their reasons: `docs/adr/0035`.
+
+- One OPENING journal of two lines: the contact's collective account, naming the contact, and the
+  equity account the business chose. Never the result of the year.
+- Once per contact and kind (`contactOpeningEventId`): the same balance again is a replay, another
+  is refused (`LEDGER_OPENING_EXISTS`).
+- Dated today unless asked otherwise, in the functional currency.
+
 ## Not here yet
 
 - The cash flow statement: a pack must first classify its subtypes into cash, operating,
