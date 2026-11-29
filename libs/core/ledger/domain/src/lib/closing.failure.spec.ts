@@ -296,6 +296,7 @@ describe('moving an account’s balance to another', () => {
             credit: '200.00',
             amountTxn: '-200',
             branchId: TEST_BRANCH_1,
+            contactId: TEST_CONTACT_IDS.customer,
           },
           {
             accountId: HEIR,
@@ -303,6 +304,7 @@ describe('moving an account’s balance to another', () => {
             credit: '0',
             amountTxn: '200',
             branchId: TEST_BRANCH_1,
+            contactId: TEST_CONTACT_IDS.customer,
           },
         ],
       },
@@ -593,6 +595,7 @@ describe('revaluing what is held in foreign money', () => {
             credit: '0',
             amountTxn: '0',
             branchId: TEST_BRANCH_1,
+            contactId: TEST_CONTACT_IDS.customer,
           },
           // 4 at 660 is 2640, booked 2600.
           {

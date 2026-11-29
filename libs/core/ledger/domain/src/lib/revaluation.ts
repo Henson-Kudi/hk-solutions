@@ -157,7 +157,8 @@ export const planRevaluation = (
     const ofCurrency = totals
       .filter((total) => total.currency === currency)
       .sort((a, b) =>
-        `${a.accountId}|${a.branchId}` < `${b.accountId}|${b.branchId}`
+        `${a.accountId}|${a.branchId}|${a.contactId ?? ''}` <
+        `${b.accountId}|${b.branchId}|${b.contactId ?? ''}`
           ? -1
           : 1,
       );
@@ -184,6 +185,10 @@ export const planRevaluation = (
         // Nothing changes in the foreign money itself.
         amountTxn: '0',
         branchId: total.branchId,
+        // Each customer's or supplier's difference under their own name.
+        ...(total.contactId === undefined
+          ? {}
+          : { contactId: total.contactId }),
       });
       const role = gain ? ROLES[fxClass].gain : ROLES[fxClass].loss;
       const key = `${total.branchId}|${role}`;

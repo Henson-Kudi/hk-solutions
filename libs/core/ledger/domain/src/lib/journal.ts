@@ -12,6 +12,7 @@ import {
 } from '@hk/platform/universal';
 import { LEDGER_ERRORS } from './errors';
 import { judgePostingDate, type PostingDates } from './periods';
+import { partyKindOfId } from './third-party';
 
 /**
  * A journal: the only thing the ledger holds.
@@ -263,6 +264,14 @@ export const findJournalIssues = (
     }
 
     if (!filled(line.branchId)) report('branch_missing', at);
+    // Every line on a customers' or suppliers' account names its contact:
+    // the auxiliary ledger then always adds up to the collective account.
+    if (
+      partyKindOfId(context.chart, line.accountId) !== null &&
+      !filled(line.contactId)
+    ) {
+      report('contact_missing', at);
+    }
     if (
       line.memo !== undefined &&
       (typeof line.memo !== 'string' ||

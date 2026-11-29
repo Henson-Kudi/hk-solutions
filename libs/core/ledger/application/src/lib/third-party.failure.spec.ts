@@ -175,24 +175,21 @@ const saleTo = (
 
 describe('the in-memory storage keeps each contact’s share apart', () => {
   for (const testCase of ledgerContactBalancesConformance) {
-    it.failing(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
+    it(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
   }
 });
 
 describe('an event with a customer’s receivable', () => {
-  it.failing(
-    'posts it to the collective account the customer has chosen',
-    async () => {
-      const collectives = fixedCollectives([[CUSTOMER, 'customer', GROUP]]);
-      const made = await world({ collectives });
-      expect(await made.post(saleTo(1, CUSTOMER, '100.00'))).toMatchObject({
-        outcome: 'posted',
-      });
-      expect(await made.shares(GROUP)).toEqual([[CUSTOMER, 'XTS', '100', '0']]);
-      expect(await made.shares(ACCOUNTS.receivables)).toEqual([]);
-      expect(collectives.asked).toEqual([[CUSTOMER]]);
-    },
-  );
+  it('posts it to the collective account the customer has chosen', async () => {
+    const collectives = fixedCollectives([[CUSTOMER, 'customer', GROUP]]);
+    const made = await world({ collectives });
+    expect(await made.post(saleTo(1, CUSTOMER, '100.00'))).toMatchObject({
+      outcome: 'posted',
+    });
+    expect(await made.shares(GROUP)).toEqual([[CUSTOMER, 'XTS', '100', '0']]);
+    expect(await made.shares(ACCOUNTS.receivables)).toEqual([]);
+    expect(collectives.asked).toEqual([[CUSTOMER]]);
+  });
 
   it('posts it to the role’s account when no contact has chosen another', async () => {
     const made = await world({ collectives: fixedCollectives([]) });
@@ -206,23 +203,20 @@ describe('an event with a customer’s receivable', () => {
     expect(await made.shares(GROUP)).toEqual([]);
   });
 
-  it.failing(
-    'that names no contact is kept as a posting exception, and nothing is posted',
-    async () => {
-      const made = await world();
-      expect(await made.post(saleTo(1, undefined, '100.00'))).toMatchObject({
-        outcome: 'exception',
-        reason: 'contact_missing',
-      });
-      expect(await made.inShop(() => made.store.ledger.listBalances())).toEqual(
-        [],
-      );
-    },
-  );
+  it('that names no contact is kept as a posting exception, and nothing is posted', async () => {
+    const made = await world();
+    expect(await made.post(saleTo(1, undefined, '100.00'))).toMatchObject({
+      outcome: 'exception',
+      reason: 'contact_missing',
+    });
+    expect(await made.inShop(() => made.store.ledger.listBalances())).toEqual(
+      [],
+    );
+  });
 });
 
 describe('a journal entered by hand on a customers’ account', () => {
-  it.failing('is refused when its line names no contact', async () => {
+  it('is refused when its line names no contact', async () => {
     const made = await world();
     let code = 'nothing was thrown';
     try {
@@ -264,7 +258,7 @@ describe('a journal entered by hand on a customers’ account', () => {
 });
 
 describe('moving a customers’ account to its sub-account', () => {
-  it.failing('moves each customer’s share under their own name', async () => {
+  it('moves each customer’s share under their own name', async () => {
     const made = await world();
     await made.post(saleTo(1, CUSTOMER, '100.00'));
     await made.post(saleTo(2, OTHER, '40.00'));
@@ -293,7 +287,7 @@ describe('moving a customers’ account to its sub-account', () => {
 });
 
 describe('revaluing what customers owe in foreign money', () => {
-  it.failing('revalues each customer’s share on its own', async () => {
+  it('revalues each customer’s share on its own', async () => {
     const made = await world();
     for (const [n, contactId, amount] of [
       [1, CUSTOMER, '10'],

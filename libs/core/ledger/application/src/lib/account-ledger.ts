@@ -70,7 +70,11 @@ export const createAccountLedger = (
         functionalCurrency: profile.functionalCurrency,
       };
       const plan = planReclass(
-        await ledger.sumBalances({ accountId: input.fromAccountId }),
+        // Each contact's share moves under their own name.
+        await ledger.sumBalances({
+          accountId: input.fromAccountId,
+          byContact: true,
+        }),
         {
           fromAccountId: input.fromAccountId,
           toAccountId: input.toAccountId,

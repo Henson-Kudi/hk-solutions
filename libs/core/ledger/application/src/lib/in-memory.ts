@@ -83,12 +83,14 @@ const balanceKey = (balance: {
   periodId: string;
   branchId: string;
   currency: string;
+  contactId?: string;
 }): string =>
   [
     balance.accountId,
     balance.periodId,
     balance.branchId,
     balance.currency,
+    balance.contactId ?? '',
   ].join('|');
 
 /** Balances in the order every storage lists them. */
@@ -107,6 +109,7 @@ export const balancesOf = (
         periodId: journal.periodId,
         branchId: line.branchId,
         currency: journal.currency,
+        ...(line.contactId === undefined ? {} : { contactId: line.contactId }),
       };
       const sum = sums.get(balanceKey(at)) ?? {
         ...at,
@@ -154,7 +157,11 @@ const totalKey = (total: {
   accountId: string;
   branchId: string;
   currency: string;
-}): string => [total.accountId, total.branchId, total.currency].join('|');
+  contactId?: string;
+}): string =>
+  [total.accountId, total.branchId, total.currency, total.contactId ?? ''].join(
+    '|',
+  );
 
 /** Totals in the order every storage lists them. */
 export const byTotalKey = (a: AccountTotal, b: AccountTotal): number =>
@@ -163,14 +170,22 @@ export const byTotalKey = (a: AccountTotal, b: AccountTotal): number =>
 /** Balances summed over their periods. */
 export const totalsOf = (
   balances: readonly AccountBalance[],
+  byContact = false,
 ): AccountTotal[] => {
   const sums = new Map<string, AccountTotal>();
-  for (const balance of balances) {
+  for (const each of balances) {
+    // Summed across contacts unless each contact's share is asked for.
+    const { contactId, ...rest } = each;
+    const balance: AccountBalance =
+      byContact && contactId !== undefined ? { ...rest, contactId } : rest;
     const sum = sums.get(totalKey(balance));
     sums.set(totalKey(balance), {
       accountId: balance.accountId,
       branchId: balance.branchId,
       currency: balance.currency,
+      ...(balance.contactId === undefined
+        ? {}
+        : { contactId: balance.contactId }),
       debit: Decimal.from(sum?.debit ?? '0')
         .plus(balance.debit)
         .toString(),
@@ -518,6 +533,7 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
             (filter.accountId === undefined ||
               balance.accountId === filter.accountId),
         ),
+        filter.byContact === true,
       );
     },
   };
