@@ -167,7 +167,7 @@ const total = (
 });
 
 describe('whose account an account is', () => {
-  it.failing.each([
+  it.each([
     ['receivables, which hold ar.trade', IDS.receivables, 'customer'],
     ['payables, which hold ap.trade', TEST_FX_IDS.payables, 'supplier'],
     ['customer advances', CUSTOMER_ADVANCES, 'customer'],
@@ -177,7 +177,7 @@ describe('whose account an account is', () => {
     expect(partyKindOf(thirdPartyChart(), accountOf(accountId))).toBe(kind);
   });
 
-  it.failing('no one’s for an account of another kind', () => {
+  it('no one’s for an account of another kind', () => {
     for (const accountId of [IDS.sales, IDS.bank, TEST_FX_IDS.foreignBank]) {
       expect(partyKindOf(thirdPartyChart(), accountOf(accountId))).toBeNull();
     }
@@ -185,7 +185,7 @@ describe('whose account an account is', () => {
 });
 
 describe('a line on a customers’ or suppliers’ account', () => {
-  it.failing.each([
+  it.each([
     ['receivables', IDS.receivables],
     ['another account of receivables', GROUP],
     ['payables', TEST_FX_IDS.payables],
@@ -197,7 +197,7 @@ describe('a line on a customers’ or suppliers’ account', () => {
     ]);
   });
 
-  it.failing('is refused when its contact is empty', () => {
+  it('is refused when its contact is empty', () => {
     expect(issuesOf(draftOn(IDS.receivables, ''))).toEqual([
       { kind: 'contact_missing', line: 1 },
     ]);
@@ -211,66 +211,55 @@ describe('a line on a customers’ or suppliers’ account', () => {
 });
 
 describe('the posting engine, for a customer’s or a supplier’s line', () => {
-  it.failing(
-    'makes a receivable that names no contact a posting exception that names the line',
-    () => {
-      expect(
-        post({
-          lines: [
-            { kind: 'line.receivable', amount: '100.00' },
-            { kind: 'line.revenue', amount: '100.00' },
-          ],
-        }),
-      ).toEqual({
-        outcome: 'exception',
-        exception: {
-          eventId: testIntent().eventId,
-          eventType: TEST_EVENT_TYPE,
-          reason: 'contact_missing',
-          line: 1,
-          subject: 'line.receivable',
-        },
-      });
-    },
-  );
+  it('makes a receivable that names no contact a posting exception that names the line', () => {
+    expect(
+      post({
+        lines: [
+          { kind: 'line.receivable', amount: '100.00' },
+          { kind: 'line.revenue', amount: '100.00' },
+        ],
+      }),
+    ).toEqual({
+      outcome: 'exception',
+      exception: {
+        eventId: testIntent().eventId,
+        eventType: TEST_EVENT_TYPE,
+        reason: 'contact_missing',
+        line: 1,
+        subject: 'line.receivable',
+      },
+    });
+  });
 
-  it.failing(
-    'keeps the contact on the line even when the rule does not copy it',
-    () => {
-      const rules = TEST_POSTING_RULES.map((rule) =>
-        rule.lineKind === 'line.receivable'
-          ? { ...rule, dimensions: [] }
-          : rule,
-      );
-      const outcome = post({ rules });
-      if (outcome.outcome !== 'journal') throw new Error(outcome.outcome);
-      expect(outcome.journal.lines[0]).toMatchObject({
-        accountId: IDS.receivables,
-        contactId: CUSTOMER,
-      });
-    },
-  );
+  it('keeps the contact on the line even when the rule does not copy it', () => {
+    const rules = TEST_POSTING_RULES.map((rule) =>
+      rule.lineKind === 'line.receivable' ? { ...rule, dimensions: [] } : rule,
+    );
+    const outcome = post({ rules });
+    if (outcome.outcome !== 'journal') throw new Error(outcome.outcome);
+    expect(outcome.journal.lines[0]).toMatchObject({
+      accountId: IDS.receivables,
+      contactId: CUSTOMER,
+    });
+  });
 
-  it.failing(
-    'posts a receivable to the collective account its customer has chosen',
-    () => {
-      const outcome = post({
-        collectiveAccounts: collectives([[CUSTOMER, 'customer', GROUP]]),
-      });
-      if (outcome.outcome !== 'journal') throw new Error(outcome.outcome);
-      expect(outcome.journal.lines[0]).toMatchObject({
-        accountId: GROUP,
-        contactId: CUSTOMER,
-        debit: '100.00',
-      });
-      expect(
-        findJournalIssues(
-          outcome.journal,
-          testPostingContext({ chart: thirdPartyChart() }),
-        ),
-      ).toEqual([]);
-    },
-  );
+  it('posts a receivable to the collective account its customer has chosen', () => {
+    const outcome = post({
+      collectiveAccounts: collectives([[CUSTOMER, 'customer', GROUP]]),
+    });
+    if (outcome.outcome !== 'journal') throw new Error(outcome.outcome);
+    expect(outcome.journal.lines[0]).toMatchObject({
+      accountId: GROUP,
+      contactId: CUSTOMER,
+      debit: '100.00',
+    });
+    expect(
+      findJournalIssues(
+        outcome.journal,
+        testPostingContext({ chart: thirdPartyChart() }),
+      ),
+    ).toEqual([]);
+  });
 
   it('posts to the role’s account for a customer who has chosen none', () => {
     const outcome = post({
@@ -317,37 +306,31 @@ describe('the posting engine, for a customer’s or a supplier’s line', () => 
     expect(outcome.journal.lines[0]?.accountId).toBe(IDS.receivables);
   });
 
-  it.failing(
-    'makes a collective account that is not in the chart a posting exception',
-    () => {
-      const outcome = post({
-        collectiveAccounts: collectives([[CUSTOMER, 'customer', id(0x9999)]]),
-      });
-      expect(outcome).toMatchObject({
-        outcome: 'exception',
-        exception: { reason: 'account_not_found', line: 1 },
-      });
-    },
-  );
+  it('makes a collective account that is not in the chart a posting exception', () => {
+    const outcome = post({
+      collectiveAccounts: collectives([[CUSTOMER, 'customer', id(0x9999)]]),
+    });
+    expect(outcome).toMatchObject({
+      outcome: 'exception',
+      exception: { reason: 'account_not_found', line: 1 },
+    });
+  });
 
-  it.failing(
-    'makes an archived collective account a posting exception, as any account would be',
-    () => {
-      const chart = thirdPartyChart().map((account) =>
-        account.id === GROUP
-          ? { ...account, status: 'ARCHIVED' as const }
-          : account,
-      );
-      const outcome = post({
-        chart,
-        collectiveAccounts: collectives([[CUSTOMER, 'customer', GROUP]]),
-      });
-      expect(outcome).toMatchObject({
-        outcome: 'exception',
-        exception: { reason: 'account_archived' },
-      });
-    },
-  );
+  it('makes an archived collective account a posting exception, as any account would be', () => {
+    const chart = thirdPartyChart().map((account) =>
+      account.id === GROUP
+        ? { ...account, status: 'ARCHIVED' as const }
+        : account,
+    );
+    const outcome = post({
+      chart,
+      collectiveAccounts: collectives([[CUSTOMER, 'customer', GROUP]]),
+    });
+    expect(outcome).toMatchObject({
+      outcome: 'exception',
+      exception: { reason: 'account_archived' },
+    });
+  });
 });
 
 describe('moving a customers’ account to another', () => {
@@ -363,42 +346,39 @@ describe('moving a customers’ account to another', () => {
       testPostingContext({ chart: thirdPartyChart() }),
     );
 
-  it.failing(
-    'moves each customer’s share under their own name, by branch then contact',
-    () => {
-      const result = move([
-        total(IDS.receivables, OTHER, '30.00', '0'),
-        total(IDS.receivables, CUSTOMER, '200.00', '50.00'),
-        total(IDS.receivables, CUSTOMER, '10.00', '0', {
-          branchId: TEST_BRANCH_2,
-        }),
-      ]);
-      if (!result.ok) throw result.error;
-      const journal = result.value[0];
-      expect(
-        journal?.lines.map((line) => [
-          line.accountId === GROUP ? 'group' : 'receivables',
-          line.branchId === TEST_BRANCH_1 ? 1 : 2,
-          line.contactId === CUSTOMER ? 'customer' : 'other',
-          line.debit,
-          line.credit,
-        ]),
-      ).toEqual([
-        ['receivables', 1, 'customer', '0', '150.00'],
-        ['group', 1, 'customer', '150.00', '0'],
-        ['receivables', 1, 'other', '0', '30.00'],
-        ['group', 1, 'other', '30.00', '0'],
-        ['receivables', 2, 'customer', '0', '10.00'],
-        ['group', 2, 'customer', '10.00', '0'],
-      ]);
-      expect(
-        findJournalIssues(
-          journal as JournalDraft,
-          testPostingContext({ chart: thirdPartyChart() }),
-        ),
-      ).toEqual([]);
-    },
-  );
+  it('moves each customer’s share under their own name, by branch then contact', () => {
+    const result = move([
+      total(IDS.receivables, OTHER, '30.00', '0'),
+      total(IDS.receivables, CUSTOMER, '200.00', '50.00'),
+      total(IDS.receivables, CUSTOMER, '10.00', '0', {
+        branchId: TEST_BRANCH_2,
+      }),
+    ]);
+    if (!result.ok) throw result.error;
+    const journal = result.value[0];
+    expect(
+      journal?.lines.map((line) => [
+        line.accountId === GROUP ? 'group' : 'receivables',
+        line.branchId === TEST_BRANCH_1 ? 1 : 2,
+        line.contactId === CUSTOMER ? 'customer' : 'other',
+        line.debit,
+        line.credit,
+      ]),
+    ).toEqual([
+      ['receivables', 1, 'customer', '0', '150.00'],
+      ['group', 1, 'customer', '150.00', '0'],
+      ['receivables', 1, 'other', '0', '30.00'],
+      ['group', 1, 'other', '30.00', '0'],
+      ['receivables', 2, 'customer', '0', '10.00'],
+      ['group', 2, 'customer', '10.00', '0'],
+    ]);
+    expect(
+      findJournalIssues(
+        journal as JournalDraft,
+        testPostingContext({ chart: thirdPartyChart() }),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('revaluing customers’ and suppliers’ accounts', () => {
@@ -414,49 +394,46 @@ describe('revaluing customers’ and suppliers’ accounts', () => {
       testPostingContext({ chart: thirdPartyChart() }),
     );
 
-  it.failing(
-    'books each contact’s difference under their own name, and the gain once',
-    () => {
-      const result = revalue([
-        // 10 at 660 is 6600, booked 6500: 100 more.
-        total(IDS.receivables, CUSTOMER, '6500.00', '0', {
-          currency: XXA,
-          amountTxn: '10',
-        }),
-        // 5 at 660 is 3300, booked 3200: 100 more.
-        total(IDS.receivables, OTHER, '3200.00', '0', {
-          currency: XXA,
-          amountTxn: '5',
-        }),
-        // Owed 3 at 660 is 1980, booked 1950: 30 more owed.
-        total(TEST_FX_IDS.payables, SUPPLIER, '0', '1950.00', {
-          currency: XXA,
-          amountTxn: '-3',
-        }),
-      ]);
-      if (!result.ok) throw result.error;
-      const journal = result.value[0];
-      expect(
-        journal?.lines.map((line) => [
-          line.accountId,
-          line.contactId ?? null,
-          line.debit,
-          line.credit,
-        ]),
-      ).toEqual([
-        // By account, then branch, then contact.
-        [TEST_FX_IDS.payables, SUPPLIER, '0', '30.00'],
-        [IDS.receivables, CUSTOMER, '100.00', '0'],
-        [IDS.receivables, OTHER, '100.00', '0'],
-        [TEST_FX_IDS.gainTrade, null, '0', '200.00'],
-        [TEST_FX_IDS.lossTrade, null, '30.00', '0'],
-      ]);
-      expect(
-        findJournalIssues(
-          journal as JournalDraft,
-          testPostingContext({ chart: thirdPartyChart() }),
-        ),
-      ).toEqual([]);
-    },
-  );
+  it('books each contact’s difference under their own name, and the gain once', () => {
+    const result = revalue([
+      // 10 at 660 is 6600, booked 6500: 100 more.
+      total(IDS.receivables, CUSTOMER, '6500.00', '0', {
+        currency: XXA,
+        amountTxn: '10',
+      }),
+      // 5 at 660 is 3300, booked 3200: 100 more.
+      total(IDS.receivables, OTHER, '3200.00', '0', {
+        currency: XXA,
+        amountTxn: '5',
+      }),
+      // Owed 3 at 660 is 1980, booked 1950: 30 more owed.
+      total(TEST_FX_IDS.payables, SUPPLIER, '0', '1950.00', {
+        currency: XXA,
+        amountTxn: '-3',
+      }),
+    ]);
+    if (!result.ok) throw result.error;
+    const journal = result.value[0];
+    expect(
+      journal?.lines.map((line) => [
+        line.accountId,
+        line.contactId ?? null,
+        line.debit,
+        line.credit,
+      ]),
+    ).toEqual([
+      // By account, then branch, then contact.
+      [TEST_FX_IDS.payables, SUPPLIER, '0', '30.00'],
+      [IDS.receivables, CUSTOMER, '100.00', '0'],
+      [IDS.receivables, OTHER, '100.00', '0'],
+      [TEST_FX_IDS.gainTrade, null, '0', '200.00'],
+      [TEST_FX_IDS.lossTrade, null, '30.00', '0'],
+    ]);
+    expect(
+      findJournalIssues(
+        journal as JournalDraft,
+        testPostingContext({ chart: thirdPartyChart() }),
+      ),
+    ).toEqual([]);
+  });
 });

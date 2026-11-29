@@ -386,17 +386,18 @@ export class PgLedgerRepository implements LedgerRepository {
     });
 
     // The balances, in the same transaction: one row per account, period,
-    // branch and currency, added to where it exists.
+    // branch, currency and contact, added to where it exists.
     const table = this.balances.it;
     const sums = new Map<string, AccountBalance>();
     for (const line of journal.lines) {
-      const key = `${line.accountId}|${line.branchId}`;
+      const key = `${line.accountId}|${line.branchId}|${line.contactId ?? ''}`;
       const sum = sums.get(key);
       sums.set(key, {
         accountId: line.accountId,
         periodId: journal.periodId,
         branchId: line.branchId,
         currency: journal.currency,
+        ...(line.contactId === undefined ? {} : { contactId: line.contactId }),
         debit: Decimal.from(sum?.debit ?? '0')
           .plus(line.debit)
           .toString(),
@@ -411,10 +412,11 @@ export class PgLedgerRepository implements LedgerRepository {
     await this.balances.tx
       .insert(table)
       .values(
-        [...sums.values()].map((sum) => ({
+        [...sums.values()].map(({ contactId, ...sum }) => ({
           ...this.balances.stamp(),
           id: this.newId(),
           ...sum,
+          contactKey: contactId ?? '',
         })),
       )
       .onConflictDoUpdate({
@@ -424,6 +426,7 @@ export class PgLedgerRepository implements LedgerRepository {
           table.periodId,
           table.branchId,
           table.currency,
+          table.contactKey,
         ],
         set: {
           debit: sql`${table.debit} + excluded.debit`,
@@ -601,6 +604,7 @@ export class PgLedgerRepository implements LedgerRepository {
         periodId: row.periodId,
         branchId: row.branchId,
         currency: row.currency,
+        ...(row.contactKey === '' ? {} : { contactId: row.contactKey }),
         debit: canonical(row.debit),
         credit: canonical(row.credit),
         amountTxn: canonical(row.amountTxn),
@@ -617,6 +621,7 @@ export class PgLedgerRepository implements LedgerRepository {
         periodId: journals.periodId,
         branchId: lines.branchId,
         currency: journals.currency,
+        contactId: lines.contactId,
         debit: sql<string>`sum(${lines.debit})`,
         credit: sql<string>`sum(${lines.credit})`,
         amountTxn: sql<string>`sum(${lines.amountTxn})`,
@@ -635,6 +640,7 @@ export class PgLedgerRepository implements LedgerRepository {
         journals.periodId,
         lines.branchId,
         journals.currency,
+        lines.contactId,
       );
     return rows
       .map((row) => ({
@@ -642,6 +648,7 @@ export class PgLedgerRepository implements LedgerRepository {
         periodId: row.periodId,
         branchId: row.branchId,
         currency: row.currency,
+        ...(row.contactId === null ? {} : { contactId: row.contactId }),
         debit: canonical(row.debit),
         credit: canonical(row.credit),
         amountTxn: canonical(row.amountTxn),
@@ -762,14 +769,18 @@ export class PgLedgerRepository implements LedgerRepository {
   async sumBalances(filter: {
     accountId?: string;
     through?: string;
+    byContact?: boolean;
   }): Promise<AccountTotal[]> {
     const balances = this.balances.it;
     const periods = this.periods.it;
+    // Summed across contacts unless each contact's share is asked for.
+    const byContact = filter.byContact === true;
     const rows = await this.balances.tx
       .select({
         accountId: balances.accountId,
         branchId: balances.branchId,
         currency: balances.currency,
+        contactKey: byContact ? balances.contactKey : sql<string>`''`,
         debit: sql<string>`sum(${balances.debit})`,
         credit: sql<string>`sum(${balances.credit})`,
         amountTxn: sql<string>`sum(${balances.amountTxn})`,
@@ -796,12 +807,16 @@ export class PgLedgerRepository implements LedgerRepository {
           ),
         ),
       )
-      .groupBy(balances.accountId, balances.branchId, balances.currency);
+      .groupBy(
+        ...[balances.accountId, balances.branchId, balances.currency],
+        ...(byContact ? [balances.contactKey] : []),
+      );
     return rows
       .map((row) => ({
         accountId: row.accountId,
         branchId: row.branchId,
         currency: row.currency,
+        ...(row.contactKey === '' ? {} : { contactId: row.contactKey }),
         debit: canonical(row.debit),
         credit: canonical(row.credit),
         amountTxn: canonical(row.amountTxn),
@@ -815,10 +830,11 @@ export class PgLedgerRepository implements LedgerRepository {
       .where(this.balances.where());
     if (balances.length === 0) return;
     await this.balances.tx.insert(this.balances.it).values(
-      balances.map((balance) => ({
+      balances.map(({ contactId, ...balance }) => ({
         ...this.balances.stamp(),
         id: this.newId(),
         ...balance,
+        contactKey: contactId ?? '',
       })),
     );
   }

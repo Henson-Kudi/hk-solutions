@@ -256,7 +256,16 @@ const keyOf = (balance: {
   ].join('|');
 
 export const createLedger = (options: LedgerOptions): LedgerService => {
-  const { ledger, chart, profiles, gate, unitOfWork, newId, audit } = options;
+  const {
+    ledger,
+    chart,
+    profiles,
+    gate,
+    unitOfWork,
+    newId,
+    audit,
+    collectives,
+  } = options;
 
   const may = (actor: Actor, needed: LedgerPermission): boolean =>
     actor.isOwner || actor.permissions.includes(needed);
@@ -338,11 +347,25 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     await ledger.lockCalendar('read');
     // An event is never an accountant: a period being closed refuses it.
     const { context, profile } = await contextFor(false);
+    const contactIds = [
+      ...new Set(
+        intent.lines.flatMap((line) =>
+          typeof line.contactId === 'string' && line.contactId !== ''
+            ? [line.contactId]
+            : [],
+        ),
+      ),
+    ].sort();
+    const collectiveAccounts =
+      collectives && contactIds.length > 0
+        ? await collectives.forContacts(contactIds)
+        : undefined;
     const outcome = planPosting(intent, {
       ...context,
       rules: profile.rules,
       redirectClosedPeriods: profile.redirectClosedPeriods,
       rounding: profile.rounding,
+      ...(collectiveAccounts === undefined ? {} : { collectiveAccounts }),
     });
 
     if (outcome.outcome === 'journal') {
@@ -716,7 +739,8 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
       const plan = planRevaluation(
         // Through the day asked: later periods are not part of it.
         /^\d{4}-\d{2}-\d{2}$/.test(asOf)
-          ? await ledger.sumBalances({ through: asOf })
+          ? // Each customer's and supplier's share is revalued on its own.
+            await ledger.sumBalances({ through: asOf, byContact: true })
           : [],
         {
           asOf: input.asOf,

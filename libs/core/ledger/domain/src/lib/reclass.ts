@@ -96,7 +96,14 @@ export const planReclass = (
     let movedTxn = Decimal.ZERO;
     const ofCurrency = totals
       .filter((total) => total.currency === currency)
-      .sort((a, b) => (a.branchId < b.branchId ? -1 : 1));
+      // By branch, then contact: each customer's or supplier's share moves
+      // under their own name.
+      .sort((a, b) =>
+        `${a.branchId}|${a.contactId ?? ''}` <
+        `${b.branchId}|${b.contactId ?? ''}`
+          ? -1
+          : 1,
+      );
     for (const total of ofCurrency) {
       const net = netOf(total);
       if (net.isZero()) continue;
@@ -111,6 +118,9 @@ export const planReclass = (
         credit: '0',
         amountTxn: agrees ? txn.abs().toString() : '0',
         branchId: total.branchId,
+        ...(total.contactId === undefined
+          ? {}
+          : { contactId: total.contactId }),
       });
       const creditSide = (accountId: string): JournalLine => ({
         accountId,
@@ -118,6 +128,9 @@ export const planReclass = (
         credit: amount,
         amountTxn: agrees ? txn.abs().negated().toString() : '0',
         branchId: total.branchId,
+        ...(total.contactId === undefined
+          ? {}
+          : { contactId: total.contactId }),
       });
       // A debit balance leaves by a credit and arrives by a debit.
       if (net.isPositive()) {

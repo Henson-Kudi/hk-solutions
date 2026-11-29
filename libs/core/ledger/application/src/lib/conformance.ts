@@ -4,6 +4,7 @@ import {
   TEST_BRANCH_2,
 } from '@hk/core/accounts/domain';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_FOREIGN_CURRENCY,
   TEST_LEDGER_IDS,
@@ -295,6 +296,7 @@ export const ledgerRepositoryConformance: readonly LedgerCase[] = [
               periodId: testPeriodId(3),
               branchId: TEST_BRANCH_1,
               currency: 'XTS',
+              contactId: TEST_CONTACT_IDS.customer,
               debit: '200',
               credit: '0',
               amountTxn: '200',
@@ -304,6 +306,7 @@ export const ledgerRepositoryConformance: readonly LedgerCase[] = [
               periodId: testPeriodId(3),
               branchId: TEST_BRANCH_1,
               currency: TEST_FOREIGN_CURRENCY,
+              contactId: TEST_CONTACT_IDS.customer,
               debit: '100',
               credit: '0',
               amountTxn: '100',

@@ -295,6 +295,12 @@ export const ledgerTables = (schema: PgSchema) => {
       branchId: uuid('branch_id').notNull(),
       /** The currency of the documents the lines came from. */
       currency: text('currency').notNull(),
+      /**
+       * The contact the lines name, or '' when they name none: each
+       * contact's share of an account is a row of its own (ADR 0034).
+       * Not null, so the key below is unique with or without a contact.
+       */
+      contactKey: text('contact_key').notNull().default(''),
       debit: total('debit').notNull(),
       credit: total('credit').notNull(),
       amountTxn: total('amount_txn').notNull(),
@@ -306,12 +312,17 @@ export const ledgerTables = (schema: PgSchema) => {
         table.periodId,
         table.branchId,
         table.currency,
+        table.contactKey,
       ),
       foreignKey({
         name: 'account_balances_period_fk',
         columns: [table.businessId, table.periodId],
         foreignColumns: [periods.businessId, periods.id],
       }),
+      check(
+        'account_balances_contact_key',
+        sql`${table.contactKey} = '' or ${table.contactKey} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+      ),
       check(
         'account_balances_sides',
         sql`${table.debit} >= 0 and ${table.credit} >= 0`,

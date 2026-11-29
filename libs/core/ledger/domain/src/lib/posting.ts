@@ -1,4 +1,4 @@
-import { accountWithRole } from '@hk/core/accounts/domain';
+import { accountById, accountWithRole } from '@hk/core/accounts/domain';
 import type { PostingDimension, SystemRole } from '@hk/country-packs/kernel';
 import {
   Decimal,
@@ -18,7 +18,11 @@ import {
   type LedgerContext,
 } from './journal';
 import { firstOpenDate, judgePostingDate } from './periods';
-import type { CollectiveAccounts } from './third-party';
+import {
+  collectiveFor,
+  partyKindOf,
+  type CollectiveAccounts,
+} from './third-party';
 
 /**
  * The posting engine: turns what a product says happened into a journal.
@@ -274,8 +278,24 @@ export const planPosting = (
     if (!rule) return exception('rule_missing', at, line.kind);
     if (matching.length > 1) return exception('rule_ambiguous', at, line.kind);
 
-    const account = accountWithRole(context.chart, rule.role);
-    if (!account) return exception('role_unheld', at, rule.role);
+    const chosen = collectiveFor(
+      rule.role,
+      filled(line.contactId) ? line.contactId : undefined,
+      context.collectiveAccounts,
+    );
+    const account =
+      chosen === null
+        ? accountWithRole(context.chart, rule.role)
+        : accountById(context.chart, chosen);
+    if (!account) {
+      return chosen === null
+        ? exception('role_unheld', at, rule.role)
+        : exception('account_not_found', at, rule.role);
+    }
+    const party = partyKindOf(context.chart, account);
+    if (party !== null && !filled(line.contactId)) {
+      return exception('contact_missing', at, line.kind);
+    }
 
     const value = amount.value.times(rate.value).round(scale, mode);
     const journalLine: JournalLine = {
@@ -293,6 +313,10 @@ export const planPosting = (
       const field = DIMENSION_FIELDS[dimension];
       const given = line[field];
       if (filled(given)) journalLine[field] = given;
+    }
+    // A third-party line always names its contact, whatever the rule copies.
+    if (party !== null && filled(line.contactId)) {
+      journalLine.contactId = line.contactId;
     }
     if (filled(line.taxCode)) journalLine.taxCode = line.taxCode;
     if (filled(line.taxBase)) journalLine.taxBase = line.taxBase;

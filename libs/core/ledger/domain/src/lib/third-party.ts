@@ -1,4 +1,8 @@
-import type { Account, Chart } from '@hk/core/accounts/domain';
+import {
+  accountById,
+  type Account,
+  type Chart,
+} from '@hk/core/accounts/domain';
 import type { SystemRole } from '@hk/country-packs/kernel';
 
 /**
@@ -14,17 +18,7 @@ import type { SystemRole } from '@hk/country-packs/kernel';
  * below, and any account of the same type and subtype as one of those. A
  * group company kept under 4112 is a customers' account because 4112 is an
  * account of receivables like 4111 is.
- *
- * This is a money-path change, so its failure-path tests were written,
- * reviewed and merged first. Each function has its final name, parameters
- * and result, and throws.
  */
-
-const notImplemented = (): never => {
-  throw new Error(
-    'core/ledger customers’ and suppliers’ accounts are not implemented yet (ADR 0034).',
-  );
-};
 
 /** Whose account a line on a third-party account belongs to. */
 export type PartyKind = 'customer' | 'supplier';
@@ -47,16 +41,35 @@ export const COLLECTIVE_ROLES: Readonly<Record<string, PartyKind>> = {
 };
 
 /** Whose account an account is, or null when it is not a third-party account. */
-export const partyKindOf: (
+export const partyKindOf = (
   chart: Chart,
   account: Account,
-) => PartyKind | null = () => notImplemented();
+): PartyKind | null => {
+  if (account.systemRole !== null && account.systemRole in THIRD_PARTY_ROLES) {
+    return THIRD_PARTY_ROLES[account.systemRole] ?? null;
+  }
+  for (const holder of chart) {
+    if (
+      holder.systemRole === null ||
+      !(holder.systemRole in THIRD_PARTY_ROLES)
+    ) {
+      continue;
+    }
+    if (holder.type === account.type && holder.subtype === account.subtype) {
+      return THIRD_PARTY_ROLES[holder.systemRole] ?? null;
+    }
+  }
+  return null;
+};
 
 /** Whose account an account is, by its id. */
-export const partyKindOfId: (
+export const partyKindOfId = (
   chart: Chart,
   accountId: string,
-) => PartyKind | null = () => notImplemented();
+): PartyKind | null => {
+  const account = accountById(chart, accountId);
+  return account ? partyKindOf(chart, account) : null;
+};
 
 /**
  * The collective accounts contacts have chosen: for a contact and the kind
@@ -69,8 +82,12 @@ export const collectiveKey = (contactId: string, kind: PartyKind): string =>
   `${contactId}:${kind}`;
 
 /** The account a rule's role resolves to for a line naming `contactId`. */
-export const collectiveFor: (
+export const collectiveFor = (
   role: SystemRole,
   contactId: string | undefined,
   collectives: CollectiveAccounts | undefined,
-) => string | null = () => notImplemented();
+): string | null => {
+  const kind = COLLECTIVE_ROLES[role];
+  if (!kind || contactId === undefined || !collectives) return null;
+  return collectives.get(collectiveKey(contactId, kind)) ?? null;
+};

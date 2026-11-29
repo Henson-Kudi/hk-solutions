@@ -97,11 +97,11 @@ describeWithPostgres('customers’ and suppliers’ shares on PostgreSQL', () =>
 
   describe('PgLedgerRepository keeps each contact’s share apart', () => {
     for (const testCase of ledgerContactBalancesConformance) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
     }
   });
 
-  it.failing('refuses a balance whose contact is not an id', async () => {
+  it('refuses a balance whose contact is not an id', async () => {
     await storage.unitOfWork.tenant(SHOP, () =>
       storage.ledger.insertFiscalYear(
         {
