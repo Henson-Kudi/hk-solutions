@@ -123,6 +123,42 @@ export const ledgerContactBalancesConformance: readonly LedgerCase[] = [
     },
   },
   {
+    name: 'keeps two contacts apart within one journal',
+    run: async (subject) => {
+      await subject.unitOfWork.tenant(A, async () => {
+        await subject.ledger.insertFiscalYear(YEAR, createTestPeriods());
+        // One journal, two customers on the same account and branch: a
+        // revaluation or a reclass gives such journals.
+        const base = sale(1, CUSTOMER, '100');
+        const [first, revenue] = base.lines;
+        if (!first || !revenue) throw new Error('the made-up journal changed');
+        await subject.ledger.insertJournal({
+          ...base,
+          lines: [
+            { ...first, debit: '60', amountTxn: '60' },
+            { ...first, contactId: OTHER, debit: '40', amountTxn: '40' },
+            revenue,
+          ],
+        });
+        expectEqual(
+          (await subject.ledger.listBalances())
+            .filter((balance) => balance.accountId === ACCOUNTS.receivables)
+            .map((balance) => [balance.contactId ?? null, balance.debit]),
+          [
+            [CUSTOMER, '60'],
+            [OTHER, '40'],
+          ],
+          'one balance per contact',
+        );
+        expectEqual(
+          await subject.ledger.computeBalances(),
+          await subject.ledger.listBalances(),
+          'from the lines',
+        );
+      });
+    },
+  },
+  {
     name: 'sums an account across its contacts unless each share is asked for',
     run: async (subject) => {
       await seed(subject);
