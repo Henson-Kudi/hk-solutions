@@ -89,6 +89,35 @@ export const cmPack: CountryPack = {
       kind: 'export',
     },
   ],
+  contacts: {
+    // The kinds of document, not their number formats: those are not
+    // checked yet.
+    identityDocuments: [
+      {
+        key: 'national_id',
+        name: localizedText(
+          'National identity card (CNI)',
+          "Carte nationale d'identité (CNI)",
+        ),
+      },
+      {
+        key: 'national_id_receipt',
+        name: localizedText(
+          'Receipt for an identity card being made',
+          "Récépissé de demande de carte nationale d'identité",
+        ),
+      },
+      { key: 'passport', name: localizedText('Passport', 'Passeport') },
+      {
+        key: 'residence_permit',
+        name: localizedText('Residence permit', 'Carte de séjour'),
+      },
+      {
+        key: 'driving_licence',
+        name: localizedText('Driving licence', 'Permis de conduire'),
+      },
+    ],
+  },
   payments: [
     { key: 'cash', name: localizedText('Cash', 'Espèces'), kind: 'cash' },
     {

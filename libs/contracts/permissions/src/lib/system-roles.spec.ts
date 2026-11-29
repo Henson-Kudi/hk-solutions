@@ -114,8 +114,9 @@ describe('system roles', () => {
     expect(has('cashier', 'pos_sessions:open')).toBe(true);
   });
 
-  it('lets the storekeeper move and count stock, not adjust it', () => {
+  it('lets the storekeeper move and count stock, not adjust it, and see who supplies it', () => {
     expect(defaultPermissionsOf('storekeeper')).toEqual([
+      'contacts:view',
       'stock:view',
       'stock:transfer',
       'stock:count',
@@ -139,6 +140,7 @@ describe('system roles', () => {
     const resources = new Set(permissions.map((item) => item.split(':')[0]));
     expect([...resources].sort()).toEqual([
       'accounts',
+      'contacts',
       'invoices',
       'journals',
       'payroll_runs',

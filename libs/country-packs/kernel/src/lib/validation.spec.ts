@@ -731,6 +731,34 @@ describe('findPackIssues', () => {
       'reports',
       'needs "reports.syscohada", which the pack does not list',
     ],
+    // contacts
+    [
+      'no identity document',
+      (d) => {
+        d.contacts.identityDocuments = [];
+      },
+      'contacts',
+      'needs at least one identity document',
+    ],
+    [
+      'an identity document key that is not snake case',
+      (d) => {
+        (pick(d.contacts.identityDocuments, 0) as { key: string }).key =
+          'National-ID';
+      },
+      'contacts',
+      'identity document "National-ID" is not a valid key',
+    ],
+    [
+      'an identity document without a French name',
+      (d) => {
+        (pick(d.contacts.identityDocuments, 0) as { name: unknown }).name = {
+          en: 'Identity card',
+        };
+      },
+      'contacts',
+      'identity document "national_id" needs "en" and "fr" names',
+    ],
     // payments
     [
       'no payment method',
@@ -821,6 +849,7 @@ describe('findPackIssues', () => {
         'business',
         'capabilities',
         'chart',
+        'contacts',
         'currencies',
         'fiscal',
         'identity',

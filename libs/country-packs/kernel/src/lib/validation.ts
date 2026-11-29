@@ -42,6 +42,7 @@ export const PACK_AREAS = [
   'locales',
   'fiscal',
   'business',
+  'contacts',
   'chart',
   'postingRules',
   'tax',
@@ -615,6 +616,26 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
       report(
         'reports',
         `report "${entry.key}" needs "${String(entry.capability)}", which the pack does not list`,
+      );
+    }
+  }
+
+  // ── contacts ──
+  const documents = pack.contacts?.identityDocuments ?? [];
+  if (documents.length === 0) {
+    report('contacts', 'needs at least one identity document');
+  }
+  checkKeys(
+    'contacts',
+    'identity document',
+    documents.map((document) => document.key),
+    KEY,
+  );
+  for (const document of documents) {
+    if (!isText(document.name)) {
+      report(
+        'contacts',
+        `identity document "${document.key}" needs "en" and "fr" names`,
       );
     }
   }

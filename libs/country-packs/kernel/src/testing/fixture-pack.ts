@@ -375,6 +375,15 @@ export const createFixturePack = (): CountryPack => {
         kind: 'tax_return',
       },
     ],
+    contacts: {
+      identityDocuments: [
+        {
+          key: 'national_id',
+          name: localizedText('Identity card', "Carte d'identité"),
+        },
+        { key: 'passport', name: localizedText('Passport', 'Passeport') },
+      ],
+    },
     payments: [
       { key: 'cash', name: text('Cash'), kind: 'cash' },
       { key: 'momo', name: text('Mobile money'), kind: 'mobile_money' },

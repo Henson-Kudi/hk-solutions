@@ -94,7 +94,14 @@
         "./libs/core/ledger/application/src/index.ts"
       ],
       "@hk/core/ledger/infra-pg": ["./libs/core/ledger/infra-pg/src/index.ts"],
-      "@hk/core/ledger/golden": ["./libs/core/ledger/golden/src/index.ts"]
+      "@hk/core/ledger/golden": ["./libs/core/ledger/golden/src/index.ts"],
+      "@hk/core/contacts/domain": ["./libs/core/contacts/domain/src/index.ts"],
+      "@hk/core/contacts/application": [
+        "./libs/core/contacts/application/src/index.ts"
+      ],
+      "@hk/core/contacts/infra-pg": [
+        "./libs/core/contacts/infra-pg/src/index.ts"
+      ]
     }
   },
   "exclude": ["node_modules", "tmp"]

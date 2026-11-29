@@ -73,6 +73,25 @@ export const aePack: CountryPack = {
       kind: 'export',
     },
   ],
+  contacts: {
+    // The kinds of document, not their number formats: those are not
+    // checked yet.
+    identityDocuments: [
+      {
+        key: 'emirates_id',
+        name: localizedText('Emirates ID', "Carte d'identité émiratie"),
+      },
+      { key: 'passport', name: localizedText('Passport', 'Passeport') },
+      {
+        key: 'residence_visa',
+        name: localizedText('Residence visa', 'Visa de résidence'),
+      },
+      {
+        key: 'driving_licence',
+        name: localizedText('Driving licence', 'Permis de conduire'),
+      },
+    ],
+  },
   payments: [
     { key: 'cash', name: localizedText('Cash', 'Espèces'), kind: 'cash' },
     {
