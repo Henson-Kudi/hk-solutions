@@ -12,6 +12,11 @@ export interface AccountTotal {
   branchId: string;
   /** The currency of the documents the lines came from. */
   currency: string;
+  /**
+   * The contact the total belongs to, when each contact's share is asked
+   * for (ADR 0034). Absent otherwise.
+   */
+  contactId?: string;
   debit: string;
   credit: string;
   amountTxn: string;

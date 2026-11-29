@@ -4,6 +4,7 @@ import {
   TEST_BRANCH_2,
 } from '@hk/core/accounts/domain';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   testIntent,
   type JournalIntent,
@@ -92,7 +93,11 @@ const trading = async (options: { inSetup?: boolean } = {}) => {
     eventId: id(0xe103),
     documentDate: '2026-04-02',
     lines: [
-      { kind: 'line.receivable', amount: '60.00' },
+      {
+        kind: 'line.receivable',
+        amount: '60.00',
+        contactId: TEST_CONTACT_IDS.customer,
+      },
       { kind: 'line.revenue', amount: '60.00' },
     ],
   });

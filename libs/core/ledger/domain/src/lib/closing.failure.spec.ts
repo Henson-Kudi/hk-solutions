@@ -15,6 +15,7 @@ import {
 import { planReclass } from './reclass';
 import { planRevaluation } from './revaluation';
 import {
+  TEST_CONTACT_IDS,
   TEST_FOREIGN_CURRENCY,
   TEST_FX_IDS,
   TEST_REVALUATION_CLASSES,
@@ -49,6 +50,15 @@ const context = (overrides: Partial<LedgerContext> = {}): LedgerContext => ({
   ...overrides,
 });
 
+/**
+ * Totals on a customers' or suppliers' account belong to a contact
+ * (ADR 0034): these are the made-up contacts the totals below belong to.
+ */
+const PARTY_OF: Readonly<Record<string, string>> = {
+  [IDS.receivables]: TEST_CONTACT_IDS.customer,
+  [TEST_FX_IDS.payables]: TEST_CONTACT_IDS.supplier,
+};
+
 const total = (
   accountId: string,
   debit: string,
@@ -58,6 +68,9 @@ const total = (
   accountId,
   branchId: TEST_BRANCH_1,
   currency: XTS,
+  ...(PARTY_OF[accountId] === undefined
+    ? {}
+    : { contactId: PARTY_OF[accountId] }),
   debit,
   credit,
   amountTxn: Decimal.from(debit).minus(credit).toString(),

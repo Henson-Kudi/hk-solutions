@@ -137,9 +137,10 @@ export const ledgerReportsConformance: readonly LedgerCase[] = [
         },
         'a whole line',
       );
-      // A line with no contact and no memo has neither, not nulls.
+      // A line with no contact and no memo has neither, not nulls. A sales
+      // line: a receivable always names its contact (ADR 0034).
       expectEqual(
-        Object.keys(lines[0] ?? {}).sort(),
+        Object.keys(lines[1] ?? {}).sort(),
         [
           'accountId',
           'branchId',

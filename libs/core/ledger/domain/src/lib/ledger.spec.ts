@@ -15,6 +15,7 @@ import {
 import { planPosting, type PostingOutcome } from './posting';
 import { planReversal } from './reversal';
 import {
+  TEST_CONTACT_IDS,
   TEST_FOREIGN_CURRENCY,
   TEST_LEDGER_IDS,
   createTestPeriods,
@@ -86,6 +87,7 @@ describe('a journal', () => {
           credit: '0',
           amountTxn: '10',
           branchId: TEST_BRANCH_1,
+          contactId: TEST_CONTACT_IDS.customer,
         },
         {
           accountId: IDS.sales,
@@ -207,7 +209,11 @@ describe('the posting engine', () => {
       planPosting(
         testIntent({
           lines: [
-            { kind: 'line.receivable', amount: '100.00' },
+            {
+              kind: 'line.receivable',
+              amount: '100.00',
+              contactId: TEST_CONTACT_IDS.customer,
+            },
             { kind: 'line.cash', amount: '0' },
             { kind: 'line.revenue', amount: '100.00' },
             // No account holds this role, and it does not matter: the
@@ -239,7 +245,11 @@ describe('the posting engine', () => {
           currency: TEST_FOREIGN_CURRENCY,
           exchangeRate: '655.957',
           lines: [
-            { kind: 'line.receivable', amount: '10' },
+            {
+              kind: 'line.receivable',
+              amount: '10',
+              contactId: TEST_CONTACT_IDS.customer,
+            },
             { kind: 'line.revenue', amount: '10' },
           ],
         }),
@@ -264,7 +274,11 @@ describe('the posting engine', () => {
       testIntent({
         currency: 'JPY',
         lines: [
-          { kind: 'line.receivable', amount: '100.4' },
+          {
+            kind: 'line.receivable',
+            amount: '100.4',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.cash', amount: '100.4' },
           { kind: 'line.revenue', amount: '200.8' },
         ],
@@ -285,7 +299,11 @@ describe('the posting engine', () => {
     const outcome = planPosting(
       testIntent({
         lines: [
-          { kind: 'line.receivable', amount: '100.004' },
+          {
+            kind: 'line.receivable',
+            amount: '100.004',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '100.00' },
           { kind: 'line.revenue', amount: '0.004' },
         ],
