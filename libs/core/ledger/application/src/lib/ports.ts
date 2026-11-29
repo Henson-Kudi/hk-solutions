@@ -1,5 +1,6 @@
 import type { Account } from '@hk/core/accounts/domain';
 import type {
+  AccountTotal,
   EventRecord,
   FiscalYear,
   JournalEntry,
@@ -9,6 +10,7 @@ import type {
   PeriodStatus,
   PostingExceptionReason,
   PostingRule,
+  RevaluationClasses,
 } from '@hk/core/ledger/domain';
 import type { RoundingMode } from '@hk/platform/universal';
 
@@ -142,6 +144,16 @@ export interface LedgerRepository {
   computeBalances(): Promise<AccountBalance[]>;
   /** Replaces every stored balance. For the rebuild only. */
   replaceBalances(balances: readonly AccountBalance[]): Promise<void>;
+  /**
+   * What accounts hold, summed over periods: one total per account, branch
+   * and currency, by account, then branch, then currency. `accountId`
+   * keeps one account's; `through` keeps the periods that end on or
+   * before that date.
+   */
+  sumBalances(filter: {
+    accountId?: string;
+    through?: string;
+  }): Promise<AccountTotal[]>;
 }
 
 /** What a business's country, settings and clock say about its books. */
@@ -156,6 +168,11 @@ export interface LedgerProfile {
   redirectClosedPeriods: boolean;
   /** How amounts are rounded to the functional currency. The pack's choice. */
   rounding?: RoundingMode;
+  /**
+   * Which accounts are revalued when they hold foreign money, by subtype.
+   * The pack's. Left out, the business cannot revalue.
+   */
+  revaluation?: RevaluationClasses;
 }
 
 /**

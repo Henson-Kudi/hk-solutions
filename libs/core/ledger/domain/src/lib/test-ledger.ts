@@ -192,3 +192,79 @@ export const testJournalEntry = (
   status: 'POSTED',
   ...overrides,
 });
+
+// ── Foreign money ───────────────────────────────────────────────────────────
+
+export const TEST_FX_IDS = {
+  /** A bank account kept in the foreign currency. */
+  foreignBank: id(0x15),
+  payables: id(0x2),
+  gainTrade: id(0x71),
+  gainFinancial: id(0x72),
+  lossTrade: id(0x66),
+  lossFinancial: id(0x67),
+} as const;
+
+/** Which made-up subtypes are revalued, and as what. */
+export const TEST_REVALUATION_CLASSES = {
+  trade: ['AR', 'AP'],
+  financial: ['BANK', 'CASH'],
+} as const;
+
+/**
+ * The made-up ledger chart with what a business that deals in foreign
+ * money needs: a bank account kept in it, suppliers, and the four accounts
+ * for exchange gains and losses.
+ */
+export const createTestFxChart = (): Account[] => [
+  ...createTestLedgerChart(),
+  testAccount({
+    id: TEST_FX_IDS.foreignBank,
+    code: '15',
+    name: localizedText('Foreign bank', 'Banque en devises'),
+    parentId: TEST_ACCOUNT_IDS.assets,
+    subtype: 'BANK',
+    currency: TEST_FOREIGN_CURRENCY,
+  }),
+  testAccount({
+    id: TEST_FX_IDS.payables,
+    code: '2',
+    name: localizedText('Suppliers', 'Fournisseurs'),
+    type: 'LIABILITY',
+    subtype: 'AP',
+    systemRole: 'ap.trade',
+  }),
+  testAccount({
+    id: TEST_FX_IDS.gainTrade,
+    code: '71',
+    name: localizedText('Exchange gains, trade', 'Gains de change, tiers'),
+    type: 'INCOME',
+    systemRole: 'fx.gain.trade',
+  }),
+  testAccount({
+    id: TEST_FX_IDS.gainFinancial,
+    code: '72',
+    name: localizedText('Exchange gains, cash', 'Gains de change, trésorerie'),
+    type: 'INCOME',
+    systemRole: 'fx.gain.financial',
+  }),
+  testAccount({
+    id: TEST_FX_IDS.lossTrade,
+    code: '66',
+    name: localizedText('Exchange losses, trade', 'Pertes de change, tiers'),
+    type: 'EXPENSE',
+    parentId: TEST_ACCOUNT_IDS.expenses,
+    systemRole: 'fx.loss.trade',
+  }),
+  testAccount({
+    id: TEST_FX_IDS.lossFinancial,
+    code: '67',
+    name: localizedText(
+      'Exchange losses, cash',
+      'Pertes de change, trésorerie',
+    ),
+    type: 'EXPENSE',
+    parentId: TEST_ACCOUNT_IDS.expenses,
+    systemRole: 'fx.loss.financial',
+  }),
+];

@@ -29,6 +29,10 @@ export const LEDGER_ERRORS = {
   ALREADY_REVERSED: 'LEDGER_ALREADY_REVERSED',
   /** The journal cannot be reversed as asked. Details say why. */
   REVERSAL_INVALID: 'LEDGER_REVERSAL_INVALID',
+  /** A balance cannot be moved between accounts as asked. Details say why. */
+  RECLASS_INVALID: 'LEDGER_RECLASS_INVALID',
+  /** Balances in foreign money cannot be revalued as asked. Details say why. */
+  REVALUATION_INVALID: 'LEDGER_REVALUATION_INVALID',
 } as const;
 
 export type LedgerErrorCode =

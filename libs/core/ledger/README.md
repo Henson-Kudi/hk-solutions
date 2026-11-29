@@ -201,14 +201,57 @@ Tables: `fiscal_years`, `periods`, `journals`, `journal_lines`, `posting_excepti
     exemption.
 11. **The audit trail never carries an amount.**
 
+## Reclass and revaluation (contract; not implemented yet)
+
+The last part of plan row 3.6. Every function below has its final signature and throws, and
+its failure-path tests are marked `it.failing`: `domain/src/lib/closing.failure.spec.ts`,
+`application/src/lib/closing.failure.spec.ts`, `application/src/lib/closing-conformance.ts` and
+`infra-pg/src/lib/pg-closing.failure.spec.ts`.
+
+| What                                                                       | Where                     |
+| -------------------------------------------------------------------------- | ------------------------- |
+| `isZeroBalance`, `planReclass`, `planRevaluation`                          | `domain`                  |
+| `sumBalances` on the storage port: what accounts hold, summed over periods | `application`, `infra-pg` |
+| `createAccountLedger`: the ledger as `core/accounts` asks for it           | `application`             |
+| the `revalue` use case                                                     | `application`             |
+
+### What these failure-path tests pin, for review
+
+1. **An account holds nothing** when, in every currency, its debits equal its credits and
+   nothing is left in the documents' money. Branches are taken together.
+2. **Moving a balance** (when an account in use gains its first sub-account) posts one journal
+   per currency, with a pair of lines per branch, dated today. Each branch's balance and each
+   currency's amount arrive where they were.
+3. **These are the only journals that post to an account with sub-accounts**: the one being
+   emptied. The account moved to is checked like any other.
+4. **A takeover is refused whole when today cannot be posted to**: a closed period, a period
+   being closed, a locked date. No sub-account, no journal, the parent as it was.
+5. **The chart's use cases ask the real ledger**, inside their own transaction: has postings,
+   balance is zero, move this balance. An account whose postings were reversed still has
+   postings, so it is archived, never deleted.
+6. **Only money and amounts owed are revalued**: the accounts whose subtype the country's pack
+   lists as trade (receivables, payables) or financial (cash, bank). Never another account, and
+   never what is held in the books' own currency.
+7. **A revaluation is as of the last day of a period**, and counts what was held through it.
+8. **The difference** is what is held times the rate, rounded, less what the books show. It
+   goes on the account, and the other side to the gain or the loss account of its class, per
+   branch. A gain is not netted against a loss. The foreign amount itself does not move.
+9. **Revaluing again changes only what is still different.** Nothing is reversed the next day:
+   each revaluation starts from where the books are.
+10. **Rates come with the request**, as decimal text, and none for the books' own currency. A
+    missing rate for a currency that is held, or a missing gain or loss account when one is
+    needed, refuses the whole revaluation.
+11. **`revalue` takes `journals:create`**, is not for someone limited to branches, and holds the
+    calendar so that nothing is posted between reading what is held and revaluing it.
+12. **A request id posts each currency's journal once**, for a reclass and for a revaluation.
+13. **Three requests to take over the same account at once** give one sub-account, one journal,
+    and the role on one account.
+
 ## Not here yet
 
-Row 3.6 is large. As with the chart of accounts, each part gets its failure-path tests first.
-
+- The implementation of reclass and revaluation (next PR).
+- Where exchange rates come from: `revalue` is given them.
 - An event on the outbox when a journal is posted (`core.journal.posted`): with the other
   outbox work, in row 3.11.
 - A business's own changes to its posting rules: the rules come from `LedgerProfiles`.
-- FX revaluation.
-- The ledger behind `core/accounts`' `AccountLedger` port (has postings, balance is zero, the
-  reclass journal).
 - Reports.
