@@ -119,93 +119,78 @@ describe('recording a contact’s opening balance', () => {
     expect(CONTACT_USE_CASES.recordOpeningBalance.offline).toBe(false);
   });
 
-  it.failing(
-    'asks the books to post it to the contact’s account for the role, with what the business chose',
-    async () => {
-      const made = await world();
-      expect(await made.record({ asOf: '2026-02-28' })).toEqual({
-        journalNumber: 'OPENING-000001',
-        replayed: false,
-      });
-      expect(made.ledger.requests).toEqual([
-        {
-          contactId: KEMI,
-          kind: 'customer',
-          collectiveAccountId: null,
-          amount: '150000',
-          side: 'owed_to_us',
-          offsetAccountId: CAPITAL,
-          branchId: BRANCH,
-          asOf: '2026-02-28',
-        },
-      ]);
-    },
-  );
-
-  it.failing(
-    'uses the collective account the contact’s role sits under',
-    async () => {
-      const made = await world();
-      await made.service.setCollectiveAccount({
-        scope: SHOP,
-        actor: owner,
+  it('asks the books to post it to the contact’s account for the role, with what the business chose', async () => {
+    const made = await world();
+    expect(await made.record({ asOf: '2026-02-28' })).toEqual({
+      journalNumber: 'OPENING-000001',
+      replayed: false,
+    });
+    expect(made.ledger.requests).toEqual([
+      {
         contactId: KEMI,
-        role: 'customer',
-        collectiveAccountId: GROUP,
-      });
-      await made.record();
-      expect(made.ledger.requests[0]?.collectiveAccountId).toBe(GROUP);
-    },
-  );
+        kind: 'customer',
+        collectiveAccountId: null,
+        amount: '150000',
+        side: 'owed_to_us',
+        offsetAccountId: CAPITAL,
+        branchId: BRANCH,
+        asOf: '2026-02-28',
+      },
+    ]);
+  });
 
-  it.failing(
-    'records which journal in the audit trail, never the amount',
-    async () => {
-      const made = await world();
-      await made.record();
-      expect(made.audit.events).toEqual([
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.contact_opening',
-          entityId: KEMI,
-          details: {
-            role: 'customer',
-            side: 'owed_to_us',
-            journalNumber: 'OPENING-000001',
-          },
+  it('uses the collective account the contact’s role sits under', async () => {
+    const made = await world();
+    await made.service.setCollectiveAccount({
+      scope: SHOP,
+      actor: owner,
+      contactId: KEMI,
+      role: 'customer',
+      collectiveAccountId: GROUP,
+    });
+    await made.record();
+    expect(made.ledger.requests[0]?.collectiveAccountId).toBe(GROUP);
+  });
+
+  it('records which journal in the audit trail, never the amount', async () => {
+    const made = await world();
+    await made.record();
+    expect(made.audit.events).toEqual([
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.contact_opening',
+        entityId: KEMI,
+        details: {
+          role: 'customer',
+          side: 'owed_to_us',
+          journalNumber: 'OPENING-000001',
         },
-      ]);
-      expect(JSON.stringify(made.audit.events)).not.toContain('150000');
-    },
-  );
+      },
+    ]);
+    expect(JSON.stringify(made.audit.events)).not.toContain('150000');
+  });
 
-  it.failing(
-    'asked again for the same balance, says so and records nothing more',
-    async () => {
-      const made = await world();
-      await made.record();
-      expect(await made.record()).toEqual({
-        journalNumber: 'OPENING-000001',
-        replayed: true,
-      });
-      expect(made.audit.events).toHaveLength(1);
-    },
-  );
+  it('asked again for the same balance, says so and records nothing more', async () => {
+    const made = await world();
+    await made.record();
+    expect(await made.record()).toEqual({
+      journalNumber: 'OPENING-000001',
+      replayed: true,
+    });
+    expect(made.audit.events).toHaveLength(1);
+  });
 
-  it.failing(
-    'is refused to whoever may not record opening balances, and asks nothing of the books',
-    async () => {
-      const made = await world();
-      expect(await errorOf(() => made.record({ actor: cashier }))).toBe(
-        CONTACT_ERRORS.ACCESS_DENIED,
-      );
-      expect(made.ledger.requests).toEqual([]);
-    },
-  );
+  it('is refused to whoever may not record opening balances, and asks nothing of the books', async () => {
+    const made = await world();
+    expect(await errorOf(() => made.record({ actor: cashier }))).toBe(
+      CONTACT_ERRORS.ACCESS_DENIED,
+    );
+    expect(made.ledger.requests).toEqual([]);
+  });
 
-  it.failing('is refused for a contact that does not exist', async () => {
+  it('is refused for a contact that does not exist', async () => {
     const made = await world();
     expect(await errorOf(() => made.record({ contactId: id(0xc9) }))).toBe(
       CONTACT_ERRORS.CONTACT_NOT_FOUND,
@@ -213,7 +198,7 @@ describe('recording a contact’s opening balance', () => {
     expect(made.ledger.requests).toEqual([]);
   });
 
-  it.failing('is refused for an archived contact', async () => {
+  it('is refused for an archived contact', async () => {
     const made = await world();
     await made.service.archiveContact({
       scope: SHOP,
@@ -226,7 +211,7 @@ describe('recording a contact’s opening balance', () => {
     expect(made.ledger.requests).toEqual([]);
   });
 
-  it.failing('is refused for a role the contact does not hold', async () => {
+  it('is refused for a role the contact does not hold', async () => {
     const made = await world();
     expect(
       await errorOf(() =>
@@ -236,47 +221,38 @@ describe('recording a contact’s opening balance', () => {
     expect(made.ledger.requests).toEqual([]);
   });
 
-  it.failing(
-    'is refused for a role the contact no longer holds, though its account stays',
-    async () => {
-      const made = await world();
-      await made.service.updateContact({
-        scope: SHOP,
-        actor: owner,
-        contactId: KEMI,
-        changes: { roles: ['customer'] },
-        occurredAt: '2026-03-02T09:00:00Z',
-      });
-      expect(
-        await errorOf(() =>
-          made.record({ role: 'supplier', side: 'owed_by_us' }),
-        ),
-      ).toBe(CONTACT_ERRORS.ROLE_NOT_HELD);
-      expect(made.ledger.requests).toEqual([]);
-    },
-  );
+  it('is refused for a role the contact no longer holds, though its account stays', async () => {
+    const made = await world();
+    await made.service.updateContact({
+      scope: SHOP,
+      actor: owner,
+      contactId: KEMI,
+      changes: { roles: ['customer'] },
+      occurredAt: '2026-03-02T09:00:00Z',
+    });
+    expect(
+      await errorOf(() =>
+        made.record({ role: 'supplier', side: 'owed_by_us' }),
+      ),
+    ).toBe(CONTACT_ERRORS.ROLE_NOT_HELD);
+    expect(made.ledger.requests).toEqual([]);
+  });
 
-  it.failing(
-    'is refused when the business’s books are not connected',
-    async () => {
-      const made = await world({ withLedger: false });
-      expect(await errorOf(() => made.record())).toBe(
-        CONTACT_ERRORS.LEDGER_NOT_CONFIGURED,
-      );
-    },
-  );
+  it('is refused when the business’s books are not connected', async () => {
+    const made = await world({ withLedger: false });
+    expect(await errorOf(() => made.record())).toBe(
+      CONTACT_ERRORS.LEDGER_NOT_CONFIGURED,
+    );
+  });
 
-  it.failing(
-    'refused by the books, passes their refusal on and records nothing',
-    async () => {
-      const made = await world();
-      made.ledger.refuseWith(
-        new DomainError('LEDGER_OPENING_INVALID', 'refused', {
-          kind: 'validation',
-        }),
-      );
-      expect(await errorOf(() => made.record())).toBe('LEDGER_OPENING_INVALID');
-      expect(made.audit.events).toEqual([]);
-    },
-  );
+  it('refused by the books, passes their refusal on and records nothing', async () => {
+    const made = await world();
+    made.ledger.refuseWith(
+      new DomainError('LEDGER_OPENING_INVALID', 'refused', {
+        kind: 'validation',
+      }),
+    );
+    expect(await errorOf(() => made.record())).toBe('LEDGER_OPENING_INVALID');
+    expect(made.audit.events).toEqual([]);
+  });
 });

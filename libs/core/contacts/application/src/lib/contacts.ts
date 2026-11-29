@@ -32,9 +32,9 @@ import type {
   BusinessGate,
   BusinessScope,
   ContactChart,
-  ContactLedger,
   ContactProfiles,
   ContactRepository,
+  ContactLedger,
   ContactUsage,
   ContactsAudit,
   ContactsUnitOfWork,
@@ -267,7 +267,8 @@ const timeOf = (value: unknown): string => {
 const LIST_LIMIT = { default: 50, max: 200 } as const;
 
 export const createContacts = (options: ContactsOptions): ContactsService => {
-  const { contacts, profiles, chart, usage, gate, unitOfWork, audit } = options;
+  const { contacts, profiles, chart, usage, gate, unitOfWork, audit, ledger } =
+    options;
   const numbering = options.numbering ?? 'assign';
 
   const may = (actor: Actor, needed: ContactPermission): boolean =>
@@ -575,11 +576,61 @@ export const createContacts = (options: ContactsOptions): ContactsService => {
         }
         return numberingOf(input.role);
       }),
-    recordOpeningBalance: () =>
-      Promise.reject(
-        new Error(
-          'core/contacts opening balances are not implemented yet (ADR 0035).',
-        ),
-      ),
+    recordOpeningBalance: (input) =>
+      within(input, CONTACT_PERMISSIONS.openingBalance, async () => {
+        if (!ledger) {
+          throw failure(
+            CONTACT_ERRORS.LEDGER_NOT_CONFIGURED,
+            'Opening balances need the business’s books.',
+            'invariant',
+          );
+        }
+        const contact = await found(input.contactId);
+        if (contact.status === 'ARCHIVED') {
+          throw failure(
+            CONTACT_ERRORS.ARCHIVED,
+            'An archived contact is not edited. Restore it first.',
+            'conflict',
+          );
+        }
+        const account = contact.accounts.find(
+          (each) => each.role === input.role,
+        );
+        if (!contact.roles.includes(input.role) || !account) {
+          throw failure(
+            CONTACT_ERRORS.ROLE_NOT_HELD,
+            'The contact does not hold this role.',
+            'validation',
+            { role: String(input.role) },
+          );
+        }
+        const posted = await ledger.postOpeningBalance({
+          contactId: contact.id,
+          kind: input.role,
+          collectiveAccountId: account.collectiveAccountId,
+          amount: input.amount,
+          side: input.side,
+          offsetAccountId: input.offsetAccountId,
+          branchId: input.branchId,
+          ...(input.asOf === undefined ? {} : { asOf: input.asOf }),
+        });
+        if (!posted.replayed) {
+          // Which journal, never the amount.
+          await record(
+            input,
+            'create',
+            { type: 'core.contact_opening', id: contact.id },
+            {
+              role: input.role,
+              side: input.side,
+              journalNumber: posted.journalNumber,
+            },
+          );
+        }
+        return {
+          journalNumber: posted.journalNumber,
+          replayed: posted.replayed,
+        };
+      }),
   };
 };
