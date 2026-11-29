@@ -49,3 +49,33 @@ export const parseOptionalText = (
   if (text.length > maxLength) return err(fieldInvalid(field, 'too_long'));
   return ok(text);
 };
+
+/**
+ * Whether a name is free among its siblings: none of them, archived ones
+ * included, has it when compared without case, accents or punctuation.
+ * `selfId` is the record being renamed, or null for a new one.
+ */
+export const judgeNameFree = (
+  name: string,
+  siblings: readonly { id: string; name: string }[],
+  selfId: string | null,
+  taken: { code: string; message: string },
+): Result<true> => {
+  const key = nameKeyOf(name);
+  return siblings.some(
+    (sibling) => sibling.id !== selfId && nameKeyOf(sibling.name) === key,
+  )
+    ? err(new DomainError(taken.code, taken.message, { kind: 'conflict' }))
+    : ok(true);
+};
+
+/** A record is changed only while active. */
+export const judgeEditable = (
+  status: CatalogStatus,
+  archived: { code: string; message: string },
+): Result<true> =>
+  status === 'ARCHIVED'
+    ? err(
+        new DomainError(archived.code, archived.message, { kind: 'conflict' }),
+      )
+    : ok(true);

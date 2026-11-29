@@ -35,6 +35,38 @@ export const CATALOG_ERRORS = {
   CATEGORY_IN_USE: 'CATALOG_CATEGORY_IN_USE',
   /** An archived category is not edited. Restore it first. */
   CATEGORY_ARCHIVED: 'CATALOG_CATEGORY_ARCHIVED',
+
+  BRAND_NOT_FOUND: 'CATALOG_BRAND_NOT_FOUND',
+  /** Another brand of the business has this name. */
+  BRAND_NAME_TAKEN: 'CATALOG_BRAND_NAME_TAKEN',
+  /** Items use the brand or one of its models: it is archived, not deleted. */
+  BRAND_IN_USE: 'CATALOG_BRAND_IN_USE',
+  /** An archived brand is not edited, and takes no new model. Restore it first. */
+  BRAND_ARCHIVED: 'CATALOG_BRAND_ARCHIVED',
+
+  MODEL_NOT_FOUND: 'CATALOG_MODEL_NOT_FOUND',
+  /** Another model of the same brand has this name. */
+  MODEL_NAME_TAKEN: 'CATALOG_MODEL_NAME_TAKEN',
+  /** Items use the model: it is archived, not deleted. */
+  MODEL_IN_USE: 'CATALOG_MODEL_IN_USE',
+  /** An archived model is not edited. Restore it first. */
+  MODEL_ARCHIVED: 'CATALOG_MODEL_ARCHIVED',
+
+  ATTRIBUTE_NOT_FOUND: 'CATALOG_ATTRIBUTE_NOT_FOUND',
+  /** Another attribute of the business has this name. */
+  ATTRIBUTE_NAME_TAKEN: 'CATALOG_ATTRIBUTE_NAME_TAKEN',
+  /** Variants use the attribute, or a category is linked to it. Details say which. */
+  ATTRIBUTE_IN_USE: 'CATALOG_ATTRIBUTE_IN_USE',
+  /** An archived attribute is not edited, and takes no new value. Restore it first. */
+  ATTRIBUTE_ARCHIVED: 'CATALOG_ATTRIBUTE_ARCHIVED',
+
+  VALUE_NOT_FOUND: 'CATALOG_VALUE_NOT_FOUND',
+  /** The attribute already has this value. */
+  VALUE_TAKEN: 'CATALOG_VALUE_TAKEN',
+  /** Variants use the value: it is archived, not deleted. */
+  VALUE_IN_USE: 'CATALOG_VALUE_IN_USE',
+  /** An archived value is not edited. Restore it first. */
+  VALUE_ARCHIVED: 'CATALOG_VALUE_ARCHIVED',
 } as const;
 
 export type CatalogErrorCode =

@@ -1,4 +1,6 @@
+export * from './lib/brands-attributes';
 export * from './lib/catalog';
 export * from './lib/conformance';
 export * from './lib/in-memory';
+export * from './lib/kit';
 export * from './lib/ports';

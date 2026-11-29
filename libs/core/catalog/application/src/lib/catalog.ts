@@ -10,7 +10,6 @@ import {
   judgeParent,
   judgeUnitDelete,
   judgeUnitName,
-  nameKeyOf,
   parseCategoryFields,
   parseCategoryPatch,
   parseUnitFields,
@@ -21,14 +20,21 @@ import {
   type SystemUnit,
 } from '@hk/core/catalog/domain';
 import {
-  DomainError,
-  type DomainErrorKind,
-  type Result,
-} from '@hk/platform/universal';
+  createBrandAttributeUseCases,
+  type BrandAttributeService,
+} from './brands-attributes';
+import {
+  CATALOG_PERMISSIONS,
+  byNameKey,
+  changedMeanwhile,
+  createCatalogKit,
+  failure,
+  idOf,
+  valueOf,
+  type InBusiness,
+} from './kit';
 import type {
-  Actor,
   BusinessGate,
-  BusinessScope,
   CatalogAudit,
   CatalogRepository,
   CatalogUnitOfWork,
@@ -58,26 +64,14 @@ export const CATALOG_USE_CASES = {
   deleteCategory: { name: 'core.catalog.delete_category', offline: false },
 } as const;
 
-/** The permissions of the catalog (@hk/contracts/permissions). The owner needs none. */
-export const CATALOG_PERMISSIONS = {
-  view: 'catalog:view',
-  configure: 'catalog:configure',
-} as const;
-
-type CatalogPermission =
-  (typeof CATALOG_PERMISSIONS)[keyof typeof CATALOG_PERMISSIONS];
-
 export interface CatalogOptions {
   catalog: CatalogRepository;
   usage: CatalogUsage;
   gate: BusinessGate;
   unitOfWork: CatalogUnitOfWork;
   audit?: CatalogAudit;
-}
-
-interface InBusiness {
-  scope: BusinessScope;
-  actor: Actor;
+  /** Makes ids for seeded attributes and values: a UUID v7 generator in production. */
+  newId?: () => string;
 }
 
 /** A unit as a person sees it: a system one, named in every language, or the business's own. */
@@ -85,7 +79,7 @@ export type UnitView =
   | (SystemUnit & { system: true; status: 'ACTIVE' })
   | (BusinessUnit & { system: false });
 
-export interface CatalogService {
+export interface CatalogService extends BrandAttributeService {
   /** The system units, then the business's, by name. Archived ones only when asked. */
   listUnits(
     input: InBusiness & { includeArchived?: boolean },
@@ -136,86 +130,11 @@ export interface CatalogService {
   deleteCategory(input: InBusiness & { categoryId: string }): Promise<void>;
 }
 
-const failure = (
-  code: string,
-  message: string,
-  kind: DomainErrorKind,
-  details?: Record<string, string | number | boolean | null>,
-): DomainError => new DomainError(code, message, { kind, details });
-
-const valueOf = <T>(result: Result<T>): T => {
-  if (!result.ok) throw result.error;
-  return result.value;
-};
-
-const idOf = (field: string, value: unknown): string => {
-  if (typeof value !== 'string' || value === '' || value.length > 64) {
-    throw failure(
-      CATALOG_ERRORS.FIELD_INVALID,
-      'A field is not valid.',
-      'validation',
-      {
-        field,
-        reason: 'required',
-      },
-    );
-  }
-  return value;
-};
-
-const byNameKey = (
-  a: { name: string; id: string },
-  b: { name: string; id: string },
-): number => {
-  const left = `${nameKeyOf(a.name)}\u0000${a.id}`;
-  const right = `${nameKeyOf(b.name)}\u0000${b.id}`;
-  return left < right ? -1 : left > right ? 1 : 0;
-};
-
 export const createCatalog = (options: CatalogOptions): CatalogService => {
-  const { catalog, usage, gate, unitOfWork, audit } = options;
+  const { catalog, usage } = options;
 
-  const may = (actor: Actor, needed: CatalogPermission): boolean =>
-    actor.isOwner || actor.permissions.includes(needed);
-
-  const within = <T>(
-    input: InBusiness,
-    needed: CatalogPermission,
-    action: () => Promise<T>,
-  ): Promise<T> =>
-    unitOfWork.tenant(input.scope, async () => {
-      await gate.enter(input.actor);
-      if (!may(input.actor, needed)) {
-        throw failure(
-          CATALOG_ERRORS.ACCESS_DENIED,
-          'You do not have access to do this.',
-          'forbidden',
-        );
-      }
-      return action();
-    });
-
-  const record = async (
-    input: InBusiness,
-    action: 'create' | 'update' | 'delete',
-    entity: { type: string; id: string },
-    details: Record<string, string | number | boolean | null | string[]>,
-  ): Promise<void> => {
-    await audit?.record(input.scope, {
-      actorUserId: input.actor.userId,
-      action,
-      entityType: entity.type,
-      entityId: entity.id,
-      details,
-    });
-  };
-
-  const changedMeanwhile = (): DomainError =>
-    failure(
-      CATALOG_ERRORS.CHANGED_MEANWHILE,
-      'Someone else changed it first. Read it again and retry.',
-      'conflict',
-    );
+  const kit = createCatalogKit(options);
+  const { within, record } = kit;
 
   // ── Units ───────────────────────────────────────────────────────────────
 
@@ -285,6 +204,7 @@ export const createCatalog = (options: CatalogOptions): CatalogService => {
   };
 
   return {
+    ...createBrandAttributeUseCases(options, kit),
     listUnits: (input) =>
       within(input, CATALOG_PERMISSIONS.view, async () => [
         ...SYSTEM_UNITS.map(
@@ -542,6 +462,12 @@ export const createCatalog = (options: CatalogOptions): CatalogService => {
             await usage.categoryInUse(current.id),
           ),
         );
+        // A category nothing used may still have attributes offered for it.
+        for (const link of await catalog.listLinks()) {
+          if (link.categoryId === current.id) {
+            await catalog.deleteLink(link.categoryId, link.attributeId);
+          }
+        }
         await catalog.deleteCategory(current.id);
         await record(
           input,
