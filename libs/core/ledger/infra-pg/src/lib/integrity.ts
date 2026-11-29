@@ -21,12 +21,52 @@ export interface LedgerIntegrityOptions {
   appRole: string;
 }
 
-/**
- * Nothing yet: the failure-path tests that name these statements were
- * merged first, and fail until the implementation writes them. It gives an
- * empty list, and does not throw, so that a test's set-up can run and each
- * test fail on its own.
- */
-export const ledgerIntegrityStatements: (
+const identifier = (value: string, what: string): string => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(value)) {
+    throw new Error(`${what} must be a plain lower-case identifier.`);
+  }
+  return value;
+};
+
+export const ledgerIntegrityStatements = (
   options: LedgerIntegrityOptions,
-) => string[] = () => [];
+): string[] => {
+  const schema = identifier(options.schema, 'Schema name');
+  const role = identifier(options.appRole, 'Role name');
+  return [
+    `revoke update, delete, truncate on table ${schema}.journals from ${role}`,
+    `revoke update, delete, truncate on table ${schema}.journal_lines from ${role}`,
+    `create or replace function ${schema}.ledger_journal_balanced() returns trigger
+language plpgsql as $$
+declare
+  journal uuid;
+  line_count integer;
+  debits numeric;
+  credits numeric;
+begin
+  if tg_table_name = 'journals' then
+    journal := new.id;
+  else
+    journal := new.journal_id;
+  end if;
+  select count(*), coalesce(sum(debit), 0), coalesce(sum(credit), 0)
+    into line_count, debits, credits
+    from ${schema}.journal_lines
+    where journal_id = journal;
+  if line_count < 2 or debits <> credits then
+    raise exception 'journal % does not balance', journal
+      using errcode = '23514', constraint = 'journals_balanced';
+  end if;
+  return null;
+end;
+$$`,
+    `create constraint trigger journals_balanced
+  after insert on ${schema}.journals
+  deferrable initially deferred
+  for each row execute function ${schema}.ledger_journal_balanced()`,
+    `create constraint trigger journal_lines_balanced
+  after insert on ${schema}.journal_lines
+  deferrable initially deferred
+  for each row execute function ${schema}.ledger_journal_balanced()`,
+  ];
+};

@@ -3,10 +3,12 @@
 The books of a business: journals, the posting engine that makes them from what products say
 happened, fiscal periods, and reversal. Plan section 8.5.
 
-> **Status: the rules are implemented. The use cases and the storage are a contract and
-> failure-path tests only.** `domain` is done (PRs 46 and 47, `docs/adr/0029`). In
-> `application` and `infra-pg` every function has its final signature and throws, the tables
-> have their columns and nothing else, and the tests are marked `it.failing`.
+> **Status: implemented, not yet wired.** This is a money-path row (plan rows 3.5 and 3.6 ⚑).
+> The failure-path tests of each part merged before its code (PRs 46 and 48) and now pass.
+> Nothing calls it yet: the server must first provide the ports and apply
+> `ledgerIntegrityStatements` with the tables. Still to come in row 3.6: FX revaluation, and the
+> ledger behind `core/accounts`' `AccountLedger` port. Decisions and their reasons:
+> `docs/adr/0029` (the rules) and `docs/adr/0030` (the use cases and the storage).
 
 Changes here need Henson's line-by-line review.
 
@@ -121,7 +123,7 @@ fail the checks above.
     The guarantee itself (two deliveries at the same moment) is the storage's, and its tests come
     with it.
 
-## Use cases and storage (contract; not implemented yet)
+## Use cases and storage
 
 `application` holds the use cases, `infra-pg` the tables and their repository. None of it runs
 offline: the books are kept on the server.
@@ -138,6 +140,25 @@ offline: the books are kept on the server.
 | `listPeriods`                                      | a person            | `periods:view`                                                           |
 | `verifyBalances`, `rebuildBalances`                | the nightly job     | none                                                                     |
 
+```ts
+const ledger = createLedger({
+  ledger: new PgLedgerRepository(tables, newId),
+  unitOfWork: createPgLedgerUnitOfWork(database),
+  chart,
+  profiles,
+  gate,
+  audit,
+  newId,
+});
+const result = await ledger.postEvent({ scope, intent }); // posted, duplicate or exception
+```
+
+For tests: `createInMemoryLedgerStore()`, `createTestChartReader`, `createTestLedgerProfiles`,
+`createFakeLedgerGate` and `createRecordingLedgerAudit`. A new storage must pass
+`ledgerRepositoryConformance` and `ledgerRepositoryFailureConformance`.
+
+A test that empties the ledger's tables does so in one `truncate`: they refer to one another.
+
 What the ledger needs from elsewhere comes through ports: `ChartReader` (the chart, read in the
 same transaction), `LedgerProfiles` (functional currency, posting rules, lock date, whether to
 move postings out of closed periods), `BusinessGate` and `LedgerAudit`.
@@ -145,7 +166,7 @@ move postings out of closed periods), `BusinessGate` and `LedgerAudit`.
 Tables: `fiscal_years`, `periods`, `journals`, `journal_lines`, `posting_exceptions`,
 `account_balances`, `journal_sequences`.
 
-### What the failure-path tests pin, for review
+### What the failure-path tests pin
 
 `application/src/lib/ledger.failure.spec.ts`, `application/src/lib/conformance.ts` and
 `infra-pg/src/lib/pg-ledger.failure.spec.ts`.
@@ -184,7 +205,6 @@ Tables: `fiscal_years`, `periods`, `journals`, `journal_lines`, `posting_excepti
 
 Row 3.6 is large. As with the chart of accounts, each part gets its failure-path tests first.
 
-- The implementation of the use cases and the storage (next PR).
 - An event on the outbox when a journal is posted (`core.journal.posted`): with the other
   outbox work, in row 3.11.
 - A business's own changes to its posting rules: the rules come from `LedgerProfiles`.

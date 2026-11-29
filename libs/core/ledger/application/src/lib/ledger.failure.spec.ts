@@ -31,12 +31,11 @@ import {
 import type { AccountBalance, Actor, BusinessScope } from './ports';
 
 /**
- * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They were written,
+ * reviewed and merged before the implementation (PR 48), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * What the ledger's use cases refuse, and what a refusal leaves behind:
  * nothing. The rules themselves are tested in core/ledger/domain; these
@@ -281,12 +280,12 @@ const busy = async (options: Parameters<typeof world>[0] = {}) => {
 
 describe('the in-memory storage refuses what every storage refuses', () => {
   for (const testCase of ledgerRepositoryFailureConformance) {
-    it.failing(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
+    it(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
   }
 });
 
 describe('who may touch the books', () => {
-  it.failing.each(USE_CASES)(
+  it.each(USE_CASES)(
     '%s is refused to someone with no permission',
     async (name) => {
       const made = await busy();
@@ -300,7 +299,7 @@ describe('who may touch the books', () => {
     },
   );
 
-  it.failing.each([
+  it.each([
     [
       'journals:view',
       [
@@ -379,7 +378,7 @@ describe('who may touch the books', () => {
     },
   );
 
-  it.failing.each(USE_CASES)(
+  it.each(USE_CASES)(
     '%s is refused to everyone but the owner while the business is being set up',
     async (name) => {
       const made = await busy({ inSetup: true });
@@ -390,261 +389,237 @@ describe('who may touch the books', () => {
     },
   );
 
-  it.failing(
-    'closing a period, easing one and reopening one each take their own permission',
-    async () => {
-      const may = (...permissions: string[]): Actor => ({
-        ...stranger,
-        permissions,
-      });
-      const change = (
-        made: World & { periods: Period[] },
-        actor: Actor,
-        month: number,
-        to: string,
-      ) =>
-        errorOf(() =>
-          made.ledger.changePeriodStatus({
-            scope: SHOP,
-            actor,
-            periodId: (made.periods[month - 1] as Period).id,
-            to,
-          }),
-        );
-      const made = await opened();
-      // Being closed: periods:soft_close. Closed: periods:close.
-      expect(
-        await change(
-          made,
-          may('periods:close', 'periods:reopen'),
-          1,
-          'SOFT_CLOSED',
-        ),
-      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      expect(
-        await change(
-          made,
-          may('periods:soft_close', 'periods:reopen'),
-          1,
-          'CLOSED',
-        ),
-      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      expect(await change(made, may('periods:close'), 1, 'CLOSED')).toBe(
-        'nothing was thrown',
+  it('closing a period, easing one and reopening one each take their own permission', async () => {
+    const may = (...permissions: string[]): Actor => ({
+      ...stranger,
+      permissions,
+    });
+    const change = (
+      made: World & { periods: Period[] },
+      actor: Actor,
+      month: number,
+      to: string,
+    ) =>
+      errorOf(() =>
+        made.ledger.changePeriodStatus({
+          scope: SHOP,
+          actor,
+          periodId: (made.periods[month - 1] as Period).id,
+          to,
+        }),
       );
-      // Reopening a closed period: periods:reopen, and nothing less.
-      for (const to of ['OPEN', 'SOFT_CLOSED']) {
-        expect(
-          await change(made, may('periods:close', 'periods:soft_close'), 1, to),
-        ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      }
-      expect(await change(made, may('periods:reopen'), 1, 'OPEN')).toBe(
-        'nothing was thrown',
-      );
-    },
-  );
+    const made = await opened();
+    // Being closed: periods:soft_close. Closed: periods:close.
+    expect(
+      await change(
+        made,
+        may('periods:close', 'periods:reopen'),
+        1,
+        'SOFT_CLOSED',
+      ),
+    ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    expect(
+      await change(
+        made,
+        may('periods:soft_close', 'periods:reopen'),
+        1,
+        'CLOSED',
+      ),
+    ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    expect(await change(made, may('periods:close'), 1, 'CLOSED')).toBe(
+      'nothing was thrown',
+    );
+    // Reopening a closed period: periods:reopen, and nothing less.
+    for (const to of ['OPEN', 'SOFT_CLOSED']) {
+      expect(
+        await change(made, may('periods:close', 'periods:soft_close'), 1, to),
+      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    }
+    expect(await change(made, may('periods:reopen'), 1, 'OPEN')).toBe(
+      'nothing was thrown',
+    );
+  });
 
-  it.failing(
-    'one business’s books cannot be reached through another business',
-    async () => {
-      const made = await busy();
-      const before = await snapshot(made);
-      expect(
-        await errorOf(() =>
-          made.ledger.getJournal({
-            scope: DEPOT,
-            actor: owner,
-            journalId: made.journalId,
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
-      expect(
-        await errorOf(() =>
-          made.ledger.reverseJournal({
-            scope: DEPOT,
-            actor: owner,
-            journalId: made.journalId,
-            postingDate: '2026-03-31',
-            requestId: 'reversal-1',
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
-      expect(
-        await errorOf(() =>
-          made.ledger.retryException({
-            scope: DEPOT,
-            actor: owner,
-            exceptionId: made.exceptionId,
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.EXCEPTION_NOT_FOUND);
-      expect(
-        await errorOf(() =>
-          made.ledger.changePeriodStatus({
-            scope: DEPOT,
-            actor: owner,
-            periodId: made.ids.periodId,
-            to: 'SOFT_CLOSED',
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.PERIOD_NOT_FOUND);
-      expect(
-        await made.ledger.listPeriods({ scope: DEPOT, actor: owner }),
-      ).toEqual([]);
-      expect(
-        await made.ledger.listBalances({ scope: DEPOT, actor: owner }),
-      ).toEqual([]);
-      // The depot has no fiscal year: the same event there is an exception of its own.
-      expect(
-        await made.ledger.postEvent({ scope: DEPOT, intent: testIntent() }),
-      ).toMatchObject({ outcome: 'exception', reason: 'period_missing' });
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('one business’s books cannot be reached through another business', async () => {
+    const made = await busy();
+    const before = await snapshot(made);
+    expect(
+      await errorOf(() =>
+        made.ledger.getJournal({
+          scope: DEPOT,
+          actor: owner,
+          journalId: made.journalId,
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
+    expect(
+      await errorOf(() =>
+        made.ledger.reverseJournal({
+          scope: DEPOT,
+          actor: owner,
+          journalId: made.journalId,
+          postingDate: '2026-03-31',
+          requestId: 'reversal-1',
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
+    expect(
+      await errorOf(() =>
+        made.ledger.retryException({
+          scope: DEPOT,
+          actor: owner,
+          exceptionId: made.exceptionId,
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.EXCEPTION_NOT_FOUND);
+    expect(
+      await errorOf(() =>
+        made.ledger.changePeriodStatus({
+          scope: DEPOT,
+          actor: owner,
+          periodId: made.ids.periodId,
+          to: 'SOFT_CLOSED',
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.PERIOD_NOT_FOUND);
+    expect(
+      await made.ledger.listPeriods({ scope: DEPOT, actor: owner }),
+    ).toEqual([]);
+    expect(
+      await made.ledger.listBalances({ scope: DEPOT, actor: owner }),
+    ).toEqual([]);
+    // The depot has no fiscal year: the same event there is an exception of its own.
+    expect(
+      await made.ledger.postEvent({ scope: DEPOT, intent: testIntent() }),
+    ).toMatchObject({ outcome: 'exception', reason: 'period_missing' });
+    expect(await snapshot(made)).toEqual(before);
+  });
 });
 
 describe('someone limited to branches', () => {
-  it.failing(
-    'cannot enter a journal with a line of a branch that is not theirs',
-    async () => {
-      const made = await opened();
-      // The made-up journal's lines are branch 1's.
-      expect(
-        await errorOf(() => postManual(made, manual(), branchTwoBookkeeper)),
-      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      const mixed = manual();
-      mixed.lines = [
-        { ...mixed.lines[0], branchId: TEST_BRANCH_2 },
-        mixed.lines[1],
-      ] as ManualJournalInput['lines'];
-      expect(
-        await errorOf(() => postManual(made, mixed, branchTwoBookkeeper)),
-      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      await expectNothingPosted(made);
-    },
-  );
+  it('cannot enter a journal with a line of a branch that is not theirs', async () => {
+    const made = await opened();
+    // The made-up journal's lines are branch 1's.
+    expect(
+      await errorOf(() => postManual(made, manual(), branchTwoBookkeeper)),
+    ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    const mixed = manual();
+    mixed.lines = [
+      { ...mixed.lines[0], branchId: TEST_BRANCH_2 },
+      mixed.lines[1],
+    ] as ManualJournalInput['lines'];
+    expect(
+      await errorOf(() => postManual(made, mixed, branchTwoBookkeeper)),
+    ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    await expectNothingPosted(made);
+  });
 
-  it.failing(
-    'cannot reverse, or be shown, a journal that touches another branch',
-    async () => {
-      const made = await busy();
-      expect(
-        await errorOf(() =>
-          made.ledger.reverseJournal({
-            scope: SHOP,
-            actor: branchTwoBookkeeper,
-            journalId: made.journalId,
-            postingDate: '2026-03-31',
-            requestId: 'reversal-1',
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      // Not even that it exists.
-      expect(
-        await errorOf(() =>
-          made.ledger.getJournal({
-            scope: SHOP,
-            actor: branchTwoBookkeeper,
-            journalId: made.journalId,
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
-      expect(
-        await made.read((repository) =>
-          repository.findReversalOf(made.journalId),
-        ),
-      ).toBeNull();
-    },
-  );
+  it('cannot reverse, or be shown, a journal that touches another branch', async () => {
+    const made = await busy();
+    expect(
+      await errorOf(() =>
+        made.ledger.reverseJournal({
+          scope: SHOP,
+          actor: branchTwoBookkeeper,
+          journalId: made.journalId,
+          postingDate: '2026-03-31',
+          requestId: 'reversal-1',
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    // Not even that it exists.
+    expect(
+      await errorOf(() =>
+        made.ledger.getJournal({
+          scope: SHOP,
+          actor: branchTwoBookkeeper,
+          journalId: made.journalId,
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.JOURNAL_NOT_FOUND);
+    expect(
+      await made.read((repository) =>
+        repository.findReversalOf(made.journalId),
+      ),
+    ).toBeNull();
+  });
 
-  it.failing(
-    'is not given the whole business’s balances or its posting exceptions',
-    async () => {
-      const made = await busy();
-      for (const action of [
-        () =>
-          made.ledger.listBalances({ scope: SHOP, actor: branchTwoBookkeeper }),
-        () =>
-          made.ledger.listOpenExceptions({
-            scope: SHOP,
-            actor: branchTwoBookkeeper,
-          }),
-      ]) {
-        expect(await errorOf(action)).toBe(LEDGER_ERRORS.ACCESS_DENIED);
-      }
-    },
-  );
+  it('is not given the whole business’s balances or its posting exceptions', async () => {
+    const made = await busy();
+    for (const action of [
+      () =>
+        made.ledger.listBalances({ scope: SHOP, actor: branchTwoBookkeeper }),
+      () =>
+        made.ledger.listOpenExceptions({
+          scope: SHOP,
+          actor: branchTwoBookkeeper,
+        }),
+    ]) {
+      expect(await errorOf(action)).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+    }
+  });
 });
 
 describe('an event', () => {
-  it.failing(
-    'is posted once: the second delivery gives the first one’s journal and changes nothing',
-    async () => {
-      const made = await opened();
-      const first = await postEvent(made);
-      if (first.outcome !== 'posted') throw new Error('not posted');
-      const before = await snapshot(made);
+  it('is posted once: the second delivery gives the first one’s journal and changes nothing', async () => {
+    const made = await opened();
+    const first = await postEvent(made);
+    if (first.outcome !== 'posted') throw new Error('not posted');
+    const before = await snapshot(made);
 
-      for (let delivery = 0; delivery < 3; delivery += 1) {
-        expect(await postEvent(made)).toEqual({
-          outcome: 'duplicate',
-          journalId: first.journal.id,
-        });
-      }
-      expect(await snapshot(made)).toEqual(before);
-      // No number was used by the deliveries that posted nothing.
-      expect(await postEvent(made, { eventId: id(0xe102) })).toMatchObject({
-        outcome: 'posted',
-        journal: { number: 'SALES-000002' },
+    for (let delivery = 0; delivery < 3; delivery += 1) {
+      expect(await postEvent(made)).toEqual({
+        outcome: 'duplicate',
+        journalId: first.journal.id,
       });
-    },
-  );
+    }
+    expect(await snapshot(made)).toEqual(before);
+    // No number was used by the deliveries that posted nothing.
+    expect(await postEvent(made, { eventId: id(0xe102) })).toMatchObject({
+      outcome: 'posted',
+      journal: { number: 'SALES-000002' },
+    });
+  });
 
-  it.failing(
-    'delivered again with other contents is still not posted again',
-    async () => {
-      // The event id is what counts: an event is a fact, and facts do not change.
-      const made = await opened();
-      const first = await postEvent(made);
-      if (first.outcome !== 'posted') throw new Error('not posted');
-      expect(
-        await postEvent(made, {
-          lines: [
-            { kind: 'line.receivable', amount: '999.00' },
-            { kind: 'line.revenue', amount: '999.00' },
-          ],
-        }),
-      ).toEqual({ outcome: 'duplicate', journalId: first.journal.id });
-      const balances = (
-        await made.read((repository) => repository.listBalances())
-      ).map((balance) => [balance.accountId, balance.debit, balance.credit]);
-      expect(balances).toHaveLength(2);
-      expect(balances).toEqual(
-        expect.arrayContaining([
-          [ACCOUNTS.receivables, '100', '0'],
-          [ACCOUNTS.sales, '0', '100'],
-        ]),
+  it('delivered again with other contents is still not posted again', async () => {
+    // The event id is what counts: an event is a fact, and facts do not change.
+    const made = await opened();
+    const first = await postEvent(made);
+    if (first.outcome !== 'posted') throw new Error('not posted');
+    expect(
+      await postEvent(made, {
+        lines: [
+          { kind: 'line.receivable', amount: '999.00' },
+          { kind: 'line.revenue', amount: '999.00' },
+        ],
+      }),
+    ).toEqual({ outcome: 'duplicate', journalId: first.journal.id });
+    const balances = (
+      await made.read((repository) => repository.listBalances())
+    ).map((balance) => [balance.accountId, balance.debit, balance.credit]);
+    expect(balances).toHaveLength(2);
+    expect(balances).toEqual(
+      expect.arrayContaining([
+        [ACCOUNTS.receivables, '100', '0'],
+        [ACCOUNTS.sales, '0', '100'],
+      ]),
+    );
+  });
+
+  it('with no id is refused outright: there is nothing to keep it under', async () => {
+    const made = await opened();
+    for (const eventId of ['', '  ', undefined as unknown as string]) {
+      expect(await errorOf(() => postEvent(made, { eventId }))).toBe(
+        LEDGER_ERRORS.JOURNAL_INVALID,
       );
-    },
-  );
+    }
+    expect(
+      await made.read((repository) => repository.listOpenExceptions()),
+    ).toEqual([]);
+    await expectNothingPosted(made);
+  });
 
-  it.failing(
-    'with no id is refused outright: there is nothing to keep it under',
-    async () => {
-      const made = await opened();
-      for (const eventId of ['', '  ', undefined as unknown as string]) {
-        expect(await errorOf(() => postEvent(made, { eventId }))).toBe(
-          LEDGER_ERRORS.JOURNAL_INVALID,
-        );
-      }
-      expect(
-        await made.read((repository) => repository.listOpenExceptions()),
-      ).toEqual([]);
-      await expectNothingPosted(made);
-    },
-  );
-
-  it.failing.each([
+  it.each([
     [
       'an unbalanced journal',
       {
@@ -712,44 +687,38 @@ describe('an event', () => {
     },
   );
 
-  it.failing(
-    'for a non-leaf account is an exception: the chart is read where it is kept, not from the event',
-    async () => {
-      const made = await opened();
-      made.chart.set(testChartWith(ACCOUNTS.sales, { isPostable: false }));
-      expect(await postEvent(made)).toMatchObject({
-        outcome: 'exception',
-        reason: 'account_not_postable',
-      });
-      await made.chart.set(createTestLedgerChart());
-      await expectNothingPosted(made);
-    },
-  );
+  it('for a non-leaf account is an exception: the chart is read where it is kept, not from the event', async () => {
+    const made = await opened();
+    made.chart.set(testChartWith(ACCOUNTS.sales, { isPostable: false }));
+    expect(await postEvent(made)).toMatchObject({
+      outcome: 'exception',
+      reason: 'account_not_postable',
+    });
+    await made.chart.set(createTestLedgerChart());
+    await expectNothingPosted(made);
+  });
 
-  it.failing(
-    'of a branch that may not use the account is an exception',
-    async () => {
-      const made = await opened();
-      made.chart.set([
-        ...testChartWith(ACCOUNTS.sales, {
-          branchPolicy: 'BRANCH_RESTRICTED',
-          allowedBranchIds: [TEST_BRANCH_1],
-        }),
-        ...createTestLedgerChart().filter(
-          (account) => account.id === TEST_LEDGER_IDS.rounding,
-        ),
-      ]);
-      expect(await postEvent(made, { branchId: TEST_BRANCH_2 })).toMatchObject({
-        outcome: 'exception',
-        reason: 'branch_not_allowed',
-      });
-      expect(await postEvent(made, { eventId: id(0xe102) })).toMatchObject({
-        outcome: 'posted',
-      });
-    },
-  );
+  it('of a branch that may not use the account is an exception', async () => {
+    const made = await opened();
+    made.chart.set([
+      ...testChartWith(ACCOUNTS.sales, {
+        branchPolicy: 'BRANCH_RESTRICTED',
+        allowedBranchIds: [TEST_BRANCH_1],
+      }),
+      ...createTestLedgerChart().filter(
+        (account) => account.id === TEST_LEDGER_IDS.rounding,
+      ),
+    ]);
+    expect(await postEvent(made, { branchId: TEST_BRANCH_2 })).toMatchObject({
+      outcome: 'exception',
+      reason: 'branch_not_allowed',
+    });
+    expect(await postEvent(made, { eventId: id(0xe102) })).toMatchObject({
+      outcome: 'posted',
+    });
+  });
 
-  it.failing.each([
+  it.each([
     ['closed', 'CLOSED', 'period_closed'],
     ['being closed', 'SOFT_CLOSED', 'period_soft_closed'],
   ])(
@@ -774,106 +743,92 @@ describe('an event', () => {
     },
   );
 
-  it.failing(
-    'on or before the business’s lock date is an exception, though its period is open',
-    async () => {
-      const made = await opened();
-      made.profiles.set({ lockDate: '2026-03-15' });
-      expect(await postEvent(made)).toMatchObject({
-        outcome: 'exception',
-        reason: 'date_locked',
-      });
-    },
-  );
+  it('on or before the business’s lock date is an exception, though its period is open', async () => {
+    const made = await opened();
+    made.profiles.set({ lockDate: '2026-03-15' });
+    expect(await postEvent(made)).toMatchObject({
+      outcome: 'exception',
+      reason: 'date_locked',
+    });
+  });
 
-  it.failing(
-    'is moved out of a closed period only when the business’s settings say so',
-    async () => {
-      const made = await opened();
-      made.profiles.set({
-        lockDate: '2026-03-31',
-        redirectClosedPeriods: true,
-      });
-      const moved = await postEvent(made);
-      expect(moved).toMatchObject({
-        outcome: 'posted',
-        redirectedFrom: '2026-03-15',
-        journal: { postingDate: '2026-04-01', documentDate: '2026-03-15' },
-      });
-      // Its balances are April's.
-      expect(
-        new Set(
-          (await made.read((repository) => repository.listBalances())).map(
-            (balance) => balance.periodId,
-          ),
+  it('is moved out of a closed period only when the business’s settings say so', async () => {
+    const made = await opened();
+    made.profiles.set({
+      lockDate: '2026-03-31',
+      redirectClosedPeriods: true,
+    });
+    const moved = await postEvent(made);
+    expect(moved).toMatchObject({
+      outcome: 'posted',
+      redirectedFrom: '2026-03-15',
+      journal: { postingDate: '2026-04-01', documentDate: '2026-03-15' },
+    });
+    // Its balances are April's.
+    expect(
+      new Set(
+        (await made.read((repository) => repository.listBalances())).map(
+          (balance) => balance.periodId,
         ),
-      ).toEqual(new Set([(made.periods[3] as Period).id]));
-    },
-  );
+      ),
+    ).toEqual(new Set([(made.periods[3] as Period).id]));
+  });
 
-  it.failing(
-    'that needs rounding gives a journal whose balances still agree to the smallest unit',
-    async () => {
-      const made = await opened();
-      const result = await postEvent(made, {
+  it('that needs rounding gives a journal whose balances still agree to the smallest unit', async () => {
+    const made = await opened();
+    const result = await postEvent(made, {
+      lines: [
+        { kind: 'line.receivable', amount: '100.00' },
+        { kind: 'line.revenue', amount: '99.99' },
+      ],
+    });
+    expect(result).toMatchObject({ outcome: 'posted' });
+    const balances = await made.read((repository) => repository.listBalances());
+    expect(
+      balances.map((balance) => [
+        balance.accountId,
+        balance.debit,
+        balance.credit,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [ACCOUNTS.receivables, '100', '0'],
+        [ACCOUNTS.sales, '0', '99.99'],
+        [TEST_LEDGER_IDS.rounding, '0', '0.01'],
+      ]),
+    );
+    expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
+      true,
+    );
+  });
+
+  it('delivered again while its exception is open is not retried by the delivery', async () => {
+    const made = await busy();
+    // The cause is fixed: an account now holds the role.
+    made.chart.set(
+      testChartWith(ACCOUNTS.stock, { systemRole: 'vat.output' }).concat(
+        createTestLedgerChart().filter(
+          (account) => account.id === TEST_LEDGER_IDS.rounding,
+        ),
+      ),
+    );
+    const before = await snapshot(made);
+    expect(
+      await postEvent(made, {
+        eventId: id(0xe102),
         lines: [
-          { kind: 'line.receivable', amount: '100.00' },
-          { kind: 'line.revenue', amount: '99.99' },
+          { kind: 'line.receivable', amount: '50.00' },
+          { kind: 'line.tax', amount: '50.00' },
         ],
-      });
-      expect(result).toMatchObject({ outcome: 'posted' });
-      const balances = await made.read((repository) =>
-        repository.listBalances(),
-      );
-      expect(
-        balances.map((balance) => [
-          balance.accountId,
-          balance.debit,
-          balance.credit,
-        ]),
-      ).toEqual(
-        expect.arrayContaining([
-          [ACCOUNTS.receivables, '100', '0'],
-          [ACCOUNTS.sales, '0', '99.99'],
-          [TEST_LEDGER_IDS.rounding, '0', '0.01'],
-        ]),
-      );
-      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
-        true,
-      );
-    },
-  );
-
-  it.failing(
-    'delivered again while its exception is open is not retried by the delivery',
-    async () => {
-      const made = await busy();
-      // The cause is fixed: an account now holds the role.
-      made.chart.set(
-        testChartWith(ACCOUNTS.stock, { systemRole: 'vat.output' }).concat(
-          createTestLedgerChart().filter(
-            (account) => account.id === TEST_LEDGER_IDS.rounding,
-          ),
-        ),
-      );
-      const before = await snapshot(made);
-      expect(
-        await postEvent(made, {
-          eventId: id(0xe102),
-          lines: [
-            { kind: 'line.receivable', amount: '50.00' },
-            { kind: 'line.tax', amount: '50.00' },
-          ],
-        }),
-      ).toEqual({
-        outcome: 'exception',
-        exceptionId: made.exceptionId,
-        reason: 'role_unheld',
-      });
-      // An accountant retries it; a redelivery does not.
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+      }),
+    ).toEqual({
+      outcome: 'exception',
+      exceptionId: made.exceptionId,
+      reason: 'role_unheld',
+    });
+    // An accountant retries it; a redelivery does not.
+    expect(await snapshot(made)).toEqual(before);
+  });
 });
 
 describe('retrying a posting exception', () => {
@@ -896,7 +851,7 @@ describe('retrying a posting exception', () => {
       exceptionId: made.exceptionId,
     });
 
-  it.failing('is refused for an exception that does not exist', async () => {
+  it('is refused for an exception that does not exist', async () => {
     const made = await busy();
     expect(
       await errorOf(() =>
@@ -909,30 +864,25 @@ describe('retrying a posting exception', () => {
     ).toBe(LEDGER_ERRORS.EXCEPTION_NOT_FOUND);
   });
 
-  it.failing(
-    'leaves it open, counts the attempt and posts nothing while the cause remains',
-    async () => {
-      const made = await busy();
-      const balances = await made.read((repository) =>
-        repository.listBalances(),
-      );
-      expect(await retry(made)).toEqual({
-        outcome: 'exception',
-        exceptionId: made.exceptionId,
-        reason: 'role_unheld',
-      });
-      expect(
-        await made.read((repository) =>
-          repository.findException(made.exceptionId),
-        ),
-      ).toMatchObject({ status: 'OPEN', attempts: 2, journalId: null });
-      expect(
-        await made.read((repository) => repository.listBalances()),
-      ).toEqual(balances);
-    },
-  );
+  it('leaves it open, counts the attempt and posts nothing while the cause remains', async () => {
+    const made = await busy();
+    const balances = await made.read((repository) => repository.listBalances());
+    expect(await retry(made)).toEqual({
+      outcome: 'exception',
+      exceptionId: made.exceptionId,
+      reason: 'role_unheld',
+    });
+    expect(
+      await made.read((repository) =>
+        repository.findException(made.exceptionId),
+      ),
+    ).toMatchObject({ status: 'OPEN', attempts: 2, journalId: null });
+    expect(await made.read((repository) => repository.listBalances())).toEqual(
+      balances,
+    );
+  });
 
-  it.failing('records the new reason when the cause has changed', async () => {
+  it('records the new reason when the cause has changed', async () => {
     const made = await busy();
     fix(made);
     made.profiles.set({ lockDate: '2026-12-31' });
@@ -952,44 +902,41 @@ describe('retrying a posting exception', () => {
     });
   });
 
-  it.failing(
-    'posts once the cause is fixed, and is then refused: the event is posted',
-    async () => {
-      const made = await busy();
-      fix(made);
-      const result = await retry(made);
-      expect(result).toMatchObject({
-        outcome: 'posted',
-        journal: { number: 'SALES-000002' },
-      });
-      if (result.outcome !== 'posted') return;
-      expect(
-        await made.read((repository) =>
-          repository.findException(made.exceptionId),
-        ),
-      ).toMatchObject({
-        status: 'RESOLVED',
-        journalId: result.journal.id,
-        attempts: 2,
-      });
-      expect(
-        await made.read((repository) => repository.listOpenExceptions()),
-      ).toEqual([]);
+  it('posts once the cause is fixed, and is then refused: the event is posted', async () => {
+    const made = await busy();
+    fix(made);
+    const result = await retry(made);
+    expect(result).toMatchObject({
+      outcome: 'posted',
+      journal: { number: 'SALES-000002' },
+    });
+    if (result.outcome !== 'posted') return;
+    expect(
+      await made.read((repository) =>
+        repository.findException(made.exceptionId),
+      ),
+    ).toMatchObject({
+      status: 'RESOLVED',
+      journalId: result.journal.id,
+      attempts: 2,
+    });
+    expect(
+      await made.read((repository) => repository.listOpenExceptions()),
+    ).toEqual([]);
 
-      const before = await snapshot(made);
-      expect(await errorOf(() => retry(made))).toBe(
-        LEDGER_ERRORS.EXCEPTION_RESOLVED,
-      );
-      // And the event, delivered again, is a duplicate of that journal.
-      expect(await postEvent(made, { eventId: id(0xe102) })).toEqual({
-        outcome: 'duplicate',
-        journalId: result.journal.id,
-      });
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+    const before = await snapshot(made);
+    expect(await errorOf(() => retry(made))).toBe(
+      LEDGER_ERRORS.EXCEPTION_RESOLVED,
+    );
+    // And the event, delivered again, is a duplicate of that journal.
+    expect(await postEvent(made, { eventId: id(0xe102) })).toEqual({
+      outcome: 'duplicate',
+      journalId: result.journal.id,
+    });
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  it.failing('never records an amount in the audit trail', async () => {
+  it('never records an amount in the audit trail', async () => {
     const made = await busy();
     await retry(made);
     expect(made.audit.events).toEqual([
@@ -1026,7 +973,7 @@ describe('a journal entered by hand', () => {
     return journal;
   };
 
-  it.failing.each([
+  it.each([
     [
       'unbalanced',
       () => withLine(1, { credit: '99.99' }),
@@ -1076,7 +1023,7 @@ describe('a journal entered by hand', () => {
     },
   );
 
-  it.failing('is refused in a closed period, whoever enters it', async () => {
+  it('is refused in a closed period, whoever enters it', async () => {
     const made = await opened();
     await closing(made, 'CLOSED');
     for (const actor of [accountant, owner]) {
@@ -1089,21 +1036,18 @@ describe('a journal entered by hand', () => {
     );
   });
 
-  it.failing(
-    'is refused in a period being closed to someone who may not close periods',
-    async () => {
-      const made = await opened();
-      await closing(made, 'SOFT_CLOSED');
-      expect(await errorOf(() => postManual(made, manual(), bookkeeper))).toBe(
-        LEDGER_ERRORS.PERIOD_SOFT_CLOSED,
-      );
-      expect(
-        await made.read((repository) => repository.listBalances()),
-      ).toEqual([]);
-    },
-  );
+  it('is refused in a period being closed to someone who may not close periods', async () => {
+    const made = await opened();
+    await closing(made, 'SOFT_CLOSED');
+    expect(await errorOf(() => postManual(made, manual(), bookkeeper))).toBe(
+      LEDGER_ERRORS.PERIOD_SOFT_CLOSED,
+    );
+    expect(await made.read((repository) => repository.listBalances())).toEqual(
+      [],
+    );
+  });
 
-  it.failing('is refused on or before the lock date to everyone', async () => {
+  it('is refused on or before the lock date to everyone', async () => {
     const made = await opened();
     made.profiles.set({ lockDate: '2026-03-15' });
     for (const actor of [accountant, owner]) {
@@ -1115,7 +1059,7 @@ describe('a journal entered by hand', () => {
     await expectNothingPosted(made);
   });
 
-  it.failing.each([
+  it.each([
     ['no request id', ''],
     ['a blank request id', '   '],
   ])('is refused with %s', async (_what, requestId) => {
@@ -1126,59 +1070,47 @@ describe('a journal entered by hand', () => {
     await expectNothingPosted(made);
   });
 
-  it.failing(
-    'sent twice is posted once: the second answer is the first journal',
-    async () => {
-      const made = await opened();
-      const first = await postManual(made);
-      expect(first.replayed).toBe(false);
-      const before = await snapshot(made);
-      const audited = made.audit.events.length;
+  it('sent twice is posted once: the second answer is the first journal', async () => {
+    const made = await opened();
+    const first = await postManual(made);
+    expect(first.replayed).toBe(false);
+    const before = await snapshot(made);
+    const audited = made.audit.events.length;
 
-      const again = await postManual(
-        made,
-        manual({ postingDate: '2026-05-05' }),
-      );
-      expect(again).toEqual({ journal: first.journal, replayed: true });
-      expect(await snapshot(made)).toEqual(before);
-      expect(made.audit.events).toHaveLength(audited);
-    },
-  );
+    const again = await postManual(made, manual({ postingDate: '2026-05-05' }));
+    expect(again).toEqual({ journal: first.journal, replayed: true });
+    expect(await snapshot(made)).toEqual(before);
+    expect(made.audit.events).toHaveLength(audited);
+  });
 
-  it.failing(
-    'cannot borrow the id of an event or of a reversal as its request id',
-    async () => {
-      const made = await busy();
-      const before = await snapshot(made);
-      expect(
-        await errorOf(() =>
-          postManual(made, manual(), accountant, testIntent().eventId),
-        ),
-      ).toBe(LEDGER_ERRORS.EVENT_DUPLICATE);
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('cannot borrow the id of an event or of a reversal as its request id', async () => {
+    const made = await busy();
+    const before = await snapshot(made);
+    expect(
+      await errorOf(() =>
+        postManual(made, manual(), accountant, testIntent().eventId),
+      ),
+    ).toBe(LEDGER_ERRORS.EVENT_DUPLICATE);
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  it.failing(
-    'leaves nothing behind when it cannot be recorded: no journal, no balance, no number used',
-    async () => {
-      const made = await opened();
-      made.audit.record = async () => {
-        throw new Error('the audit log is down');
-      };
-      await expect(postManual(made)).rejects.toThrow('the audit log is down');
-      made.audit.record = async () => undefined;
-      expect(
-        await made.read((repository) => repository.listBalances()),
-      ).toEqual([]);
-      expect(
-        await made.read((repository) => repository.findEvent('request-1')),
-      ).toBeNull();
-      expect((await postManual(made)).journal.number).toBe('GENERAL-000001');
-    },
-  );
+  it('leaves nothing behind when it cannot be recorded: no journal, no balance, no number used', async () => {
+    const made = await opened();
+    made.audit.record = async () => {
+      throw new Error('the audit log is down');
+    };
+    await expect(postManual(made)).rejects.toThrow('the audit log is down');
+    made.audit.record = async () => undefined;
+    expect(await made.read((repository) => repository.listBalances())).toEqual(
+      [],
+    );
+    expect(
+      await made.read((repository) => repository.findEvent('request-1')),
+    ).toBeNull();
+    expect((await postManual(made)).journal.number).toBe('GENERAL-000001');
+  });
 
-  it.failing('never records an amount in the audit trail', async () => {
+  it('never records an amount in the audit trail', async () => {
     const made = await opened();
     const journal = manual();
     journal.lines = [
@@ -1215,62 +1147,53 @@ describe('reversing a journal', () => {
       requestId: options.requestId ?? 'reversal-1',
     });
 
-  it.failing('is refused for a journal that does not exist', async () => {
+  it('is refused for a journal that does not exist', async () => {
     const made = await busy();
     expect(await errorOf(() => reverse(made, { journalId: id(0xdead) }))).toBe(
       LEDGER_ERRORS.JOURNAL_NOT_FOUND,
     );
   });
 
-  it.failing(
-    'is done once: a second request to reverse the same journal is refused',
-    async () => {
-      const made = await busy();
-      const first = await reverse(made);
-      const before = await snapshot(made);
-      expect(
-        await errorOf(() => reverse(made, { requestId: 'reversal-2' })),
-      ).toBe(LEDGER_ERRORS.ALREADY_REVERSED);
-      expect(await snapshot(made)).toEqual(before);
-      expect(
-        await made.read((repository) =>
-          repository.findReversalOf(made.journalId),
-        ),
-      ).toBe(first.journal.id);
-    },
-  );
+  it('is done once: a second request to reverse the same journal is refused', async () => {
+    const made = await busy();
+    const first = await reverse(made);
+    const before = await snapshot(made);
+    expect(
+      await errorOf(() => reverse(made, { requestId: 'reversal-2' })),
+    ).toBe(LEDGER_ERRORS.ALREADY_REVERSED);
+    expect(await snapshot(made)).toEqual(before);
+    expect(
+      await made.read((repository) =>
+        repository.findReversalOf(made.journalId),
+      ),
+    ).toBe(first.journal.id);
+  });
 
-  it.failing(
-    'sent twice is posted once: the second answer is the first reversal',
-    async () => {
-      const made = await busy();
-      const first = await reverse(made);
-      const before = await snapshot(made);
-      expect(await reverse(made, { postingDate: '2026-06-30' })).toEqual({
-        journal: first.journal,
-        replayed: true,
-      });
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('sent twice is posted once: the second answer is the first reversal', async () => {
+    const made = await busy();
+    const first = await reverse(made);
+    const before = await snapshot(made);
+    expect(await reverse(made, { postingDate: '2026-06-30' })).toEqual({
+      journal: first.journal,
+      replayed: true,
+    });
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  it.failing(
-    'cannot use a request id that was used for something else',
-    async () => {
-      const made = await busy();
-      const other = await postEvent(made, { eventId: id(0xe103) });
-      if (other.outcome !== 'posted') throw new Error('not posted');
-      await reverse(made);
-      const before = await snapshot(made);
-      // The id that reversed the first journal, used for another.
-      expect(
-        await errorOf(() => reverse(made, { journalId: other.journal.id })),
-      ).toBe(LEDGER_ERRORS.EVENT_DUPLICATE);
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('cannot use a request id that was used for something else', async () => {
+    const made = await busy();
+    const other = await postEvent(made, { eventId: id(0xe103) });
+    if (other.outcome !== 'posted') throw new Error('not posted');
+    await reverse(made);
+    const before = await snapshot(made);
+    // The id that reversed the first journal, used for another.
+    expect(
+      await errorOf(() => reverse(made, { journalId: other.journal.id })),
+    ).toBe(LEDGER_ERRORS.EVENT_DUPLICATE);
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  it.failing.each([
+  it.each([
     [
       'a date before the journal’s own',
       { postingDate: '2026-03-14' },
@@ -1298,7 +1221,7 @@ describe('reversing a journal', () => {
     },
   );
 
-  it.failing('is refused for a journal that is itself a reversal', async () => {
+  it('is refused for a journal that is itself a reversal', async () => {
     const made = await busy();
     const reversal = await reverse(made);
     expect(
@@ -1311,62 +1234,52 @@ describe('reversing a journal', () => {
     ).toBe(LEDGER_ERRORS.REVERSAL_INVALID);
   });
 
-  it.failing(
-    'is refused when dated in a closed period or on a locked date',
-    async () => {
-      const made = await busy();
-      made.profiles.set({ lockDate: '2026-03-31' });
-      expect(await errorOf(() => reverse(made))).toBe(
-        LEDGER_ERRORS.DATE_LOCKED,
-      );
-      made.profiles.set({ lockDate: null });
-      for (const month of [1, 2, 3]) {
-        await made.ledger.changePeriodStatus({
-          scope: SHOP,
-          actor: owner,
-          periodId: (made.periods[month - 1] as Period).id,
-          to: 'CLOSED',
-        });
-      }
-      expect(await errorOf(() => reverse(made))).toBe(
-        LEDGER_ERRORS.PERIOD_CLOSED,
-      );
-      expect(
-        await made.read((repository) =>
-          repository.findReversalOf(made.journalId),
-        ),
-      ).toBeNull();
-    },
-  );
-
-  it.failing(
-    'with its journal leaves every balance at nothing net, and the stored balances still agree with the lines',
-    async () => {
-      const made = await busy();
-      await reverse(made);
-      const balances = await made.read((repository) =>
-        repository.listBalances(),
-      );
-      expect(
-        balances.map((balance) => [
-          balance.debit,
-          balance.credit,
-          balance.amountTxn,
-        ]),
-      ).toEqual([
-        ['100', '100', '0'],
-        ['100', '100', '0'],
-      ]);
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
+  it('is refused when dated in a closed period or on a locked date', async () => {
+    const made = await busy();
+    made.profiles.set({ lockDate: '2026-03-31' });
+    expect(await errorOf(() => reverse(made))).toBe(LEDGER_ERRORS.DATE_LOCKED);
+    made.profiles.set({ lockDate: null });
+    for (const month of [1, 2, 3]) {
+      await made.ledger.changePeriodStatus({
+        scope: SHOP,
+        actor: owner,
+        periodId: (made.periods[month - 1] as Period).id,
+        to: 'CLOSED',
       });
-    },
-  );
+    }
+    expect(await errorOf(() => reverse(made))).toBe(
+      LEDGER_ERRORS.PERIOD_CLOSED,
+    );
+    expect(
+      await made.read((repository) =>
+        repository.findReversalOf(made.journalId),
+      ),
+    ).toBeNull();
+  });
+
+  it('with its journal leaves every balance at nothing net, and the stored balances still agree with the lines', async () => {
+    const made = await busy();
+    await reverse(made);
+    const balances = await made.read((repository) => repository.listBalances());
+    expect(
+      balances.map((balance) => [
+        balance.debit,
+        balance.credit,
+        balance.amountTxn,
+      ]),
+    ).toEqual([
+      ['100', '100', '0'],
+      ['100', '100', '0'],
+    ]);
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 });
 
 describe('fiscal years and periods', () => {
-  it.failing.each([
+  it.each([
     ['in the middle of a month', '2027-01-15'],
     ['overlapping the year that is open', '2026-06-01'],
     ['leaving a gap', '2027-03-01'],
@@ -1384,7 +1297,7 @@ describe('fiscal years and periods', () => {
     expect(made.audit.events).toEqual([]);
   });
 
-  it.failing('the same fiscal year is not opened twice', async () => {
+  it('the same fiscal year is not opened twice', async () => {
     const made = await opened();
     expect(
       await errorOf(() =>
@@ -1400,7 +1313,7 @@ describe('fiscal years and periods', () => {
     ).toHaveLength(1);
   });
 
-  it.failing.each([
+  it.each([
     [
       'closing a period while an earlier one is open',
       3,
@@ -1433,7 +1346,7 @@ describe('fiscal years and periods', () => {
     expect(made.audit.events).toEqual([]);
   });
 
-  it.failing('refuses a period that does not exist', async () => {
+  it('refuses a period that does not exist', async () => {
     const made = await opened();
     expect(
       await errorOf(() =>
@@ -1447,89 +1360,80 @@ describe('fiscal years and periods', () => {
     ).toBe(LEDGER_ERRORS.PERIOD_NOT_FOUND);
   });
 
-  it.failing(
-    'refuses reopening a period while a later one is closed',
-    async () => {
-      const made = await opened();
-      for (const month of [1, 2]) {
-        await made.ledger.changePeriodStatus({
-          scope: SHOP,
-          actor: owner,
-          periodId: (made.periods[month - 1] as Period).id,
-          to: 'CLOSED',
-        });
-      }
-      expect(
-        await errorOf(() =>
-          made.ledger.changePeriodStatus({
-            scope: SHOP,
-            actor: owner,
-            periodId: (made.periods[0] as Period).id,
-            to: 'OPEN',
-          }),
-        ),
-      ).toBe(LEDGER_ERRORS.PERIOD_CHANGE_INVALID);
-    },
-  );
-
-  it.failing(
-    'writes and records nothing when a period is asked to be what it is',
-    async () => {
-      const made = await opened();
-      const same = await made.ledger.changePeriodStatus({
+  it('refuses reopening a period while a later one is closed', async () => {
+    const made = await opened();
+    for (const month of [1, 2]) {
+      await made.ledger.changePeriodStatus({
         scope: SHOP,
         actor: owner,
-        periodId: (made.periods[0] as Period).id,
-        to: 'OPEN',
+        periodId: (made.periods[month - 1] as Period).id,
+        to: 'CLOSED',
       });
-      expect(same.status).toBe('OPEN');
-      expect(made.audit.events).toEqual([]);
-    },
-  );
+    }
+    expect(
+      await errorOf(() =>
+        made.ledger.changePeriodStatus({
+          scope: SHOP,
+          actor: owner,
+          periodId: (made.periods[0] as Period).id,
+          to: 'OPEN',
+        }),
+      ),
+    ).toBe(LEDGER_ERRORS.PERIOD_CHANGE_INVALID);
+  });
+
+  it('writes and records nothing when a period is asked to be what it is', async () => {
+    const made = await opened();
+    const same = await made.ledger.changePeriodStatus({
+      scope: SHOP,
+      actor: owner,
+      periodId: (made.periods[0] as Period).id,
+      to: 'OPEN',
+    });
+    expect(same.status).toBe('OPEN');
+    expect(made.audit.events).toEqual([]);
+  });
 });
 
 describe('the balances', () => {
-  it.failing(
-    'are found to disagree with the lines when they have been tampered with, and say where',
-    async () => {
-      const made = await busy();
-      const right = await made.read((repository) => repository.listBalances());
-      const [first, second] = right as [AccountBalance, AccountBalance];
-      await made.read((repository) =>
-        repository.replaceBalances([
-          { ...first, debit: '1' },
-          // right[1] is missing; and one balance has no lines behind it.
-          {
-            ...second,
-            accountId: ACCOUNTS.bank,
-            debit: '5',
-            credit: '0',
-            amountTxn: '5',
-          },
-        ]),
-      );
-      const { matches, differences } = await made.ledger.verifyBalances({
-        scope: SHOP,
-      });
-      expect(matches).toBe(false);
-      expect(
-        differences.map((difference) => [
-          difference.accountId,
-          difference.stored?.debit ?? null,
-          difference.computed?.debit ?? null,
-        ]),
-      ).toEqual(
-        expect.arrayContaining([
-          [first.accountId, '1', first.debit],
-          [second.accountId, null, second.debit],
-          [ACCOUNTS.bank, '5', null],
-        ]),
-      );
-      expect(differences).toHaveLength(3);
-    },
-  );
+  it('are found to disagree with the lines when they have been tampered with, and say where', async () => {
+    const made = await busy();
+    const right = await made.read((repository) => repository.listBalances());
+    const [first, second] = right as [AccountBalance, AccountBalance];
+    await made.read((repository) =>
+      repository.replaceBalances([
+        { ...first, debit: '1' },
+        // right[1] is missing; and one balance has no lines behind it.
+        {
+          ...second,
+          accountId: ACCOUNTS.bank,
+          debit: '5',
+          credit: '0',
+          amountTxn: '5',
+        },
+      ]),
+    );
+    const { matches, differences } = await made.ledger.verifyBalances({
+      scope: SHOP,
+    });
+    expect(matches).toBe(false);
+    expect(
+      differences.map((difference) => [
+        difference.accountId,
+        difference.stored?.debit ?? null,
+        difference.computed?.debit ?? null,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [first.accountId, '1', first.debit],
+        [second.accountId, null, second.debit],
+        [ACCOUNTS.bank, '5', null],
+      ]),
+    );
+    expect(differences).toHaveLength(3);
+  });
 
-  it.failing('are put right by a rebuild, from the lines alone', async () => {
+  it('are put right by a rebuild, from the lines alone', async () => {
     const made = await busy();
     const right = await made.read((repository) => repository.listBalances());
     await made.read((repository) => repository.replaceBalances([]));
@@ -1548,29 +1452,26 @@ describe('the balances', () => {
     });
   });
 
-  it.failing(
-    'agree with the lines after everything the ledger can do',
-    async () => {
-      const made = await busy();
-      await postManual(made);
-      await made.ledger.reverseJournal({
-        scope: SHOP,
-        actor: accountant,
-        journalId: made.journalId,
-        postingDate: '2026-04-10',
-        requestId: 'reversal-1',
-      });
-      await postEvent(made, {
-        eventId: id(0xe104),
-        lines: [
-          { kind: 'line.receivable', amount: '10.00', branchId: TEST_BRANCH_2 },
-          { kind: 'line.revenue', amount: '9.99' },
-        ],
-      });
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
+  it('agree with the lines after everything the ledger can do', async () => {
+    const made = await busy();
+    await postManual(made);
+    await made.ledger.reverseJournal({
+      scope: SHOP,
+      actor: accountant,
+      journalId: made.journalId,
+      postingDate: '2026-04-10',
+      requestId: 'reversal-1',
+    });
+    await postEvent(made, {
+      eventId: id(0xe104),
+      lines: [
+        { kind: 'line.receivable', amount: '10.00', branchId: TEST_BRANCH_2 },
+        { kind: 'line.revenue', amount: '9.99' },
+      ],
+    });
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 });
