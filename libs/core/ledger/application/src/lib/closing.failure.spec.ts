@@ -29,12 +29,11 @@ import { createLedger } from './ledger';
 import type { Actor, BusinessScope } from './ports';
 
 /**
- * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They were written,
+ * reviewed and merged before the implementation (PR 50), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * The ledger as the chart of accounts needs it (has postings, balance is
  * zero, move a balance), and revaluing foreign money: what is refused, and
@@ -161,7 +160,7 @@ const nextGeneralNumber = (made: World) =>
 
 describe('the in-memory storage keeps totals apart as every storage does', () => {
   for (const testCase of ledgerTotalsFailureConformance) {
-    it.failing(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
+    it(testCase.name, () => testCase.run(createInMemoryLedgerStore()));
   }
 });
 
@@ -193,156 +192,128 @@ describe('the ledger, as the chart of accounts asks it', () => {
     return made;
   };
 
-  it.failing(
-    'says an account has postings only once a journal line has gone to it',
-    async () => {
-      const made = await world();
-      const ask = () =>
-        made.inShop(async () => [
-          await made.forChart.hasPostings(ACCOUNTS.receivables),
-          await made.forChart.hasPostings(ACCOUNTS.stock),
-        ]);
-      expect(await ask()).toEqual([false, false]);
-      await made.post({});
-      expect(await ask()).toEqual([true, false]);
-    },
-  );
-
-  it.failing(
-    'says an account’s balance is not zero while it holds something, in any currency',
-    async () => {
-      const made = await world();
-      const isZero = (accountId: string) =>
-        made.inShop(() => made.forChart.balanceIsZero(accountId));
-      expect(await isZero(ACCOUNTS.receivables)).toBe(true);
-      await made.post({ currency: XXA, exchangeRate: '650' });
-      expect(await isZero(ACCOUNTS.receivables)).toBe(false);
-      expect(await isZero(ACCOUNTS.stock)).toBe(true);
-    },
-  );
-
-  it.failing(
-    'still says an account has postings after they were reversed, though its balance is zero again',
-    async () => {
-      // Why an account with history is archived and never deleted.
-      const made = await world();
-      const sale = await made.post({});
-      if (sale.outcome !== 'posted') throw new Error('not posted');
-      await made.ledger.reverseJournal({
-        scope: SHOP,
-        actor: owner,
-        journalId: sale.journal.id,
-        postingDate: '2026-03-31',
-        requestId: 'reversal-1',
-      });
-      expect(
-        await made.inShop(async () => [
-          await made.forChart.hasPostings(ACCOUNTS.receivables),
-          await made.forChart.balanceIsZero(ACCOUNTS.receivables),
-        ]),
-      ).toEqual([true, true]);
-    },
-  );
-
-  it.failing(
-    'answers only inside the unit of work of the chart’s use case',
-    async () => {
-      const made = await owed();
-      for (const action of [
-        () => made.forChart.hasPostings(ACCOUNTS.receivables),
-        () => made.forChart.balanceIsZero(ACCOUNTS.receivables),
-        () => reclass(made),
-      ]) {
-        expect(await errorOf(action)).toBe('TRANSACTION_MISSING');
-      }
-      // Inside one, the same questions are answered.
-      expect(
-        await made.inShop(() =>
-          made.forChart.hasPostings(ACCOUNTS.receivables),
-        ),
-      ).toBe(true);
-    },
-  );
-
-  it.failing(
-    'answers for the business of that unit of work, and no other',
-    async () => {
-      const made = await owed();
-      expect(
-        await made.store.unitOfWork.tenant(DEPOT, async () => [
-          await made.forChart.hasPostings(ACCOUNTS.receivables),
-          await made.forChart.balanceIsZero(ACCOUNTS.receivables),
-        ]),
-      ).toEqual([false, true]);
-    },
-  );
-
-  it.failing(
-    'moves the whole balance to the sub-account, each branch’s with its branch',
-    async () => {
-      const made = await owed();
-      await made.inShop(() => reclass(made));
-      expect(await totalsOf(made, ACCOUNTS.receivables)).toEqual([
-        [TEST_BRANCH_1, 'XTS', '100', '100', '0'],
-        [TEST_BRANCH_2, 'XTS', '40', '40', '0'],
+  it('says an account has postings only once a journal line has gone to it', async () => {
+    const made = await world();
+    const ask = () =>
+      made.inShop(async () => [
+        await made.forChart.hasPostings(ACCOUNTS.receivables),
+        await made.forChart.hasPostings(ACCOUNTS.stock),
       ]);
-      expect(await totalsOf(made, HEIR)).toEqual([
-        [TEST_BRANCH_1, 'XTS', '100', '0', '100'],
-        [TEST_BRANCH_2, 'XTS', '40', '0', '40'],
-      ]);
-      expect(
-        await made.inShop(() =>
-          made.forChart.balanceIsZero(ACCOUNTS.receivables),
-        ),
-      ).toBe(true);
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
+    expect(await ask()).toEqual([false, false]);
+    await made.post({});
+    expect(await ask()).toEqual([true, false]);
+  });
 
-  it.failing(
-    'dates the move today and numbers it as a journal like any other',
-    async () => {
-      const made = await owed();
-      made.setToday('2026-04-07');
-      await made.inShop(() => reclass(made));
-      const record = await made.inShop(() =>
-        made.store.ledger.findEvent(`core:account:${HEIR}:takeover:XTS`),
-      );
-      if (record?.status !== 'posted') throw new Error('not posted');
-      expect(
-        await made.inShop(() =>
-          made.store.ledger.findJournal(record.journalId),
-        ),
-      ).toMatchObject({
-        number: 'GENERAL-000001',
-        journalType: 'GENERAL',
-        postingDate: '2026-04-07',
-        periodId: (made.periods[3] as Period).id,
-        source: {
-          product: 'core',
-          documentType: 'account.reclass',
-          documentId: HEIR,
-        },
-      });
-    },
-  );
+  it('says an account’s balance is not zero while it holds something, in any currency', async () => {
+    const made = await world();
+    const isZero = (accountId: string) =>
+      made.inShop(() => made.forChart.balanceIsZero(accountId));
+    expect(await isZero(ACCOUNTS.receivables)).toBe(true);
+    await made.post({ currency: XXA, exchangeRate: '650' });
+    expect(await isZero(ACCOUNTS.receivables)).toBe(false);
+    expect(await isZero(ACCOUNTS.stock)).toBe(true);
+  });
 
-  it.failing(
-    'asked twice with the same key, moves the balance once',
-    async () => {
-      const made = await owed();
-      await made.inShop(() => reclass(made));
-      const before = await snapshot(made);
-      await made.inShop(() => reclass(made));
-      expect(await snapshot(made)).toEqual(before);
-      expect(await nextGeneralNumber(made)).toBe('GENERAL-000002');
-    },
-  );
+  it('still says an account has postings after they were reversed, though its balance is zero again', async () => {
+    // Why an account with history is archived and never deleted.
+    const made = await world();
+    const sale = await made.post({});
+    if (sale.outcome !== 'posted') throw new Error('not posted');
+    await made.ledger.reverseJournal({
+      scope: SHOP,
+      actor: owner,
+      journalId: sale.journal.id,
+      postingDate: '2026-03-31',
+      requestId: 'reversal-1',
+    });
+    expect(
+      await made.inShop(async () => [
+        await made.forChart.hasPostings(ACCOUNTS.receivables),
+        await made.forChart.balanceIsZero(ACCOUNTS.receivables),
+      ]),
+    ).toEqual([true, true]);
+  });
 
-  it.failing('posts nothing for an account that holds nothing', async () => {
+  it('answers only inside the unit of work of the chart’s use case', async () => {
+    const made = await owed();
+    for (const action of [
+      () => made.forChart.hasPostings(ACCOUNTS.receivables),
+      () => made.forChart.balanceIsZero(ACCOUNTS.receivables),
+      () => reclass(made),
+    ]) {
+      expect(await errorOf(action)).toBe('TRANSACTION_MISSING');
+    }
+    // Inside one, the same questions are answered.
+    expect(
+      await made.inShop(() => made.forChart.hasPostings(ACCOUNTS.receivables)),
+    ).toBe(true);
+  });
+
+  it('answers for the business of that unit of work, and no other', async () => {
+    const made = await owed();
+    expect(
+      await made.store.unitOfWork.tenant(DEPOT, async () => [
+        await made.forChart.hasPostings(ACCOUNTS.receivables),
+        await made.forChart.balanceIsZero(ACCOUNTS.receivables),
+      ]),
+    ).toEqual([false, true]);
+  });
+
+  it('moves the whole balance to the sub-account, each branch’s with its branch', async () => {
+    const made = await owed();
+    await made.inShop(() => reclass(made));
+    expect(await totalsOf(made, ACCOUNTS.receivables)).toEqual([
+      [TEST_BRANCH_1, 'XTS', '100', '100', '0'],
+      [TEST_BRANCH_2, 'XTS', '40', '40', '0'],
+    ]);
+    expect(await totalsOf(made, HEIR)).toEqual([
+      [TEST_BRANCH_1, 'XTS', '100', '0', '100'],
+      [TEST_BRANCH_2, 'XTS', '40', '0', '40'],
+    ]);
+    expect(
+      await made.inShop(() =>
+        made.forChart.balanceIsZero(ACCOUNTS.receivables),
+      ),
+    ).toBe(true);
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
+
+  it('dates the move today and numbers it as a journal like any other', async () => {
+    const made = await owed();
+    made.setToday('2026-04-07');
+    await made.inShop(() => reclass(made));
+    const record = await made.inShop(() =>
+      made.store.ledger.findEvent(`core:account:${HEIR}:takeover:XTS`),
+    );
+    if (record?.status !== 'posted') throw new Error('not posted');
+    expect(
+      await made.inShop(() => made.store.ledger.findJournal(record.journalId)),
+    ).toMatchObject({
+      number: 'GENERAL-000001',
+      journalType: 'GENERAL',
+      postingDate: '2026-04-07',
+      periodId: (made.periods[3] as Period).id,
+      source: {
+        product: 'core',
+        documentType: 'account.reclass',
+        documentId: HEIR,
+      },
+    });
+  });
+
+  it('asked twice with the same key, moves the balance once', async () => {
+    const made = await owed();
+    await made.inShop(() => reclass(made));
+    const before = await snapshot(made);
+    await made.inShop(() => reclass(made));
+    expect(await snapshot(made)).toEqual(before);
+    expect(await nextGeneralNumber(made)).toBe('GENERAL-000002');
+  });
+
+  it('posts nothing for an account that holds nothing', async () => {
     const made = await world();
     made.chart.set(afterTakeover());
     await made.inShop(() => reclass(made));
@@ -354,28 +325,25 @@ describe('the ledger, as the chart of accounts asks it', () => {
     expect(await nextGeneralNumber(made)).toBe('GENERAL-000001');
   });
 
-  it.failing(
-    'moves each currency in a journal of its own, with its amount in that currency',
-    async () => {
-      const made = await owed();
-      made.chart.set(createTestFxChart());
-      await made.post({
-        eventId: id(0xe103),
-        currency: XXA,
-        exchangeRate: '650',
-      });
-      made.chart.set(afterTakeover());
-      await made.inShop(() => reclass(made));
-      expect(await totalsOf(made, HEIR)).toEqual([
-        [TEST_BRANCH_1, 'XTS', '100', '0', '100'],
-        [TEST_BRANCH_1, XXA, '65000', '0', '100'],
-        [TEST_BRANCH_2, 'XTS', '40', '0', '40'],
-      ]);
-      expect(await nextGeneralNumber(made)).toBe('GENERAL-000003');
-    },
-  );
+  it('moves each currency in a journal of its own, with its amount in that currency', async () => {
+    const made = await owed();
+    made.chart.set(createTestFxChart());
+    await made.post({
+      eventId: id(0xe103),
+      currency: XXA,
+      exchangeRate: '650',
+    });
+    made.chart.set(afterTakeover());
+    await made.inShop(() => reclass(made));
+    expect(await totalsOf(made, HEIR)).toEqual([
+      [TEST_BRANCH_1, 'XTS', '100', '0', '100'],
+      [TEST_BRANCH_1, XXA, '65000', '0', '100'],
+      [TEST_BRANCH_2, 'XTS', '40', '0', '40'],
+    ]);
+    expect(await nextGeneralNumber(made)).toBe('GENERAL-000003');
+  });
 
-  it.failing.each([
+  it.each([
     ['closed', 'CLOSED', LEDGER_ERRORS.PERIOD_CLOSED],
     ['being closed', 'SOFT_CLOSED', LEDGER_ERRORS.PERIOD_SOFT_CLOSED],
   ])(
@@ -397,25 +365,22 @@ describe('the ledger, as the chart of accounts asks it', () => {
     },
   );
 
-  it.failing(
-    'refuses on or before the lock date, and when today has no period',
-    async () => {
-      const made = await owed();
-      const before = await snapshot(made);
-      made.profiles.set({ lockDate: '2026-03-20' });
-      expect(await errorOf(() => made.inShop(() => reclass(made)))).toBe(
-        LEDGER_ERRORS.DATE_LOCKED,
-      );
-      made.profiles.set({ lockDate: null });
-      made.setToday('2027-01-02');
-      expect(await errorOf(() => made.inShop(() => reclass(made)))).toBe(
-        LEDGER_ERRORS.PERIOD_NOT_FOUND,
-      );
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('refuses on or before the lock date, and when today has no period', async () => {
+    const made = await owed();
+    const before = await snapshot(made);
+    made.profiles.set({ lockDate: '2026-03-20' });
+    expect(await errorOf(() => made.inShop(() => reclass(made)))).toBe(
+      LEDGER_ERRORS.DATE_LOCKED,
+    );
+    made.profiles.set({ lockDate: null });
+    made.setToday('2027-01-02');
+    expect(await errorOf(() => made.inShop(() => reclass(made)))).toBe(
+      LEDGER_ERRORS.PERIOD_NOT_FOUND,
+    );
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  it.failing.each([
+  it.each([
     ['is not in the chart', id(0xdead)],
     ['is archived', ACCOUNTS.oldCosts],
     ['has sub-accounts', ACCOUNTS.expenses],
@@ -428,34 +393,28 @@ describe('the ledger, as the chart of accounts asks it', () => {
     expect(await snapshot(made)).toEqual(before);
   });
 
-  it.failing(
-    'refuses to move a balance onto the account it is on',
-    async () => {
-      const made = await owed();
-      expect(
-        await errorOf(() =>
-          made.inShop(() => reclass(made, { to: ACCOUNTS.receivables })),
-        ),
-      ).toBe(LEDGER_ERRORS.RECLASS_INVALID);
-    },
-  );
+  it('refuses to move a balance onto the account it is on', async () => {
+    const made = await owed();
+    expect(
+      await errorOf(() =>
+        made.inShop(() => reclass(made, { to: ACCOUNTS.receivables })),
+      ),
+    ).toBe(LEDGER_ERRORS.RECLASS_INVALID);
+  });
 
-  it.failing(
-    'is undone with the chart’s change when that change fails after it',
-    async () => {
-      const made = await owed();
-      const before = await snapshot(made);
-      await expect(
-        made.inShop(async () => {
-          await reclass(made);
-          // The chart's use case fails after the journal is posted.
-          throw new Error('the chart could not be saved');
-        }),
-      ).rejects.toThrow('the chart could not be saved');
-      expect(await snapshot(made)).toEqual(before);
-      expect(await nextGeneralNumber(made)).toBe('GENERAL-000001');
-    },
-  );
+  it('is undone with the chart’s change when that change fails after it', async () => {
+    const made = await owed();
+    const before = await snapshot(made);
+    await expect(
+      made.inShop(async () => {
+        await reclass(made);
+        // The chart's use case fails after the journal is posted.
+        throw new Error('the chart could not be saved');
+      }),
+    ).rejects.toThrow('the chart could not be saved');
+    expect(await snapshot(made)).toEqual(before);
+    expect(await nextGeneralNumber(made)).toBe('GENERAL-000001');
+  });
 });
 
 describe('revaluing foreign money', () => {
@@ -532,7 +491,7 @@ describe('revaluing foreign money', () => {
     expect(await nextFxNumber(made)).toBe('FX-000001');
   };
 
-  it.failing.each([
+  it.each([
     [
       'someone with no permission',
       { actor: stranger },
@@ -557,28 +516,22 @@ describe('revaluing foreign money', () => {
     await expectNothingRevalued(made, before);
   });
 
-  it.failing(
-    'is refused to everyone but the owner while the business is being set up',
-    async () => {
-      const made = await world({ inSetup: true });
-      expect(await errorOf(() => revalue(made))).toBe('TEST_BUSINESS_IN_SETUP');
-    },
-  );
+  it('is refused to everyone but the owner while the business is being set up', async () => {
+    const made = await world({ inSetup: true });
+    expect(await errorOf(() => revalue(made))).toBe('TEST_BUSINESS_IN_SETUP');
+  });
 
-  it.failing(
-    'is refused for a business whose pack does not say which accounts are revalued',
-    async () => {
-      const made = await holding();
-      made.profiles.set({ revaluation: undefined });
-      const before = await snapshot(made);
-      expect(await errorOf(() => revalue(made))).toBe(
-        LEDGER_ERRORS.REVALUATION_INVALID,
-      );
-      await expectNothingRevalued(made, before);
-    },
-  );
+  it('is refused for a business whose pack does not say which accounts are revalued', async () => {
+    const made = await holding();
+    made.profiles.set({ revaluation: undefined });
+    const before = await snapshot(made);
+    expect(await errorOf(() => revalue(made))).toBe(
+      LEDGER_ERRORS.REVALUATION_INVALID,
+    );
+    await expectNothingRevalued(made, before);
+  });
 
-  it.failing.each([
+  it.each([
     ['no request id', { requestId: ' ' }, LEDGER_ERRORS.JOURNAL_INVALID],
     [
       'a date that is not one',
@@ -625,7 +578,7 @@ describe('revaluing foreign money', () => {
     },
   );
 
-  it.failing('is refused in a closed period and on a locked date', async () => {
+  it('is refused in a closed period and on a locked date', async () => {
     const made = await holding();
     const before = await snapshot(made);
     made.profiles.set({ lockDate: '2026-03-31' });
@@ -648,110 +601,95 @@ describe('revaluing foreign money', () => {
     await expectNothingRevalued(made, before);
   });
 
-  it.failing(
-    'is refused in a period being closed to someone who may not close periods',
-    async () => {
-      const made = await holding();
-      for (const month of [1, 2, 3]) {
-        await made.ledger.changePeriodStatus({
-          scope: SHOP,
-          actor: owner,
-          periodId: (made.periods[month - 1] as Period).id,
-          to: month === 3 ? 'SOFT_CLOSED' : 'CLOSED',
-        });
-      }
-      made.audit.events.length = 0;
-      const before = await snapshot(made);
-      expect(await errorOf(() => revalue(made))).toBe(
-        LEDGER_ERRORS.PERIOD_SOFT_CLOSED,
-      );
-      await expectNothingRevalued(made, before);
-    },
-  );
-
-  it.failing(
-    'is refused, whole, when one of the accounts for gains and losses is missing',
-    async () => {
-      const made = await holding();
-      made.chart.set(
-        createTestFxChart().filter(
-          (account) => account.id !== TEST_FX_IDS.gainFinancial,
-        ),
-      );
-      const before = await snapshot(made);
-      expect(await errorOf(() => revalue(made))).toBe(
-        LEDGER_ERRORS.REVALUATION_INVALID,
-      );
-      // Not half of it: the trade gain is not posted either.
-      await expectNothingRevalued(made, before);
-    },
-  );
-
-  it.failing(
-    'brings what is held to the rate, and the books still agree with their lines',
-    async () => {
-      const made = await holding();
-      const { journals, replayed } = await revalue(made);
-      expect(replayed).toBe(false);
-      expect(
-        journals.map((journal) => [
-          journal.number,
-          journal.journalType,
-          journal.currency,
-        ]),
-      ).toEqual([['FX-000001', 'FX', XXA]]);
-      // 10 at 660 and 4 at 660.
-      expect(await totalsOf(made, ACCOUNTS.receivables)).toEqual([
-        [TEST_BRANCH_1, XXA, '6600', '0', '10'],
-      ]);
-      expect(await totalsOf(made, TEST_FX_IDS.foreignBank)).toEqual([
-        [TEST_BRANCH_1, XXA, '2640', '0', '4'],
-      ]);
-      expect(await totalsOf(made, TEST_FX_IDS.gainTrade)).toEqual([
-        [TEST_BRANCH_1, XXA, '0', '100', '0'],
-      ]);
-      expect(await totalsOf(made, TEST_FX_IDS.gainFinancial)).toEqual([
-        [TEST_BRANCH_1, XXA, '0', '40', '0'],
-      ]);
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
+  it('is refused in a period being closed to someone who may not close periods', async () => {
+    const made = await holding();
+    for (const month of [1, 2, 3]) {
+      await made.ledger.changePeriodStatus({
+        scope: SHOP,
+        actor: owner,
+        periodId: (made.periods[month - 1] as Period).id,
+        to: month === 3 ? 'SOFT_CLOSED' : 'CLOSED',
       });
-    },
-  );
+    }
+    made.audit.events.length = 0;
+    const before = await snapshot(made);
+    expect(await errorOf(() => revalue(made))).toBe(
+      LEDGER_ERRORS.PERIOD_SOFT_CLOSED,
+    );
+    await expectNothingRevalued(made, before);
+  });
 
-  it.failing(
-    'asked again, posts nothing more: whether the request is the same or a new one',
-    async () => {
-      const made = await holding();
-      await revalue(made);
-      const before = await snapshot(made);
-      // The same request: there is no difference left to post.
-      expect(await revalue(made)).toEqual({ journals: [], replayed: false });
-      // A new request at the same rate: the same.
-      expect(await revalue(made, { requestId: 'reval-march-again' })).toEqual({
-        journals: [],
-        replayed: false,
-      });
-      expect(await snapshot(made)).toEqual(before);
-      expect(await nextFxNumber(made)).toBe('FX-000002');
-    },
-  );
+  it('is refused, whole, when one of the accounts for gains and losses is missing', async () => {
+    const made = await holding();
+    made.chart.set(
+      createTestFxChart().filter(
+        (account) => account.id !== TEST_FX_IDS.gainFinancial,
+      ),
+    );
+    const before = await snapshot(made);
+    expect(await errorOf(() => revalue(made))).toBe(
+      LEDGER_ERRORS.REVALUATION_INVALID,
+    );
+    // Not half of it: the trade gain is not posted either.
+    await expectNothingRevalued(made, before);
+  });
 
-  it.failing(
-    'never posts a second journal for one request and one currency, even at another rate',
-    async () => {
-      const made = await holding();
-      const first = await revalue(made);
-      const before = await snapshot(made);
-      // The same request id, with a rate that would leave a difference.
-      const again = await revalue(made, { rates: { [XXA]: '670' } });
-      expect(again).toEqual({ journals: first.journals, replayed: true });
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('brings what is held to the rate, and the books still agree with their lines', async () => {
+    const made = await holding();
+    const { journals, replayed } = await revalue(made);
+    expect(replayed).toBe(false);
+    expect(
+      journals.map((journal) => [
+        journal.number,
+        journal.journalType,
+        journal.currency,
+      ]),
+    ).toEqual([['FX-000001', 'FX', XXA]]);
+    // 10 at 660 and 4 at 660.
+    expect(await totalsOf(made, ACCOUNTS.receivables)).toEqual([
+      [TEST_BRANCH_1, XXA, '6600', '0', '10'],
+    ]);
+    expect(await totalsOf(made, TEST_FX_IDS.foreignBank)).toEqual([
+      [TEST_BRANCH_1, XXA, '2640', '0', '4'],
+    ]);
+    expect(await totalsOf(made, TEST_FX_IDS.gainTrade)).toEqual([
+      [TEST_BRANCH_1, XXA, '0', '100', '0'],
+    ]);
+    expect(await totalsOf(made, TEST_FX_IDS.gainFinancial)).toEqual([
+      [TEST_BRANCH_1, XXA, '0', '40', '0'],
+    ]);
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 
-  it.failing('counts only what was held through the day asked', async () => {
+  it('asked again, posts nothing more: whether the request is the same or a new one', async () => {
+    const made = await holding();
+    await revalue(made);
+    const before = await snapshot(made);
+    // The same request: there is no difference left to post.
+    expect(await revalue(made)).toEqual({ journals: [], replayed: false });
+    // A new request at the same rate: the same.
+    expect(await revalue(made, { requestId: 'reval-march-again' })).toEqual({
+      journals: [],
+      replayed: false,
+    });
+    expect(await snapshot(made)).toEqual(before);
+    expect(await nextFxNumber(made)).toBe('FX-000002');
+  });
+
+  it('never posts a second journal for one request and one currency, even at another rate', async () => {
+    const made = await holding();
+    const first = await revalue(made);
+    const before = await snapshot(made);
+    // The same request id, with a rate that would leave a difference.
+    const again = await revalue(made, { rates: { [XXA]: '670' } });
+    expect(again).toEqual({ journals: first.journals, replayed: true });
+    expect(await snapshot(made)).toEqual(before);
+  });
+
+  it('counts only what was held through the day asked', async () => {
     const made = await holding();
     // More foreign money arrives in April: not part of March's revaluation.
     await made.post({
@@ -779,7 +717,7 @@ describe('revaluing foreign money', () => {
     ]);
   });
 
-  it.failing('leaves nothing behind when it cannot be recorded', async () => {
+  it('leaves nothing behind when it cannot be recorded', async () => {
     const made = await holding();
     const before = await snapshot(made);
     made.audit.record = async () => {
@@ -790,33 +728,30 @@ describe('revaluing foreign money', () => {
     expect(await nextFxNumber(made)).toBe('FX-000001');
   });
 
-  it.failing(
-    'records who revalued and what, never an amount or a rate',
-    async () => {
-      const made = await holding();
-      const { journals } = await revalue(made, { rates: { [XXA]: '661.37' } });
-      expect(made.audit.events).toEqual([
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.journal',
-          entityId: journals[0]?.id,
-          details: {
-            number: 'FX-000001',
-            journalType: 'FX',
-            postingDate: '2026-03-31',
-            currency: XXA,
-            lines: 4,
-            revaluation: true,
-          },
+  it('records who revalued and what, never an amount or a rate', async () => {
+    const made = await holding();
+    const { journals } = await revalue(made, { rates: { [XXA]: '661.37' } });
+    expect(made.audit.events).toEqual([
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.journal',
+        entityId: journals[0]?.id,
+        details: {
+          number: 'FX-000001',
+          journalType: 'FX',
+          postingDate: '2026-03-31',
+          currency: XXA,
+          lines: 4,
+          revaluation: true,
         },
-      ]);
-      expect(JSON.stringify(made.audit.events)).not.toContain('661');
-    },
-  );
+      },
+    ]);
+    expect(JSON.stringify(made.audit.events)).not.toContain('661');
+  });
 
-  it.failing('revalues one business’s money, never another’s', async () => {
+  it('revalues one business’s money, never another’s', async () => {
     const made = await holding();
     const before = await snapshot(made);
     // The depot has no fiscal year and holds nothing.

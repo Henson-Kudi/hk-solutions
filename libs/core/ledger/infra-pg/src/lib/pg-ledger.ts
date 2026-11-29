@@ -1,5 +1,6 @@
 import {
   byBalanceKey,
+  byTotalKey,
   canonical,
   type AccountBalance,
   type LedgerRepository,
@@ -30,7 +31,6 @@ import {
 } from '@hk/platform/db';
 import { Decimal, DomainError } from '@hk/platform/universal';
 import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
-import { notImplemented } from './not-implemented';
 import type { LedgerTables } from './schema';
 
 /**
@@ -646,9 +646,54 @@ export class PgLedgerRepository implements LedgerRepository {
       .sort(byBalanceKey);
   }
 
-  /** Not implemented yet: its failure-path tests come first. */
-  sumBalances(): Promise<AccountTotal[]> {
-    return notImplemented();
+  async sumBalances(filter: {
+    accountId?: string;
+    through?: string;
+  }): Promise<AccountTotal[]> {
+    const balances = this.balances.it;
+    const periods = this.periods.it;
+    const rows = await this.balances.tx
+      .select({
+        accountId: balances.accountId,
+        branchId: balances.branchId,
+        currency: balances.currency,
+        debit: sql<string>`sum(${balances.debit})`,
+        credit: sql<string>`sum(${balances.credit})`,
+        amountTxn: sql<string>`sum(${balances.amountTxn})`,
+      })
+      .from(balances)
+      .innerJoin(
+        periods,
+        and(
+          eq(periods.id, balances.periodId),
+          eq(periods.businessId, balances.businessId),
+        ),
+      )
+      .where(
+        and(
+          this.balances.where(
+            filter.accountId === undefined
+              ? undefined
+              : eq(balances.accountId, filter.accountId),
+          ),
+          this.periods.where(
+            filter.through === undefined
+              ? undefined
+              : lte(periods.endDate, filter.through),
+          ),
+        ),
+      )
+      .groupBy(balances.accountId, balances.branchId, balances.currency);
+    return rows
+      .map((row) => ({
+        accountId: row.accountId,
+        branchId: row.branchId,
+        currency: row.currency,
+        debit: canonical(row.debit),
+        credit: canonical(row.credit),
+        amountTxn: canonical(row.amountTxn),
+      }))
+      .sort(byTotalKey);
   }
 
   async replaceBalances(balances: readonly AccountBalance[]): Promise<void> {

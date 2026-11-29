@@ -35,6 +35,7 @@ these before proposing a change to how the repo is structured.
 | [0028](./0028-chart-of-accounts-use-cases-and-storage.md)          | The chart of accounts: use cases and storage                       | Accepted                  |
 | [0029](./0029-ledger-rules.md)                                     | The rules of the ledger                                            | Accepted                  |
 | [0030](./0030-ledger-use-cases-and-storage.md)                     | The ledger: use cases and storage                                  | Accepted                  |
+| [0031](./0031-ledger-reclass-and-revaluation.md)                   | The ledger: moving a balance, and revaluing foreign money          | Accepted                  |
 
 ## Adding one
 

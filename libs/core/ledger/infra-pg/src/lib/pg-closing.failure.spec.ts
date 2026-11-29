@@ -49,12 +49,11 @@ import { PgLedgerRepository, createPgLedgerUnitOfWork } from './pg-ledger';
 import { ledgerTables, type LedgerTables } from './schema';
 
 /**
- * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They were written,
+ * reviewed and merged before the implementation (PR 50), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * The chart of accounts and the ledger together, on PostgreSQL, in one
  * schema as on the server: the chart's use cases ask the real ledger, and
@@ -241,160 +240,148 @@ describeWithPostgres('the chart and the ledger together on PostgreSQL', () => {
 
   describe('PgLedgerRepository keeps totals apart as every storage does', () => {
     for (const testCase of ledgerTotalsFailureConformance) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
     }
   });
 
   describe('the chart asks the real ledger', () => {
-    it.failing(
-      'refuses a first sub-account that does not take over an account the ledger has postings on',
-      async () => {
-        const made = await trading();
-        const before = await chartNow(made);
-        expect(
-          await errorOf(() =>
-            made.chart.addAccount({
-              ...made.on,
-              account: {
-                code: '121',
-                name: NAME,
-                parentId: made.receivables.id,
-              },
-            }),
-          ),
-        ).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
-        // Sales has postings too, and holds a role.
-        expect(
-          await errorOf(() =>
-            made.chart.addAccount({
-              ...made.on,
-              account: { code: '41', name: NAME, parentId: made.sales.id },
-            }),
-          ),
-        ).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
-        expect(await chartNow(made)).toEqual(before);
-        expect(await count('journals')).toBe(1);
-      },
-    );
+    it('refuses a first sub-account that does not take over an account the ledger has postings on', async () => {
+      const made = await trading();
+      const before = await chartNow(made);
+      expect(
+        await errorOf(() =>
+          made.chart.addAccount({
+            ...made.on,
+            account: {
+              code: '121',
+              name: NAME,
+              parentId: made.receivables.id,
+            },
+          }),
+        ),
+      ).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
+      // Sales has postings too, and holds a role.
+      expect(
+        await errorOf(() =>
+          made.chart.addAccount({
+            ...made.on,
+            account: { code: '41', name: NAME, parentId: made.sales.id },
+          }),
+        ),
+      ).toBe(ACCOUNT_ERRORS.PARENT_NEEDS_HEIR);
+      expect(await chartNow(made)).toEqual(before);
+      expect(await count('journals')).toBe(1);
+    });
 
-    it.failing(
-      'never deletes an account the ledger has postings on, and does not archive one that holds a balance',
-      async () => {
-        const made = await trading();
-        // Free the account of its role, so only the ledger stands in the way.
-        const spare = await made.chart.addAccount({
-          ...made.on,
-          account: {
-            code: '13',
-            name: NAME,
-            parentId: made.receivables.parentId,
-          },
-        });
-        await made.chart.assignRole({
-          ...made.on,
-          role: 'ar.trade',
-          accountId: spare.account.id,
-        });
-        const on = { ...made.on, accountId: made.receivables.id };
-        expect(await errorOf(() => made.chart.deleteAccount(on))).toBe(
-          ACCOUNT_ERRORS.HAS_POSTINGS,
-        );
-        expect(await errorOf(() => made.chart.archiveAccount(on))).toBe(
-          ACCOUNT_ERRORS.BALANCE_NOT_ZERO,
-        );
-        expect(
-          (await chartNow(made)).find(
-            (account) => account.id === made.receivables.id,
-          ),
-        ).toMatchObject({ status: 'ACTIVE' });
-      },
-    );
+    it('never deletes an account the ledger has postings on, and does not archive one that holds a balance', async () => {
+      const made = await trading();
+      // Free the account of its role, so only the ledger stands in the way.
+      const spare = await made.chart.addAccount({
+        ...made.on,
+        account: {
+          code: '13',
+          name: NAME,
+          parentId: made.receivables.parentId,
+        },
+      });
+      await made.chart.assignRole({
+        ...made.on,
+        role: 'ar.trade',
+        accountId: spare.account.id,
+      });
+      const on = { ...made.on, accountId: made.receivables.id };
+      expect(await errorOf(() => made.chart.deleteAccount(on))).toBe(
+        ACCOUNT_ERRORS.HAS_POSTINGS,
+      );
+      expect(await errorOf(() => made.chart.archiveAccount(on))).toBe(
+        ACCOUNT_ERRORS.BALANCE_NOT_ZERO,
+      );
+      expect(
+        (await chartNow(made)).find(
+          (account) => account.id === made.receivables.id,
+        ),
+      ).toMatchObject({ status: 'ACTIVE' });
+    });
 
-    it.failing(
-      'still refuses to delete an account whose postings were reversed, though it may now be archived',
-      async () => {
-        const made = await trading();
-        const spare = await made.chart.addAccount({
-          ...made.on,
-          account: {
-            code: '13',
-            name: NAME,
-            parentId: made.receivables.parentId,
-          },
-        });
-        await made.chart.assignRole({
-          ...made.on,
-          role: 'ar.trade',
-          accountId: spare.account.id,
-        });
-        const [journal] = await asAdmin<{ id: string }>(
-          `select id from ${schema.name}.journals`,
-        );
-        await made.ledger.reverseJournal({
-          ...made.on,
-          journalId: journal?.id ?? '',
-          postingDate: '2026-03-31',
-          requestId: 'reversal-1',
-        });
-        const on = { ...made.on, accountId: made.receivables.id };
-        expect(await errorOf(() => made.chart.deleteAccount(on))).toBe(
-          ACCOUNT_ERRORS.HAS_POSTINGS,
-        );
-        expect((await made.chart.archiveAccount(on)).status).toBe('ARCHIVED');
-      },
-    );
+    it('still refuses to delete an account whose postings were reversed, though it may now be archived', async () => {
+      const made = await trading();
+      const spare = await made.chart.addAccount({
+        ...made.on,
+        account: {
+          code: '13',
+          name: NAME,
+          parentId: made.receivables.parentId,
+        },
+      });
+      await made.chart.assignRole({
+        ...made.on,
+        role: 'ar.trade',
+        accountId: spare.account.id,
+      });
+      const [journal] = await asAdmin<{ id: string }>(
+        `select id from ${schema.name}.journals`,
+      );
+      await made.ledger.reverseJournal({
+        ...made.on,
+        journalId: journal?.id ?? '',
+        postingDate: '2026-03-31',
+        requestId: 'reversal-1',
+      });
+      const on = { ...made.on, accountId: made.receivables.id };
+      expect(await errorOf(() => made.chart.deleteAccount(on))).toBe(
+        ACCOUNT_ERRORS.HAS_POSTINGS,
+      );
+      expect((await made.chart.archiveAccount(on)).status).toBe('ARCHIVED');
+    });
   });
 
   describe('a takeover', () => {
-    it.failing(
-      'moves the balance in the same transaction as the chart’s change',
-      async () => {
-        const made = await trading();
-        const { account, takeover } = await made.chart.addAccount({
-          ...made.on,
-          account: { ...heir(), parentId: made.receivables.id },
-        });
-        expect(takeover).toMatchObject({
-          role: 'ar.trade',
-          reclassBalance: true,
-        });
-        expect(
-          await asAdmin(
-            `select account_id, sum(debit - credit)::text as net
+    it('moves the balance in the same transaction as the chart’s change', async () => {
+      const made = await trading();
+      const { account, takeover } = await made.chart.addAccount({
+        ...made.on,
+        account: { ...heir(), parentId: made.receivables.id },
+      });
+      expect(takeover).toMatchObject({
+        role: 'ar.trade',
+        reclassBalance: true,
+      });
+      expect(
+        await asAdmin(
+          `select account_id, sum(debit - credit)::text as net
              from ${schema.name}.account_balances
             where account_id in ('${made.receivables.id}', '${account.id}')
             group by account_id order by net`,
-          ),
-        ).toEqual([
-          { account_id: made.receivables.id, net: '0.0000' },
-          { account_id: account.id, net: '100.0000' },
-        ]);
-        expect(
-          await asAdmin(
-            `select number, source_document_type, posting_date::text
+        ),
+      ).toEqual([
+        { account_id: made.receivables.id, net: '0.0000' },
+        { account_id: account.id, net: '100.0000' },
+      ]);
+      expect(
+        await asAdmin(
+          `select number, source_document_type, posting_date::text
              from ${schema.name}.journals where journal_type = 'GENERAL'`,
-          ),
-        ).toEqual([
-          {
-            number: 'GENERAL-000001',
-            source_document_type: 'account.reclass',
-            posting_date: '2026-03-20',
-          },
-        ]);
-        expect(
-          (await made.ledger.verifyBalances({ scope: SHOP })).matches,
-        ).toBe(true);
-        // The next sale finds the role on the sub-account and posts there.
-        expect(
-          await made.ledger.postEvent({
-            scope: SHOP,
-            intent: testIntent({ eventId: id(0xe102) }),
-          }),
-        ).toMatchObject({ outcome: 'posted' });
-      },
-    );
+        ),
+      ).toEqual([
+        {
+          number: 'GENERAL-000001',
+          source_document_type: 'account.reclass',
+          posting_date: '2026-03-20',
+        },
+      ]);
+      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
+        true,
+      );
+      // The next sale finds the role on the sub-account and posts there.
+      expect(
+        await made.ledger.postEvent({
+          scope: SHOP,
+          intent: testIntent({ eventId: id(0xe102) }),
+        }),
+      ).toMatchObject({ outcome: 'posted' });
+    });
 
-    it.failing.each([
+    it.each([
       ['closed', 'CLOSED', LEDGER_ERRORS.PERIOD_CLOSED],
       ['being closed', 'SOFT_CLOSED', LEDGER_ERRORS.PERIOD_SOFT_CLOSED],
     ])(
@@ -428,165 +415,153 @@ describeWithPostgres('the chart and the ledger together on PostgreSQL', () => {
       },
     );
 
-    it.failing(
-      'is refused whole when the business’s lock date covers today',
-      async () => {
-        const made = await trading();
-        made.profiles.set({ lockDate: '2026-03-20' });
-        const before = await chartNow(made);
-        expect(
-          await errorOf(() =>
-            made.chart.addAccount({
-              ...made.on,
-              account: { ...heir(), parentId: made.receivables.id },
-            }),
-          ),
-        ).toBe(LEDGER_ERRORS.DATE_LOCKED);
-        expect(await chartNow(made)).toEqual(before);
-        expect(await count('journals')).toBe(1);
-      },
-    );
-
-    it.failing(
-      'leaves no journal behind when the chart’s change cannot be recorded',
-      async () => {
-        const made = await trading();
-        const before = await chartNow(made);
-        made.audit.record = async () => {
-          throw new Error('the audit log is down');
-        };
-        await expect(
+    it('is refused whole when the business’s lock date covers today', async () => {
+      const made = await trading();
+      made.profiles.set({ lockDate: '2026-03-20' });
+      const before = await chartNow(made);
+      expect(
+        await errorOf(() =>
           made.chart.addAccount({
             ...made.on,
             account: { ...heir(), parentId: made.receivables.id },
           }),
-        ).rejects.toThrow('the audit log is down');
-        made.audit.record = async () => undefined;
-        // The reclass journal had been posted when the record failed: the
-        // transaction took it back with the sub-account.
-        expect(await chartNow(made)).toEqual(before);
-        expect(await count('journals')).toBe(1);
-        expect(
-          (await made.ledger.verifyBalances({ scope: SHOP })).matches,
-        ).toBe(true);
-      },
-    );
+        ),
+      ).toBe(LEDGER_ERRORS.DATE_LOCKED);
+      expect(await chartNow(made)).toEqual(before);
+      expect(await count('journals')).toBe(1);
+    });
 
-    it.failing(
-      'happens once when three requests to take over the same account arrive together',
-      async () => {
-        const made = await trading();
-        const attempt = (code: string) =>
-          errorOf(() =>
-            made.chart.addAccount({
-              ...made.on,
-              account: { ...heir(code), parentId: made.receivables.id },
-            }),
-          );
-        expect(
-          (
-            await Promise.all([attempt('121'), attempt('122'), attempt('123')])
-          ).sort(),
-        ).toEqual([
-          ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
-          ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
-          'nothing was thrown',
-        ]);
-        expect(
-          await asAdmin(
-            `select count(*)::int as n from ${schema.name}.journals where journal_type = 'GENERAL'`,
-          ),
-        ).toEqual([{ n: 1 }]);
-        expect(
-          await asAdmin(
-            `select count(*)::int as n from ${schema.name}.accounts where system_role = 'ar.trade'`,
-          ),
-        ).toEqual([{ n: 1 }]);
-        expect(
-          (await made.ledger.verifyBalances({ scope: SHOP })).matches,
-        ).toBe(true);
-      },
-    );
+    it('leaves no journal behind when the chart’s change cannot be recorded', async () => {
+      const made = await trading();
+      const before = await chartNow(made);
+      made.audit.record = async () => {
+        throw new Error('the audit log is down');
+      };
+      await expect(
+        made.chart.addAccount({
+          ...made.on,
+          account: { ...heir(), parentId: made.receivables.id },
+        }),
+      ).rejects.toThrow('the audit log is down');
+      made.audit.record = async () => undefined;
+      // The reclass journal had been posted when the record failed: the
+      // transaction took it back with the sub-account.
+      expect(await chartNow(made)).toEqual(before);
+      expect(await count('journals')).toBe(1);
+      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
+        true,
+      );
+    });
+
+    it('happens once when three requests to take over the same account arrive together', async () => {
+      const made = await trading();
+      const attempt = (code: string) =>
+        errorOf(() =>
+          made.chart.addAccount({
+            ...made.on,
+            account: { ...heir(code), parentId: made.receivables.id },
+          }),
+        );
+      expect(
+        (
+          await Promise.all([attempt('121'), attempt('122'), attempt('123')])
+        ).sort(),
+      ).toEqual([
+        ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
+        ACCOUNT_ERRORS.HEIR_NOT_NEEDED,
+        'nothing was thrown',
+      ]);
+      expect(
+        await asAdmin(
+          `select count(*)::int as n from ${schema.name}.journals where journal_type = 'GENERAL'`,
+        ),
+      ).toEqual([{ n: 1 }]);
+      expect(
+        await asAdmin(
+          `select count(*)::int as n from ${schema.name}.accounts where system_role = 'ar.trade'`,
+        ),
+      ).toEqual([{ n: 1 }]);
+      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
+        true,
+      );
+    });
   });
 
   describe('revaluing foreign money', () => {
-    it.failing(
-      'posts once when two requests to revalue arrive together',
-      async () => {
-        const made = await trading();
-        // 10 in foreign money owed by customers, booked at 650.
-        await made.ledger.postEvent({
-          scope: SHOP,
-          intent: testIntent({
-            eventId: id(0xe103),
-            currency: TEST_FOREIGN_CURRENCY,
-            exchangeRate: '650',
-            lines: [
-              { kind: 'line.receivable', amount: '10' },
-              { kind: 'line.revenue', amount: '10' },
-            ],
-          }),
+    it('posts once when two requests to revalue arrive together', async () => {
+      const made = await trading();
+      // 10 in foreign money owed by customers, booked at 650.
+      await made.ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent({
+          eventId: id(0xe103),
+          currency: TEST_FOREIGN_CURRENCY,
+          exchangeRate: '650',
+          lines: [
+            { kind: 'line.receivable', amount: '10' },
+            { kind: 'line.revenue', amount: '10' },
+          ],
+        }),
+      });
+      // The template has no accounts for exchange differences: add them.
+      const sales = made.sales;
+      for (const [code, role] of [
+        ['71', 'fx.gain.trade'],
+        ['72', 'fx.loss.trade'],
+      ] as const) {
+        const added = await made.chart.addAccount({
+          ...made.on,
+          account: {
+            code,
+            name: NAME,
+            parentId: null,
+            type: role === 'fx.gain.trade' ? sales.type : 'EXPENSE',
+            subtype: 'GENERAL',
+          },
         });
-        // The template has no accounts for exchange differences: add them.
-        const sales = made.sales;
-        for (const [code, role] of [
-          ['71', 'fx.gain.trade'],
-          ['72', 'fx.loss.trade'],
-        ] as const) {
-          const added = await made.chart.addAccount({
-            ...made.on,
-            account: {
-              code,
-              name: NAME,
-              parentId: null,
-              type: role === 'fx.gain.trade' ? sales.type : 'EXPENSE',
-              subtype: 'GENERAL',
-            },
-          });
-          await made.chart.assignRole({
-            ...made.on,
-            role,
-            accountId: added.account.id,
-          });
-        }
-        const revalue = (requestId: string) =>
-          made.ledger.revalue({
-            ...made.on,
-            asOf: '2026-03-31',
-            rates: { [TEST_FOREIGN_CURRENCY]: '660' },
-            requestId,
-          });
-        const results = await Promise.all([
-          revalue('reval-a'),
-          revalue('reval-b'),
-          revalue('reval-a'),
-        ]);
-        // One of them posted the journal; the others found nothing left to do
-        // or were given that journal back.
-        expect(
-          new Set(
-            results.flatMap((result) =>
-              result.journals.map((journal) => journal.id),
-            ),
-          ).size,
-        ).toBe(1);
-        expect(
-          await asAdmin(
-            `select count(*)::int as n from ${schema.name}.journals where journal_type = 'FX'`,
+        await made.chart.assignRole({
+          ...made.on,
+          role,
+          accountId: added.account.id,
+        });
+      }
+      const revalue = (requestId: string) =>
+        made.ledger.revalue({
+          ...made.on,
+          asOf: '2026-03-31',
+          rates: { [TEST_FOREIGN_CURRENCY]: '660' },
+          requestId,
+        });
+      const results = await Promise.all([
+        revalue('reval-a'),
+        revalue('reval-b'),
+        revalue('reval-a'),
+      ]);
+      // One of them posted the journal; the others found nothing left to do
+      // or were given that journal back.
+      expect(
+        new Set(
+          results.flatMap((result) =>
+            result.journals.map((journal) => journal.id),
           ),
-        ).toEqual([{ n: 1 }]);
-        expect(
-          await asAdmin(
-            `select sum(debit - credit)::text as net
+        ).size,
+      ).toBe(1);
+      expect(
+        await asAdmin(
+          `select count(*)::int as n from ${schema.name}.journals where journal_type = 'FX'`,
+        ),
+      ).toEqual([{ n: 1 }]);
+      expect(
+        await asAdmin(
+          `select sum(debit - credit)::text as net
              from ${schema.name}.account_balances
             where account_id = '${made.receivables.id}'
               and currency = '${TEST_FOREIGN_CURRENCY}'`,
-          ),
-        ).toEqual([{ net: '6600.0000' }]);
-        expect(
-          (await made.ledger.verifyBalances({ scope: SHOP })).matches,
-        ).toBe(true);
-      },
-    );
+        ),
+      ).toEqual([{ net: '6600.0000' }]);
+      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
+        true,
+      );
+    });
   });
 });

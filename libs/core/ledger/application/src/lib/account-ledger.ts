@@ -1,5 +1,10 @@
-import { notImplemented } from './not-implemented';
+import {
+  isZeroBalance,
+  planReclass,
+  type LedgerContext,
+} from '@hk/core/ledger/domain';
 import type { ChartReader, LedgerProfiles, LedgerRepository } from './ports';
+import { storeJournal } from './store-journal';
 
 /**
  * The ledger, as the chart of accounts needs it.
@@ -32,7 +37,7 @@ export interface AccountLedgerAdapter {
   /**
    * Posts the journals that move the whole balance of one account to
    * another, dated today: one per currency. An account that holds nothing
-   * gives none. Asked twice with the same key, it posts once.
+   * gives none, so asked twice it posts once.
    */
   reclassBalance(input: {
     fromAccountId: string;
@@ -42,6 +47,45 @@ export interface AccountLedgerAdapter {
   }): Promise<void>;
 }
 
-export const createAccountLedger: (
+export const createAccountLedger = (
   options: AccountLedgerOptions,
-) => AccountLedgerAdapter = () => notImplemented();
+): AccountLedgerAdapter => {
+  const { ledger, chart, profiles, newId, today } = options;
+
+  return {
+    hasPostings: (accountId) => ledger.hasPostings(accountId),
+    balanceIsZero: async (accountId) =>
+      isZeroBalance(await ledger.sumBalances({ accountId })),
+    reclassBalance: async (input) => {
+      // A posting like any other: it waits for a period that is closing.
+      await ledger.lockCalendar('read');
+      const profile = await profiles.current();
+      const context: LedgerContext = {
+        chart: await chart.chart(),
+        periods: await ledger.listPeriods(),
+        lockDate: profile.lockDate,
+        // It follows from a change to the chart, not from an accountant's
+        // decision to post into a period that is being closed.
+        mayPostToSoftClosed: false,
+        functionalCurrency: profile.functionalCurrency,
+      };
+      const plan = planReclass(
+        await ledger.sumBalances({ accountId: input.fromAccountId }),
+        {
+          fromAccountId: input.fromAccountId,
+          toAccountId: input.toAccountId,
+          postingDate: today(),
+          requestId: input.idempotencyKey,
+        },
+        context,
+      );
+      if (!plan.ok) throw plan.error;
+      // Asked again, there is nothing left to move and so nothing to post.
+      // Should a balance ever be there with the same key, the ledger's
+      // one-journal-per-event index refuses it: it is not passed over.
+      for (const draft of plan.value) {
+        await storeJournal(ledger, newId, draft);
+      }
+    },
+  };
+};

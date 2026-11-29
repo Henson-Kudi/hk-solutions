@@ -4,13 +4,13 @@ import {
   TEST_FUNCTIONAL_CURRENCY,
   TEST_POSTING_RULES,
   createTestLedgerChart,
+  type AccountTotal,
   type FiscalYear,
   type JournalEntry,
   type JournalLine,
   type Period,
 } from '@hk/core/ledger/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
 import type {
   AccountBalance,
   Actor,
@@ -146,6 +146,41 @@ export const addBalances = (
     );
   }
   return [...sums.values()].sort(byBalanceKey);
+};
+
+const totalKey = (total: {
+  accountId: string;
+  branchId: string;
+  currency: string;
+}): string => [total.accountId, total.branchId, total.currency].join('|');
+
+/** Totals in the order every storage lists them. */
+export const byTotalKey = (a: AccountTotal, b: AccountTotal): number =>
+  totalKey(a) < totalKey(b) ? -1 : totalKey(a) > totalKey(b) ? 1 : 0;
+
+/** Balances summed over their periods. */
+export const totalsOf = (
+  balances: readonly AccountBalance[],
+): AccountTotal[] => {
+  const sums = new Map<string, AccountTotal>();
+  for (const balance of balances) {
+    const sum = sums.get(totalKey(balance));
+    sums.set(totalKey(balance), {
+      accountId: balance.accountId,
+      branchId: balance.branchId,
+      currency: balance.currency,
+      debit: Decimal.from(sum?.debit ?? '0')
+        .plus(balance.debit)
+        .toString(),
+      credit: Decimal.from(sum?.credit ?? '0')
+        .plus(balance.credit)
+        .toString(),
+      amountTxn: Decimal.from(sum?.amountTxn ?? '0')
+        .plus(balance.amountTxn)
+        .toString(),
+    });
+  }
+  return [...sums.values()].sort(byTotalKey);
 };
 
 interface Books {
@@ -392,8 +427,25 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
     replaceBalances: async (balances) => {
       here('replaceBalances').balances = copy([...balances]).sort(byBalanceKey);
     },
-    // Not implemented yet: its failure-path tests come first.
-    sumBalances: async () => notImplemented(),
+    sumBalances: async (filter) => {
+      const stored = here('sumBalances');
+      const through = filter.through;
+      const periods = new Set(
+        stored.periods
+          .filter(
+            (period) => through === undefined || period.endDate <= through,
+          )
+          .map((period) => period.id),
+      );
+      return totalsOf(
+        stored.balances.filter(
+          (balance) =>
+            periods.has(balance.periodId) &&
+            (filter.accountId === undefined ||
+              balance.accountId === filter.accountId),
+        ),
+      );
+    },
   };
 
   const unitOfWork: LedgerUnitOfWork = {

@@ -1,5 +1,4 @@
-import type { Decimal } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
+import { Decimal } from '@hk/platform/universal';
 
 /**
  * What an account holds, summed over time: for one branch, in the money of
@@ -19,7 +18,8 @@ export interface AccountTotal {
 }
 
 /** Debits less credits, in the functional currency. */
-export const netOf: (total: AccountTotal) => Decimal = () => notImplemented();
+export const netOf = (total: AccountTotal): Decimal =>
+  Decimal.from(total.debit).minus(total.credit);
 
 /**
  * Whether an account holds nothing: in every currency, its debits equal its
@@ -27,5 +27,19 @@ export const netOf: (total: AccountTotal) => Decimal = () => notImplemented();
  * together: an account is not kept open because two branches' balances
  * cancel out.
  */
-export const isZeroBalance: (totals: readonly AccountTotal[]) => boolean = () =>
-  notImplemented();
+export const isZeroBalance = (totals: readonly AccountTotal[]): boolean => {
+  const byCurrency = new Map<string, { net: Decimal; txn: Decimal }>();
+  for (const total of totals) {
+    const sum = byCurrency.get(total.currency) ?? {
+      net: Decimal.ZERO,
+      txn: Decimal.ZERO,
+    };
+    byCurrency.set(total.currency, {
+      net: sum.net.plus(netOf(total)),
+      txn: sum.txn.plus(total.amountTxn),
+    });
+  }
+  return [...byCurrency.values()].every(
+    (sum) => sum.net.isZero() && sum.txn.isZero(),
+  );
+};
