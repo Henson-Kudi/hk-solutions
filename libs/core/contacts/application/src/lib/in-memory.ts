@@ -14,6 +14,7 @@ import type {
   BusinessGate,
   BusinessScope,
   ContactChart,
+  ContactLedger,
   ContactProfiles,
   ContactRepository,
   ContactUsage,
@@ -295,6 +296,37 @@ export const createRecordingContactsAudit = (): ContactsAudit & {
     events,
     record: async (scope, event) => {
       events.push({ ...event, scope });
+    },
+  };
+};
+
+/**
+ * A stand-in for the books, FOR TESTS: records each opening balance asked
+ * for and numbers it. `refuseWith` makes the next call throw that error.
+ */
+export const createFakeContactLedger = (): ContactLedger & {
+  requests: Parameters<ContactLedger['postOpeningBalance']>[0][];
+  refuseWith(error: Error | null): void;
+} => {
+  const requests: Parameters<ContactLedger['postOpeningBalance']>[0][] = [];
+  const posted = new Map<string, string>();
+  let refusal: Error | null = null;
+  return {
+    requests,
+    refuseWith: (error) => {
+      refusal = error;
+    },
+    postOpeningBalance: async (request) => {
+      requests.push(request);
+      if (refusal) throw refusal;
+      const key = `${request.contactId}:${request.kind}`;
+      const existing = posted.get(key);
+      if (existing) {
+        return { journalId: key, journalNumber: existing, replayed: true };
+      }
+      const journalNumber = `OPENING-${String(posted.size + 1).padStart(6, '0')}`;
+      posted.set(key, journalNumber);
+      return { journalId: key, journalNumber, replayed: false };
     },
   };
 };

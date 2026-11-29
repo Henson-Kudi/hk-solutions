@@ -1,6 +1,6 @@
 # ADR 0033: Contacts, and the auxiliary accounts of customers and suppliers
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0035 (opening balances)
 - **Date:** 2026-11-30
 - **Decided by:** Henson
 - **Relates to:** ADR 0027 (the chart of accounts), ADR 0029 and 0030 (the ledger), ADR 0032

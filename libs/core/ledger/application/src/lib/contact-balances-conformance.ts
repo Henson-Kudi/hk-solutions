@@ -12,6 +12,7 @@ import {
   type JournalEntry,
 } from '@hk/core/ledger/domain';
 import { expectEqual, type ConformanceCase } from '@hk/platform/test-kit';
+import { Decimal } from '@hk/platform/universal';
 import type { LedgerStorageSubject } from './conformance';
 import type { BusinessScope } from './ports';
 
@@ -79,7 +80,7 @@ const receivable = (
   ...(contactId === undefined ? {} : { contactId }),
   debit,
   credit,
-  amountTxn: String(Number(debit) - Number(credit)),
+  amountTxn: Decimal.from(debit).minus(credit).toString(),
 });
 
 export const ledgerContactBalancesConformance: readonly LedgerCase[] = [

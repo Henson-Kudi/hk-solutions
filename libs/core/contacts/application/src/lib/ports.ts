@@ -110,6 +110,34 @@ export interface ContactUsage {
   of(contactId: string): Promise<ContactUse>;
 }
 
+/** Which way a contact's opening balance runs. */
+export type OpeningSide = 'owed_to_us' | 'owed_by_us';
+
+/**
+ * The books, as contacts needs them: to post a contact's opening balance
+ * (ADR 0035). On the server this is core/ledger's `createContactLedger`.
+ * Called inside ContactsUnitOfWork.tenant, so the journal is posted with
+ * the contact's change or not at all.
+ */
+export interface ContactLedger {
+  /**
+   * Posts the opening balance of one of a contact's accounts. Once per
+   * contact and kind: the same balance again posts nothing and says so;
+   * another is refused.
+   */
+  postOpeningBalance(request: {
+    contactId: string;
+    kind: AccountRole;
+    /** The contact's own collective account, or null for its role's. */
+    collectiveAccountId: string | null;
+    amount: string;
+    side: OpeningSide;
+    offsetAccountId: string;
+    branchId: string;
+    asOf?: string;
+  }): Promise<{ journalId: string; journalNumber: string; replayed: boolean }>;
+}
+
 /** The business the contacts belong to. On the server this is core/tenancy. */
 export interface BusinessGate {
   /** Rejects when the person may not be in the business now. */

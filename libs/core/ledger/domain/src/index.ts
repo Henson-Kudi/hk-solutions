@@ -1,3 +1,4 @@
+export * from './lib/contact-opening';
 export * from './lib/errors';
 export * from './lib/journal';
 export * from './lib/periods';

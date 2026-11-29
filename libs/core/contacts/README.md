@@ -58,9 +58,18 @@ For tests: `createInMemoryContactsStore()` and the stand-ins beside it. A new st
 `contactRepositoryConformance`, `contactRepositoryFailureConformance` and
 `runContactsParityScenario`. A test that empties these tables does so in one `truncate`.
 
+## Opening balances
+
+`recordOpeningBalance` records what a customer owed the business, or the business a supplier,
+before it used HK (ADR 0035). The books post it through the `ContactLedger` port, which
+core/ledger provides as `createContactLedger`. It is one OPENING journal: the contact's collective
+account, naming the contact, against the equity account the business chooses (capital, retained
+earnings). It is recorded once per contact and role, needs the server, and needs
+`contacts:opening_balance`.
+
 ## Not here yet
 
-- Opening balances (next PR, through the ledger, against a new opening-balance equity role).
+- Opening balances in foreign currency.
 - The posting engine using a contact's collective account, and auxiliary reports: a contact's
   statement, the auxiliary trial balance, ageing.
 - Merging two contacts with history; formats of identity and registration numbers by country.
