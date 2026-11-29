@@ -28,6 +28,8 @@ export interface CountryPack {
   readonly locales: readonly string[];
   readonly fiscal: PackFiscal;
   readonly business: PackBusiness;
+  /** What a contact of a business here may carry. */
+  readonly contacts: PackContacts;
   readonly chart: PackChart;
   readonly postingRules: PostingRuleSetSeed;
   readonly tax: TaxEngine;
@@ -378,6 +380,23 @@ export interface PayrollEngine {
 export interface EInvoicingAdapter {
   /** "ae.fta.pint". */
   readonly key: string;
+}
+
+// ── Contacts ────────────────────────────────────────────────────────────────
+
+/** An identity document a person may show a business. */
+export interface IdentityDocumentDef {
+  /** "national_id", "passport". */
+  readonly key: string;
+  readonly name: LocalizedText;
+}
+
+export interface PackContacts {
+  /**
+   * The identity documents a business here records for its customers and
+   * suppliers ("know your customer"). The first is offered first.
+   */
+  readonly identityDocuments: readonly IdentityDocumentDef[];
 }
 
 // ── Reports and payments ────────────────────────────────────────────────────

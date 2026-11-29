@@ -1,0 +1,15 @@
+{
+  "name": "@hk/core/contacts/application",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "tslib": "^2.3.0",
+    "@hk/core/contacts/domain": "0.0.1",
+    "@hk/platform/universal": "0.0.1",
+    "@hk/platform/test-kit": "0.0.1",
+    "@hk/country-packs/kernel": "0.0.1"
+  }
+}

@@ -37,6 +37,7 @@ these before proposing a change to how the repo is structured.
 | [0030](./0030-ledger-use-cases-and-storage.md)                     | The ledger: use cases and storage                                  | Accepted                  |
 | [0031](./0031-ledger-reclass-and-revaluation.md)                   | The ledger: moving a balance, and revaluing foreign money          | Accepted                  |
 | [0032](./0032-core-reports.md)                                     | The core reports                                                   | Accepted                  |
+| [0033](./0033-contacts-and-auxiliary-accounts.md)                  | Contacts, and the auxiliary accounts of customers and suppliers    | Accepted                  |
 
 ## Adding one
 

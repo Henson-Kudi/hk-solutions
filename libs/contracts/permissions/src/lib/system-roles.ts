@@ -95,6 +95,17 @@ const GRANTS: {
     viewer: ['view'],
     external_accountant: ['view'],
   },
+  // A cashier adds a walk-in customer at the till, even offline. Identity
+  // documents are for whoever decides on credit: the manager.
+  contacts: {
+    manager: 'all',
+    accountant: ['view', 'create', 'update', 'configure'],
+    cashier: ['view', 'create'],
+    storekeeper: ['view'],
+    hr_officer: ['view', 'create', 'update'],
+    viewer: ['view'],
+    external_accountant: ['view'],
+  },
   // Whoever may see the books may see what they add up to.
   reports: {
     manager: ['view'],
