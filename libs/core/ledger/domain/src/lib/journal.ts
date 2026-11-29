@@ -128,6 +128,8 @@ export const JOURNAL_ISSUES = [
   /** The document amount's sign contradicts the side the line is on. */
   'txn_sign',
   'branch_missing',
+  /** A line on a customers' or suppliers' account names no contact. */
+  'contact_missing',
   'memo_too_long',
   'account_not_found',
   'account_archived',

@@ -289,6 +289,22 @@ Every report takes `reports:view`, and is for the whole business or one branch.
 Golden-file tests on the real Cameroon and UAE templates are in `libs/core/ledger/golden`.
 Decisions and their reasons: `docs/adr/0032`.
 
+## Customers' and suppliers' accounts
+
+`domain/src/lib/third-party.ts`. Decisions and their reasons: `docs/adr/0034`.
+
+- **A customers' or suppliers' account** holds `ar.trade`, `customer_advances`, `ap.trade` or
+  `supplier_advances`, or has the same type and subtype as one that does (4112 beside 4111).
+- **Every line on one names its contact**, or the journal is refused (`contact_missing`).
+- **A receivable or a payable goes to the collective account its contact has chosen**, read
+  through `CollectiveAccountsReader`, or to its role's account. Advances stay on their role's.
+- **Balances are kept per contact.** `sumBalances` sums across contacts unless asked
+  `byContact`. Reclass and revaluation ask for each contact's share, so each moves and is
+  revalued under its contact's name.
+
+The failure-path tests are `third-party.failure.spec.ts` in `domain`, `application` and
+`infra-pg`, and the storage cases in `application/src/lib/contact-balances-conformance.ts`.
+
 ## Not here yet
 
 - The cash flow statement: a pack must first classify its subtypes into cash, operating,

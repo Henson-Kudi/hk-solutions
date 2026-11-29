@@ -13,6 +13,7 @@ import {
   type LedgerStorageSubject,
 } from '@hk/core/ledger/application';
 import {
+  TEST_CONTACT_IDS,
   TEST_FOREIGN_CURRENCY,
   TEST_FX_IDS,
   TEST_REVALUATION_CLASSES,
@@ -134,7 +135,11 @@ describeWithPostgres('totals and revaluation on PostgreSQL', () => {
         currency: XXA,
         exchangeRate: '650',
         lines: [
-          { kind: 'line.receivable', amount: '10' },
+          {
+            kind: 'line.receivable',
+            amount: '10',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '10' },
         ],
       }),

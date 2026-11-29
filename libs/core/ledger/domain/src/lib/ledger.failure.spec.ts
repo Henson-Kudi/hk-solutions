@@ -21,6 +21,7 @@ import {
 } from './posting';
 import { planReversal } from './reversal';
 import {
+  TEST_CONTACT_IDS,
   TEST_FOREIGN_CURRENCY,
   TEST_LEDGER_IDS,
   createTestLedgerChart,
@@ -490,7 +491,11 @@ describe('a branch policy breach', () => {
         planPosting(
           testIntent({
             lines: [
-              { kind: 'line.receivable', amount: '100.00' },
+              {
+                kind: 'line.receivable',
+                amount: '100.00',
+                contactId: TEST_CONTACT_IDS.customer,
+              },
               {
                 kind: 'line.revenue',
                 amount: '100.00',
@@ -546,7 +551,11 @@ describe('rounding', () => {
     // three credits to 3.35 + 3.35 + 3.36 = 10.06.
     const outcome = post(
       [
-        { kind: 'line.receivable', amount: '10.00' },
+        {
+          kind: 'line.receivable',
+          amount: '10.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '3.33' },
         { kind: 'line.revenue', amount: '3.33' },
         { kind: 'line.revenue', amount: '3.34' },
@@ -591,14 +600,22 @@ describe('rounding', () => {
     // Two lines: half a unit each, so 0.01 at most.
     expect(
       post([
-        { kind: 'line.receivable', amount: '100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '99.99' },
       ]),
     ).toMatchObject({ outcome: 'journal', rounded: true });
     expect(
       exceptionOf(
         post([
-          { kind: 'line.receivable', amount: '100.00' },
+          {
+            kind: 'line.receivable',
+            amount: '100.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '99.98' },
         ]),
       ),
@@ -606,7 +623,11 @@ describe('rounding', () => {
     expect(
       exceptionOf(
         post([
-          { kind: 'line.receivable', amount: '100.00' },
+          {
+            kind: 'line.receivable',
+            amount: '100.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '10.00' },
         ]),
       ),
@@ -616,7 +637,11 @@ describe('rounding', () => {
   it('adds no rounding line when the amounts agree', () => {
     // 0.1 + 0.2 is exactly 0.3 here: amounts are decimals, never floats.
     const outcome = post([
-      { kind: 'line.receivable', amount: '0.3' },
+      {
+        kind: 'line.receivable',
+        amount: '0.3',
+        contactId: TEST_CONTACT_IDS.customer,
+      },
       { kind: 'line.revenue', amount: '0.1' },
       { kind: 'line.revenue', amount: '0.2' },
     ]);
@@ -630,7 +655,11 @@ describe('rounding', () => {
 
   it('rounds a half to the even unit unless the pack says otherwise', () => {
     const lines: IntentLine[] = [
-      { kind: 'line.receivable', amount: '2.345' },
+      {
+        kind: 'line.receivable',
+        amount: '2.345',
+        contactId: TEST_CONTACT_IDS.customer,
+      },
       { kind: 'line.cash', amount: '2.355' },
       { kind: 'line.revenue', amount: '4.70' },
     ];
@@ -653,7 +682,11 @@ describe('rounding', () => {
     );
     const outcome = post(
       [
-        { kind: 'line.receivable', amount: '100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '99.99' },
       ],
       {},
@@ -672,7 +705,11 @@ describe('rounding', () => {
   it('keeps the document amount of each line exact, to four decimals', () => {
     const outcome = post(
       [
-        { kind: 'line.receivable', amount: '10.0000' },
+        {
+          kind: 'line.receivable',
+          amount: '10.0000',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '3.3333' },
         { kind: 'line.revenue', amount: '6.6667' },
       ],
@@ -701,7 +738,11 @@ describe('an event the engine cannot post', () => {
     [
       'a kind of line that only another event has a rule for',
       [
-        { kind: 'line.receivable', amount: '100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.other', amount: '100.00' },
       ],
       'rule_missing',
@@ -711,7 +752,11 @@ describe('an event the engine cannot post', () => {
     [
       'a rule whose role no account holds',
       [
-        { kind: 'line.receivable', amount: '100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.tax', amount: '100.00' },
       ],
       'role_unheld',
@@ -721,7 +766,11 @@ describe('an event the engine cannot post', () => {
     [
       'a negative amount',
       [
-        { kind: 'line.receivable', amount: '-100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '-100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '-100.00' },
       ],
       'amount_invalid',
@@ -731,7 +780,11 @@ describe('an event the engine cannot post', () => {
     [
       'an amount of more than four decimals',
       [
-        { kind: 'line.receivable', amount: '100.00001' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00001',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '100.00' },
       ],
       'amount_invalid',
@@ -741,7 +794,11 @@ describe('an event the engine cannot post', () => {
     [
       'an amount that is not a number',
       [
-        { kind: 'line.receivable', amount: 'x' },
+        {
+          kind: 'line.receivable',
+          amount: 'x',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '100.00' },
       ],
       'amount_invalid',
@@ -751,7 +808,11 @@ describe('an event the engine cannot post', () => {
     [
       'an amount given as a JavaScript number',
       [
-        { kind: 'line.receivable', amount: 100 as unknown as string },
+        {
+          kind: 'line.receivable',
+          amount: 100 as unknown as string,
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '100.00' },
       ],
       'intent_invalid',
@@ -859,7 +920,11 @@ describe('an event the engine cannot post', () => {
     expect(
       exceptionOf(
         post([
-          { kind: 'line.receivable', amount: '0' },
+          {
+            kind: 'line.receivable',
+            amount: '0',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '0.00' },
         ]),
       ),
@@ -883,7 +948,11 @@ describe('an event the engine cannot post', () => {
 
   it('never carries an amount in its exception', () => {
     const outcome = post([
-      { kind: 'line.receivable', amount: '123456.78' },
+      {
+        kind: 'line.receivable',
+        amount: '123456.78',
+        contactId: TEST_CONTACT_IDS.customer,
+      },
       { kind: 'line.revenue', amount: '9.99' },
     ]);
     expect(exceptionOf(outcome)).toBe('unbalanced');

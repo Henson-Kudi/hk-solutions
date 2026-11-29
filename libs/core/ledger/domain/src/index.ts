@@ -7,4 +7,5 @@ export * from './lib/reports';
 export * from './lib/revaluation';
 export * from './lib/reversal';
 export * from './lib/test-ledger';
+export * from './lib/third-party';
 export * from './lib/totals';

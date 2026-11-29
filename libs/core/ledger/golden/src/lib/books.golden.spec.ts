@@ -63,6 +63,7 @@ const BRANCH_A = id(0xbb01);
 const BRANCH_B = id(0xbb02);
 const BRANCHES = { [BRANCH_A]: 'A', [BRANCH_B]: 'B' };
 const CUSTOMER = id(0xc1);
+const SUPPLIER = id(0xc2);
 
 /** An account named by its role, or by its code where it holds none. */
 type AccountRef = { role: SystemRole } | { code: string };
@@ -182,7 +183,7 @@ const STORY = (fixture: Fixture): Step[] => [
     lines: [
       { kind: 'line.purchase.goods', amount: '600000' },
       { kind: 'line.tax', amount: '60000' },
-      { kind: 'line.payable', amount: '660000' },
+      { kind: 'line.payable', amount: '660000', contactId: SUPPLIER },
     ],
   },
   {
@@ -192,7 +193,7 @@ const STORY = (fixture: Fixture): Step[] => [
     date: '2026-02-25',
     branchId: BRANCH_B,
     lines: [
-      { kind: 'line.receivable', amount: '590000' },
+      { kind: 'line.receivable', amount: '590000', contactId: CUSTOMER },
       { kind: 'line.revenue.services', amount: '500000' },
       { kind: 'line.tax', amount: '90000' },
     ],
@@ -220,7 +221,11 @@ const STORY = (fixture: Fixture): Step[] => [
     branchId: BRANCH_A,
     foreign: true,
     lines: [
-      { kind: 'line.receivable', amount: fixture.foreign.receivable },
+      {
+        kind: 'line.receivable',
+        amount: fixture.foreign.receivable,
+        contactId: CUSTOMER,
+      },
       { kind: 'line.revenue.goods', amount: fixture.foreign.revenue },
       { kind: 'line.tax', amount: fixture.foreign.tax },
     ],
@@ -236,6 +241,7 @@ const STORY = (fixture: Fixture): Step[] => [
         account: { role: 'customer_advances' },
         credit: '50000',
         branchId: BRANCH_B,
+        contactId: CUSTOMER,
       },
     ],
   },
@@ -265,7 +271,12 @@ const STORY = (fixture: Fixture): Step[] => [
     journalType: 'BANK',
     date: '2026-03-18',
     lines: [
-      { account: { role: 'ap.trade' }, debit: '660000', branchId: BRANCH_A },
+      {
+        account: { role: 'ap.trade' },
+        debit: '660000',
+        branchId: BRANCH_A,
+        contactId: SUPPLIER,
+      },
       { account: { role: 'bank.main' }, credit: '660000', branchId: BRANCH_A },
     ],
   },
@@ -276,7 +287,7 @@ const STORY = (fixture: Fixture): Step[] => [
     date: '2026-03-28',
     branchId: BRANCH_B,
     lines: [
-      { kind: 'line.advance', amount: '50000' },
+      { kind: 'line.advance', amount: '50000', contactId: CUSTOMER },
       { kind: 'line.forfeit', amount: '50000' },
     ],
   },

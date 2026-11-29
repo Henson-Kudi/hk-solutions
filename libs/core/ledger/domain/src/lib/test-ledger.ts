@@ -24,6 +24,16 @@ export const TEST_FUNCTIONAL_CURRENCY = 'XTS';
 /** A second currency, for documents in foreign money. */
 export const TEST_FOREIGN_CURRENCY = 'XXA';
 
+/**
+ * Made-up contacts. A line on a customers' or suppliers' account names its
+ * contact (ADR 0034), so the fixtures below name these.
+ */
+export const TEST_CONTACT_IDS = {
+  customer: id(0xc0c1),
+  otherCustomer: id(0xc0c2),
+  supplier: id(0xc0f1),
+} as const;
+
 export const TEST_LEDGER_IDS = {
   rounding: id(0x65),
   fiscalYear: id(0xd000),
@@ -141,7 +151,11 @@ export const testIntent = (
   exchangeRate: '1',
   branchId: TEST_BRANCH_1,
   lines: [
-    { kind: 'line.receivable', amount: '100.00' },
+    {
+      kind: 'line.receivable',
+      amount: '100.00',
+      contactId: TEST_CONTACT_IDS.customer,
+    },
     { kind: 'line.revenue', amount: '100.00' },
   ],
   ...overrides,
@@ -170,6 +184,7 @@ export const testJournalDraft = (
       credit: '0',
       amountTxn: '100',
       branchId: TEST_BRANCH_1,
+      contactId: TEST_CONTACT_IDS.customer,
     },
     {
       accountId: TEST_ACCOUNT_IDS.sales,

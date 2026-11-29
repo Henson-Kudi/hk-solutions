@@ -10,6 +10,7 @@ import {
   type LedgerStorageSubject,
 } from '@hk/core/ledger/application';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_LEDGER_IDS,
   createTestPeriods,
@@ -142,7 +143,11 @@ describeWithPostgres('the ledger on PostgreSQL', () => {
         currency: 'XXA',
         exchangeRate: '1.005',
         lines: [
-          { kind: 'line.receivable', amount: '10.00' },
+          {
+            kind: 'line.receivable',
+            amount: '10.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '3.33' },
           { kind: 'line.revenue', amount: '3.33' },
           { kind: 'line.revenue', amount: '3.34' },
@@ -158,7 +163,11 @@ describeWithPostgres('the ledger on PostgreSQL', () => {
       intent: testIntent({
         eventId: id(0xe102),
         lines: [
-          { kind: 'line.receivable', amount: '50.00' },
+          {
+            kind: 'line.receivable',
+            amount: '50.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.deposit', amount: '50.00' },
         ],
       }),

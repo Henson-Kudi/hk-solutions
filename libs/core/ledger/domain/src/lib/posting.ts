@@ -18,6 +18,7 @@ import {
   type LedgerContext,
 } from './journal';
 import { firstOpenDate, judgePostingDate } from './periods';
+import type { CollectiveAccounts } from './third-party';
 
 /**
  * The posting engine: turns what a product says happened into a journal.
@@ -92,6 +93,12 @@ export interface PostingContext extends LedgerContext {
    * is open, false makes it a posting exception.
    */
   redirectClosedPeriods: boolean;
+  /**
+   * The collective accounts contacts have chosen, from core/contacts: a
+   * receivable or payable naming such a contact goes to that account
+   * instead of the role's.
+   */
+  collectiveAccounts?: CollectiveAccounts;
   /** How amounts are rounded to the functional currency. The pack's choice. */
   rounding?: RoundingMode;
 }

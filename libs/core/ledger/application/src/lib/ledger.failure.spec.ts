@@ -5,6 +5,7 @@ import {
   testChartWith,
 } from '@hk/core/accounts/domain';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_LEDGER_IDS,
   createTestLedgerChart,
@@ -258,7 +259,11 @@ const busy = async (options: Parameters<typeof world>[0] = {}) => {
   const failed = await postEvent(made, {
     eventId: id(0xe102),
     lines: [
-      { kind: 'line.receivable', amount: '50.00' },
+      {
+        kind: 'line.receivable',
+        amount: '50.00',
+        contactId: TEST_CONTACT_IDS.customer,
+      },
       { kind: 'line.tax', amount: '50.00' },
     ],
   });
@@ -589,7 +594,11 @@ describe('an event', () => {
     expect(
       await postEvent(made, {
         lines: [
-          { kind: 'line.receivable', amount: '999.00' },
+          {
+            kind: 'line.receivable',
+            amount: '999.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '999.00' },
         ],
       }),
@@ -624,7 +633,11 @@ describe('an event', () => {
       'an unbalanced journal',
       {
         lines: [
-          { kind: 'line.receivable', amount: '100.00' },
+          {
+            kind: 'line.receivable',
+            amount: '100.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '90.00' },
         ],
       },
@@ -634,7 +647,11 @@ describe('an event', () => {
       'a kind of line no rule covers',
       {
         lines: [
-          { kind: 'line.receivable', amount: '100.00' },
+          {
+            kind: 'line.receivable',
+            amount: '100.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.unknown', amount: '100.00' },
         ],
       },
@@ -644,7 +661,11 @@ describe('an event', () => {
       'a role no account holds',
       {
         lines: [
-          { kind: 'line.receivable', amount: '100.00' },
+          {
+            kind: 'line.receivable',
+            amount: '100.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.tax', amount: '100.00' },
         ],
       },
@@ -655,7 +676,11 @@ describe('an event', () => {
       'a malformed amount',
       {
         lines: [
-          { kind: 'line.receivable', amount: '-1' },
+          {
+            kind: 'line.receivable',
+            amount: '-1',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.revenue', amount: '-1' },
         ],
       },
@@ -778,7 +803,11 @@ describe('an event', () => {
     const made = await opened();
     const result = await postEvent(made, {
       lines: [
-        { kind: 'line.receivable', amount: '100.00' },
+        {
+          kind: 'line.receivable',
+          amount: '100.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '99.99' },
       ],
     });
@@ -817,7 +846,11 @@ describe('an event', () => {
       await postEvent(made, {
         eventId: id(0xe102),
         lines: [
-          { kind: 'line.receivable', amount: '50.00' },
+          {
+            kind: 'line.receivable',
+            amount: '50.00',
+            contactId: TEST_CONTACT_IDS.customer,
+          },
           { kind: 'line.tax', amount: '50.00' },
         ],
       }),
@@ -1465,7 +1498,12 @@ describe('the balances', () => {
     await postEvent(made, {
       eventId: id(0xe104),
       lines: [
-        { kind: 'line.receivable', amount: '10.00', branchId: TEST_BRANCH_2 },
+        {
+          kind: 'line.receivable',
+          amount: '10.00',
+          branchId: TEST_BRANCH_2,
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '9.99' },
       ],
     });

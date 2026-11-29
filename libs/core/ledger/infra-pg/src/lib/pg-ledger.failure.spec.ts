@@ -15,6 +15,7 @@ import {
   type PostEventResult,
 } from '@hk/core/ledger/application';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_LEDGER_IDS,
   createTestPeriods,
@@ -657,7 +658,11 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
         scope: SHOP,
         intent: testIntent({
           lines: [
-            { kind: 'line.receivable', amount: '100.00' },
+            {
+              kind: 'line.receivable',
+              amount: '100.00',
+              contactId: TEST_CONTACT_IDS.customer,
+            },
             { kind: 'line.revenue', amount: '90.00' },
           ],
         }),

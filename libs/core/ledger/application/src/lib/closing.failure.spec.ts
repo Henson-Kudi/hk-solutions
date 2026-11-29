@@ -5,6 +5,7 @@ import {
   type Account,
 } from '@hk/core/accounts/domain';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_FOREIGN_CURRENCY,
   TEST_FX_IDS,
@@ -184,7 +185,11 @@ describe('the ledger, as the chart of accounts asks it', () => {
       eventId: id(0xe102),
       branchId: TEST_BRANCH_2,
       lines: [
-        { kind: 'line.receivable', amount: '40.00' },
+        {
+          kind: 'line.receivable',
+          amount: '40.00',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '40.00' },
       ],
     });
@@ -425,7 +430,11 @@ describe('revaluing foreign money', () => {
       currency: XXA,
       exchangeRate: '650',
       lines: [
-        { kind: 'line.receivable', amount: '10' },
+        {
+          kind: 'line.receivable',
+          amount: '10',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '10' },
       ],
     });
@@ -698,7 +707,11 @@ describe('revaluing foreign money', () => {
       currency: XXA,
       exchangeRate: '700',
       lines: [
-        { kind: 'line.receivable', amount: '1000' },
+        {
+          kind: 'line.receivable',
+          amount: '1000',
+          contactId: TEST_CONTACT_IDS.customer,
+        },
         { kind: 'line.revenue', amount: '1000' },
       ],
     });

@@ -26,6 +26,7 @@ import type {
   BusinessGate,
   BusinessScope,
   ChartReader,
+  CollectiveAccountsReader,
   LedgerAudit,
   LedgerProfiles,
   LedgerRepository,
@@ -93,6 +94,11 @@ export interface LedgerOptions {
   newId: () => string;
   /** Optional: where what people do is recorded. */
   audit?: LedgerAudit;
+  /**
+   * Optional: the collective accounts contacts have chosen. Without it every
+   * receivable and payable goes to its role's account.
+   */
+  collectives?: CollectiveAccountsReader;
 }
 
 interface InBusiness {

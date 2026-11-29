@@ -1,5 +1,6 @@
 import type { Account } from '@hk/core/accounts/domain';
 import type {
+  CollectiveAccounts,
   AccountOpening,
   AccountTotal,
   EventRecord,
@@ -51,6 +52,11 @@ export interface AccountBalance {
   branchId: string;
   /** The currency of the documents the lines came from. */
   currency: string;
+  /**
+   * The contact the lines name, when they name one: each contact's
+   * share of an account is a balance of its own (ADR 0034).
+   */
+  contactId?: string;
   /** Functional currency. */
   debit: string;
   credit: string;
@@ -140,7 +146,7 @@ export interface LedgerRepository {
   /** Saves its reason, line, subject, status, journal and attempts. */
   updateException(exception: StoredException): Promise<void>;
 
-  /** The stored balances, by account, period, branch and currency. */
+  /** The stored balances, by account, period, branch, currency and contact. */
   listBalances(): Promise<AccountBalance[]>;
   /** The balances as the journal lines give them, in the same order. */
   computeBalances(): Promise<AccountBalance[]>;
@@ -150,11 +156,13 @@ export interface LedgerRepository {
    * What accounts hold, summed over periods: one total per account, branch
    * and currency, by account, then branch, then currency. `accountId`
    * keeps one account's; `through` keeps the periods that end on or
-   * before that date.
+   * before that date. `byContact` gives each contact's share as a total
+   * of its own, after the share that names no contact.
    */
   sumBalances(filter: {
     accountId?: string;
     through?: string;
+    byContact?: boolean;
   }): Promise<AccountTotal[]>;
   /**
    * The journal lines posted from one date to another, both included, by
@@ -212,6 +220,19 @@ export interface LedgerProfiles {
  */
 export interface ChartReader {
   chart(): Promise<Account[]>;
+}
+
+/**
+ * The collective accounts contacts have chosen, other than their role's:
+ * on the server this is core/contacts. Called inside LedgerUnitOfWork.tenant.
+ */
+export interface CollectiveAccountsReader {
+  /**
+   * For each of these contacts and the kind of its account, the account its
+   * receivables or payables go to. A contact that keeps its role's account
+   * is left out.
+   */
+  forContacts(contactIds: readonly string[]): Promise<CollectiveAccounts>;
 }
 
 /**

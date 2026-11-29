@@ -27,6 +27,7 @@ import {
   type LedgerStorageSubject,
 } from '@hk/core/ledger/application';
 import {
+  TEST_CONTACT_IDS,
   LEDGER_ERRORS,
   TEST_FOREIGN_CURRENCY,
   TEST_REVALUATION_CLASSES,
@@ -498,7 +499,11 @@ describeWithPostgres('the chart and the ledger together on PostgreSQL', () => {
           currency: TEST_FOREIGN_CURRENCY,
           exchangeRate: '650',
           lines: [
-            { kind: 'line.receivable', amount: '10' },
+            {
+              kind: 'line.receivable',
+              amount: '10',
+              contactId: TEST_CONTACT_IDS.customer,
+            },
             { kind: 'line.revenue', amount: '10' },
           ],
         }),
