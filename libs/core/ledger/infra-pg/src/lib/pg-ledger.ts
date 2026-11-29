@@ -1,5 +1,6 @@
 import {
   byBalanceKey,
+  byLineOrder,
   byTotalKey,
   canonical,
   type AccountBalance,
@@ -9,6 +10,7 @@ import {
 } from '@hk/core/ledger/application';
 import {
   LEDGER_ERRORS,
+  type AccountOpening,
   type AccountTotal,
   type EventRecord,
   type FiscalYear,
@@ -16,6 +18,7 @@ import {
   type JournalIntent,
   type JournalLine,
   type JournalType,
+  type LedgerLine,
   type Period,
   type PeriodStatus,
   type PostingExceptionReason,
@@ -30,7 +33,7 @@ import {
   type TenantTable,
 } from '@hk/platform/db';
 import { Decimal, DomainError } from '@hk/platform/universal';
-import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import type { LedgerTables } from './schema';
 
 /**
@@ -644,6 +647,116 @@ export class PgLedgerRepository implements LedgerRepository {
         amountTxn: canonical(row.amountTxn),
       }))
       .sort(byBalanceKey);
+  }
+
+  /** The account and the branch of a line, as a report may ask for them. */
+  private ofLines(filter: { accountId?: string; branchId?: string }): SQL {
+    const lines = this.lines.it;
+    return this.lines.where(
+      and(
+        filter.accountId === undefined
+          ? undefined
+          : eq(lines.accountId, filter.accountId),
+        filter.branchId === undefined
+          ? undefined
+          : eq(lines.branchId, filter.branchId),
+      ),
+    );
+  }
+
+  async listLines(filter: {
+    from: string;
+    to: string;
+    accountId?: string;
+    branchId?: string;
+  }): Promise<LedgerLine[]> {
+    const lines = this.lines.it;
+    const journals = this.journals.it;
+    const rows = await this.lines.tx
+      .select({
+        journalId: journals.id,
+        journalNumber: journals.number,
+        journalType: journals.journalType,
+        postingDate: journals.postingDate,
+        documentType: journals.sourceDocumentType,
+        documentId: journals.sourceDocumentId,
+        lineNo: lines.lineNo,
+        accountId: lines.accountId,
+        debit: lines.debit,
+        credit: lines.credit,
+        branchId: lines.branchId,
+        contactId: lines.contactId,
+        memo: lines.memo,
+      })
+      .from(lines)
+      .innerJoin(
+        journals,
+        and(
+          eq(journals.id, lines.journalId),
+          eq(journals.businessId, lines.businessId),
+        ),
+      )
+      .where(
+        and(
+          this.ofLines(filter),
+          this.journals.where(
+            and(
+              gte(journals.postingDate, filter.from),
+              lte(journals.postingDate, filter.to),
+            ),
+          ),
+        ),
+      );
+    return rows
+      .map((row): LedgerLine => {
+        const { contactId, memo, ...line } = row;
+        return {
+          ...line,
+          journalType: row.journalType as JournalType,
+          debit: canonical(row.debit),
+          credit: canonical(row.credit),
+          ...(contactId === null ? {} : { contactId }),
+          ...(memo === null ? {} : { memo }),
+        };
+      })
+      .sort(byLineOrder);
+  }
+
+  async sumLinesBefore(filter: {
+    before: string;
+    accountId?: string;
+    branchId?: string;
+  }): Promise<AccountOpening[]> {
+    const lines = this.lines.it;
+    const journals = this.journals.it;
+    const rows = await this.lines.tx
+      .select({
+        accountId: lines.accountId,
+        debit: sql<string>`sum(${lines.debit})`,
+        credit: sql<string>`sum(${lines.credit})`,
+      })
+      .from(lines)
+      .innerJoin(
+        journals,
+        and(
+          eq(journals.id, lines.journalId),
+          eq(journals.businessId, lines.businessId),
+        ),
+      )
+      .where(
+        and(
+          this.ofLines(filter),
+          this.journals.where(lt(journals.postingDate, filter.before)),
+        ),
+      )
+      .groupBy(lines.accountId);
+    return rows
+      .map((row) => ({
+        accountId: row.accountId,
+        debit: canonical(row.debit),
+        credit: canonical(row.credit),
+      }))
+      .sort((a, b) => (a.accountId < b.accountId ? -1 : 1));
   }
 
   async sumBalances(filter: {

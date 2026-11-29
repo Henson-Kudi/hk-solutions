@@ -1,0 +1,115 @@
+TRIAL BALANCE, 2026-01-01 to 2026-03-31, whole business, XAF
+
+code    account                                         opening dr    opening cr      moved dr      moved cr    closing dr    closing cr
+101     Share capital                                            0             0             0       5000000             0       5000000
+401     Trade payables                                           0             0        660000        660000             0             0
+411     Trade receivables                                        0             0       2425964       1180000       1245964             0
+4191    Advances received from customers                         0             0         50000         50000             0             0
+4431    VAT charged on sales                                     0             0             0        335596             0        335596
+4452    Recoverable VAT on purchases                             0             0         60000             0         60000             0
+521     Local banks                                              0             0       6255000        685000       5570000             0
+6011    Purchases of goods within the Region                     0             0        600000             0        600000             0
+6015    Costs on purchases (freight, customs, insur…             0             0         25000         25000             0             0
+7011    Sales of goods within the Region                         0             0             0       1590368             0       1590368
+7061    Services sold within the Region                          0             0             0        500000             0        500000
+7588    Other sundry income                                      0             0             0         50000             0         50000
+        TOTAL                                                    0             0      10075964      10075964       7475964       7475964
+balanced: yes
+
+
+TRIAL BALANCE, 2026-01-01 to 2026-03-31, branch B, XAF
+
+code    account                                         opening dr    opening cr      moved dr      moved cr    closing dr    closing cr
+411     Trade receivables                                        0             0        590000             0        590000             0
+4191    Advances received from customers                         0             0         50000         50000             0             0
+4431    VAT charged on sales                                     0             0             0         90000             0         90000
+521     Local banks                                              0             0         50000             0         50000             0
+7061    Services sold within the Region                          0             0             0        500000             0        500000
+7588    Other sundry income                                      0             0             0         50000             0         50000
+        TOTAL                                                    0             0        690000        690000        640000        640000
+balanced: yes
+
+
+PROFIT AND LOSS, 2026-01-01 to 2026-03-31, whole business, XAF
+
+Income
+  70      Sales                                              2090368
+    701     Sales of goods                                   1590368
+      7011    Sales of goods within the Region               1590368
+    706     Services sold                                     500000
+      7061    Services sold within the Region                 500000
+  75      Other income                                         50000
+    758     Sundry income                                      50000
+      7588    Other sundry income                              50000
+  total                                                      2140368
+
+Expenses
+  60      Purchases and changes in stock                      600000
+    601     Purchases of goods for resale                     600000
+      6011    Purchases of goods within the Region            600000
+  total                                                       600000
+
+  result                                                     1540368
+
+
+PROFIT AND LOSS, 2026-03-01 to 2026-03-31, branch A, XAF
+
+Income
+  70      Sales                                               590368
+    701     Sales of goods                                    590368
+      7011    Sales of goods within the Region                590368
+  total                                                       590368
+
+Expenses
+  total                                                            0
+
+  result                                                      590368
+
+
+BALANCE SHEET at 2026-03-31, whole business, XAF
+
+Assets
+  411     Trade receivables                                  1245964
+  445     Recoverable VAT                                      60000
+    4452    Recoverable VAT on purchases                       60000
+  52      Banks                                              5570000
+    521     Local banks                                      5570000
+  total                                                      6875964
+
+Liabilities
+  443     VAT charged                                         335596
+    4431    VAT charged on sales                              335596
+  total                                                       335596
+
+Equity
+  10      Capital                                            5000000
+    101     Share capital                                    5000000
+  total                                                      5000000
+  result not yet closed                                      1540368
+
+  total assets                                               6875964
+  total liabilities and equity                               6875964
+balanced: yes
+
+
+ACCOUNT STATEMENT, 2026-03-01 to 2026-03-31, whole business, XAF
+
+521 Local banks
+  opening                                                                                    5000000
+  2026-03-03 BANK-000001       A journal.manual                  1180000             0       6180000
+  2026-03-10 BANK-000002       B journal.manual                    50000             0       6230000
+  2026-03-12 PURCHASES-000002  A journal.manual                        0         25000       6205000
+  2026-03-14 PURCHASES-000003  A journal.reversal                  25000             0       6230000
+  2026-03-18 BANK-000003       A journal.manual                        0        660000       5570000
+  total and closing                                              1255000        685000       5570000
+
+
+ACCOUNT STATEMENT, 2026-01-01 to 2026-03-31, whole business, XAF
+
+411 Trade receivables
+  opening                                                                                          0
+  2026-01-20 SALES-000001      A sales.invoice                   1180000             0       1180000
+  2026-02-25 SALES-000002      B sales.invoice                    590000             0       1770000
+  2026-03-03 BANK-000001       A journal.manual                        0       1180000        590000
+  2026-03-08 SALES-000003      A sales.invoice                    655964             0       1245964
+  total and closing                                              2425964       1180000       1245964

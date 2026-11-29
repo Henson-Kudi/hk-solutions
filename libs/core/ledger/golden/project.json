@@ -1,0 +1,30 @@
+{
+  "name": "core-ledger-golden",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/core/ledger/golden/src",
+  "projectType": "library",
+  "tags": ["scope:core", "type:test"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/libs/core/ledger/golden",
+        "main": "libs/core/ledger/golden/src/index.ts",
+        "tsConfig": "libs/core/ledger/golden/tsconfig.lib.json",
+        "assets": ["libs/core/ledger/golden/*.md"]
+      }
+    },
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        "{workspaceRoot}/tools/jest/**/*",
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}

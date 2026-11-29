@@ -1,11 +1,13 @@
 import type { Account } from '@hk/core/accounts/domain';
 import type {
+  AccountOpening,
   AccountTotal,
   EventRecord,
   FiscalYear,
   JournalEntry,
   JournalIntent,
   JournalType,
+  LedgerLine,
   Period,
   PeriodStatus,
   PostingExceptionReason,
@@ -154,6 +156,26 @@ export interface LedgerRepository {
     accountId?: string;
     through?: string;
   }): Promise<AccountTotal[]>;
+  /**
+   * The journal lines posted from one date to another, both included, by
+   * posting date, then journal number, then place in the journal.
+   * `accountId` and `branchId` keep one account's, one branch's.
+   */
+  listLines(filter: {
+    from: string;
+    to: string;
+    accountId?: string;
+    branchId?: string;
+  }): Promise<LedgerLine[]>;
+  /**
+   * What accounts held before a date: the sum of every line posted
+   * earlier, by account. Accounts with no earlier line are left out.
+   */
+  sumLinesBefore(filter: {
+    before: string;
+    accountId?: string;
+    branchId?: string;
+  }): Promise<AccountOpening[]>;
 }
 
 /** What a business's country, settings and clock say about its books. */

@@ -30,6 +30,9 @@
  *   type:app             anything under apps/
  *   type:port            a core lib that defines a provider port (core/payments)
  *   type:adapter         a provider adapter (core/payments-mtn, ...)
+ *   type:test            a lib of tests only, which nothing imports. With
+ *                        scope:core and no layer it may use core and the
+ *                        real country packs together (core/ledger/golden).
  *   app:<name>           gateway, migrator, core, <product>, web, desktop, ...
  *
  * How the rules combine: every rule whose source tag a project carries must be

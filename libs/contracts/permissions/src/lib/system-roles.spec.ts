@@ -143,6 +143,7 @@ describe('system roles', () => {
       'journals',
       'payroll_runs',
       'periods',
+      'reports',
     ]);
     expect(has('external_accountant', 'journals:reverse')).toBe(false);
     expect(has('external_accountant', 'invoices:create')).toBe(false);

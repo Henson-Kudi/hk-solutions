@@ -4,6 +4,7 @@ import {
   createTestChartReader,
   createTestLedgerProfiles,
   ledgerRepositoryConformance,
+  ledgerReportsConformance,
   type Actor,
   type BusinessScope,
   type LedgerStorageSubject,
@@ -108,6 +109,12 @@ describeWithPostgres('the ledger on PostgreSQL', () => {
 
   describe('PgLedgerRepository conformance', () => {
     for (const testCase of ledgerRepositoryConformance) {
+      it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
+  describe('PgLedgerRepository reads lines for reports', () => {
+    for (const testCase of ledgerReportsConformance) {
       it(testCase.name, () => testCase.run(storage));
     }
   });
