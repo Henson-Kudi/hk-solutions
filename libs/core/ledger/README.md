@@ -4,11 +4,11 @@ The books of a business: journals, the posting engine that makes them from what 
 happened, fiscal periods, and reversal. Plan section 8.5.
 
 > **Status: implemented, not yet wired.** This is a money-path row (plan rows 3.5 and 3.6 ⚑).
-> The failure-path tests of each part merged before its code (PRs 46 and 48) and now pass.
+> The failure-path tests of each part merged before its code (PRs 46, 48 and 50) and now pass.
 > Nothing calls it yet: the server must first provide the ports and apply
-> `ledgerIntegrityStatements` with the tables. Still to come in row 3.6: FX revaluation, and the
-> ledger behind `core/accounts`' `AccountLedger` port. Decisions and their reasons:
-> `docs/adr/0029` (the rules) and `docs/adr/0030` (the use cases and the storage).
+> `ledgerIntegrityStatements` with the tables. Decisions and their reasons: `docs/adr/0029`
+> (the rules), `docs/adr/0030` (the use cases and the storage) and `docs/adr/0031` (moving a
+> balance, and revaluing foreign money).
 
 Changes here need Henson's line-by-line review.
 
@@ -201,10 +201,9 @@ Tables: `fiscal_years`, `periods`, `journals`, `journal_lines`, `posting_excepti
     exemption.
 11. **The audit trail never carries an amount.**
 
-## Reclass and revaluation (contract; not implemented yet)
+## Reclass and revaluation
 
-The last part of plan row 3.6. Every function below has its final signature and throws, and
-its failure-path tests are marked `it.failing`: `domain/src/lib/closing.failure.spec.ts`,
+The last part of plan row 3.6. Its failure-path tests: `domain/src/lib/closing.failure.spec.ts`,
 `application/src/lib/closing.failure.spec.ts`, `application/src/lib/closing-conformance.ts` and
 `infra-pg/src/lib/pg-closing.failure.spec.ts`.
 
@@ -215,7 +214,33 @@ its failure-path tests are marked `it.failing`: `domain/src/lib/closing.failure.
 | `createAccountLedger`: the ledger as `core/accounts` asks for it           | `application`             |
 | the `revalue` use case                                                     | `application`             |
 
-### What these failure-path tests pin, for review
+Giving the chart of accounts its ledger, where the server is put together:
+
+```ts
+const chart = createChartOfAccounts({
+  accounts,
+  unitOfWork,
+  profiles,
+  gate,
+  audit,
+  newId,
+  ledger: createAccountLedger({
+    ledger: ledgerRepository,
+    chart: { chart: () => accounts.list() },
+    profiles: ledgerProfiles,
+    newId,
+    today, // the date where the business is
+  }),
+});
+```
+
+Revaluing at a month-end:
+
+```ts
+await ledger.revalue({ scope, actor, asOf: '2026-03-31', rates: { EUR: '655.957' }, requestId });
+```
+
+### What these failure-path tests pin
 
 1. **An account holds nothing** when, in every currency, its debits equal its credits and
    nothing is left in the documents' money. Branches are taken together.
@@ -249,7 +274,6 @@ its failure-path tests are marked `it.failing`: `domain/src/lib/closing.failure.
 
 ## Not here yet
 
-- The implementation of reclass and revaluation (next PR).
 - Where exchange rates come from: `revalue` is given them.
 - An event on the outbox when a journal is posted (`core.journal.posted`): with the other
   outbox work, in row 3.11.

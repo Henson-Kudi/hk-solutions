@@ -5,6 +5,7 @@ import {
   planFiscalYear,
   planPeriodStatus,
   planPosting,
+  planRevaluation,
   planReversal,
   validateJournal,
   type FiscalYear,
@@ -18,7 +19,7 @@ import {
   type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
 import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
+import { storeJournal } from './store-journal';
 import type {
   AccountBalance,
   Actor,
@@ -300,17 +301,8 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     };
   };
 
-  /** Gives a planned journal its id and number, stores it, and reads it back. */
-  const store = async (draft: JournalDraft): Promise<JournalEntry> => {
-    const entry: JournalEntry = {
-      ...draft,
-      id: newId(),
-      number: await ledger.nextJournalNumber(draft.journalType),
-      status: 'POSTED',
-    };
-    await ledger.insertJournal(entry);
-    return (await ledger.findJournal(entry.id)) ?? entry;
-  };
+  const store = (draft: JournalDraft): Promise<JournalEntry> =>
+    storeJournal(ledger, newId, draft);
 
   const record = async (
     input: InBusiness,
@@ -698,9 +690,70 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     return differences;
   };
 
+  const revalue: LedgerService['revalue'] = (input) =>
+    wholeBusiness(input, LEDGER_PERMISSIONS.createJournals, async () => {
+      const requestId = requestIdOf(input.requestId);
+      // Nothing may be posted between reading what is held and revaluing it.
+      await ledger.lockCalendar('write');
+      const { context, profile } = await contextFor(
+        may(input.actor, LEDGER_PERMISSIONS.softClosePeriods),
+      );
+      if (!profile.revaluation) {
+        throw failure(
+          LEDGER_ERRORS.REVALUATION_INVALID,
+          'This business is not set up to revalue foreign money.',
+          'validation',
+          { reason: 'not_configured', subject: null },
+        );
+      }
+      const asOf = typeof input.asOf === 'string' ? input.asOf : '';
+      const plan = planRevaluation(
+        // Through the day asked: later periods are not part of it.
+        /^\d{4}-\d{2}-\d{2}$/.test(asOf)
+          ? await ledger.sumBalances({ through: asOf })
+          : [],
+        {
+          asOf: input.asOf,
+          rates: input.rates,
+          requestId,
+          classes: profile.revaluation,
+          rounding: profile.rounding,
+        },
+        context,
+      );
+      if (!plan.ok) throw plan.error;
+
+      const journals: JournalEntry[] = [];
+      let replayed = false;
+      for (const draft of plan.value) {
+        // A request id posts each currency's journal once.
+        const existing = await replayOf(draft.source.eventId);
+        if (existing) {
+          journals.push(existing);
+          replayed = true;
+          continue;
+        }
+        const journal = await store(draft);
+        journals.push(journal);
+        await record(
+          input,
+          'create',
+          { type: 'core.journal', id: journal.id },
+          {
+            number: journal.number,
+            journalType: journal.journalType,
+            postingDate: journal.postingDate,
+            currency: journal.currency,
+            lines: journal.lines.length,
+            revaluation: true,
+          },
+        );
+      }
+      return { journals, replayed };
+    });
+
   return {
-    // Not implemented yet: its failure-path tests come first.
-    revalue: async () => notImplemented(),
+    revalue,
     postEvent,
     retryException,
     postManualJournal,

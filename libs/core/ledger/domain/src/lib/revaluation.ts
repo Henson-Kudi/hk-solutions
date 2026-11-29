@@ -1,7 +1,25 @@
-import type { Result, RoundingMode } from '@hk/platform/universal';
-import type { JournalDraft, LedgerContext } from './journal';
-import { notImplemented } from './not-implemented';
-import type { AccountTotal } from './totals';
+import { accountById, accountWithRole } from '@hk/core/accounts/domain';
+import type { SystemRole } from '@hk/country-packs/kernel';
+import {
+  Decimal,
+  DomainError,
+  err,
+  minorUnitsOf,
+  ok,
+  parseCurrencyCode,
+  parseLocalDate,
+  type Result,
+  type RoundingMode,
+} from '@hk/platform/universal';
+import { LEDGER_ERRORS } from './errors';
+import {
+  validateJournal,
+  type JournalDraft,
+  type JournalLine,
+  type LedgerContext,
+} from './journal';
+import { judgePostingDate } from './periods';
+import { netOf, type AccountTotal } from './totals';
 
 /**
  * Revaluing what a business holds in foreign money.
@@ -22,6 +40,13 @@ export interface RevaluationClasses {
   financial: readonly string[];
 }
 
+type FxClass = keyof RevaluationClasses;
+
+const ROLES: Record<FxClass, { gain: SystemRole; loss: SystemRole }> = {
+  trade: { gain: 'fx.gain.trade', loss: 'fx.loss.trade' },
+  financial: { gain: 'fx.gain.financial', loss: 'fx.loss.financial' },
+};
+
 /**
  * Plans the journals that bring balances in foreign money to a rate: one
  * per currency.
@@ -36,7 +61,7 @@ export interface RevaluationClasses {
  * Revaluing twice at the same rate changes nothing the second time: there
  * is no difference left.
  */
-export const planRevaluation: (
+export const planRevaluation = (
   totals: readonly AccountTotal[],
   input: {
     /** The last day of a period. */
@@ -49,4 +74,161 @@ export const planRevaluation: (
     rounding?: RoundingMode;
   },
   context: LedgerContext,
-) => Result<JournalDraft[]> = () => notImplemented();
+): Result<JournalDraft[]> => {
+  const invalid = (reason: string, subject: string | null = null) =>
+    err(
+      new DomainError(
+        LEDGER_ERRORS.REVALUATION_INVALID,
+        'The balances cannot be revalued this way.',
+        { details: { reason, subject } },
+      ),
+    );
+  if (typeof input.requestId !== 'string' || input.requestId.trim() === '') {
+    return invalid('request_missing');
+  }
+  const asOf =
+    typeof input.asOf === 'string' ? parseLocalDate(input.asOf) : null;
+  if (!asOf || !asOf.ok) return invalid('date_invalid');
+  const period = judgePostingDate(asOf.value, context).period;
+  if (!period) {
+    // Even with nothing to revalue: the date has to be one of the books'.
+    return err(
+      new DomainError(
+        LEDGER_ERRORS.PERIOD_NOT_FOUND,
+        'No period holds this date.',
+      ),
+    );
+  }
+  // A revaluation states the books at the end of a period.
+  if (period.endDate !== asOf.value) return invalid('not_period_end');
+
+  const functional = parseCurrencyCode(context.functionalCurrency);
+  if (!functional.ok) return invalid('currency_invalid');
+  const scale = minorUnitsOf(functional.value);
+  const mode = input.rounding ?? 'HALF_EVEN';
+
+  if (
+    typeof input.rates !== 'object' ||
+    input.rates === null ||
+    Array.isArray(input.rates)
+  ) {
+    return invalid('rates_invalid');
+  }
+  const rates = new Map<string, Decimal>();
+  for (const [currency, value] of Object.entries(input.rates)) {
+    const code = parseCurrencyCode(currency);
+    const rate = typeof value === 'string' ? Decimal.parse(value) : null;
+    if (
+      !code.ok ||
+      !rate ||
+      !rate.ok ||
+      !rate.value.isPositive() ||
+      // The books' own currency has no rate: it is worth itself.
+      code.value === functional.value
+    ) {
+      return invalid('rates_invalid', currency);
+    }
+    rates.set(code.value, rate.value);
+  }
+
+  const classOf = (subtype: string): FxClass | null =>
+    input.classes.trade.includes(subtype)
+      ? 'trade'
+      : input.classes.financial.includes(subtype)
+        ? 'financial'
+        : null;
+
+  const drafts: JournalDraft[] = [];
+  const currencies = [
+    ...new Set(
+      totals
+        .map((total) => total.currency)
+        .filter((currency) => currency !== functional.value),
+    ),
+  ].sort();
+
+  for (const currency of currencies) {
+    const lines: JournalLine[] = [];
+    // The other side, by branch, class and direction.
+    const counter = new Map<
+      string,
+      { branchId: string; role: SystemRole; gain: boolean; amount: Decimal }
+    >();
+    const ofCurrency = totals
+      .filter((total) => total.currency === currency)
+      .sort((a, b) =>
+        `${a.accountId}|${a.branchId}` < `${b.accountId}|${b.branchId}`
+          ? -1
+          : 1,
+      );
+    for (const total of ofCurrency) {
+      const account = accountById(context.chart, total.accountId);
+      const fxClass = account ? classOf(account.subtype) : null;
+      if (!account || !fxClass) continue;
+      const held = Decimal.from(total.amountTxn);
+      const booked = netOf(total);
+      if (held.isZero() && booked.isZero()) continue;
+
+      const rate = rates.get(currency);
+      if (!rate) return invalid('rate_missing', currency);
+      const difference = held.times(rate).round(scale, mode).minus(booked);
+      if (difference.isZero()) continue;
+
+      // Worth more than booked: a debit on the account, and a gain.
+      const gain = difference.isPositive();
+      const amount = difference.abs();
+      lines.push({
+        accountId: account.id,
+        debit: gain ? amount.toFixed(scale) : '0',
+        credit: gain ? '0' : amount.toFixed(scale),
+        // Nothing changes in the foreign money itself.
+        amountTxn: '0',
+        branchId: total.branchId,
+      });
+      const role = gain ? ROLES[fxClass].gain : ROLES[fxClass].loss;
+      const key = `${total.branchId}|${role}`;
+      const sum = counter.get(key);
+      counter.set(key, {
+        branchId: total.branchId,
+        role,
+        gain,
+        amount: (sum?.amount ?? Decimal.ZERO).plus(amount),
+      });
+    }
+    if (lines.length === 0) continue;
+
+    for (const key of [...counter.keys()].sort()) {
+      const side = counter.get(key);
+      if (!side) continue;
+      const account = accountWithRole(context.chart, side.role);
+      if (!account) return invalid('role_unheld', side.role);
+      lines.push({
+        accountId: account.id,
+        debit: side.gain ? '0' : side.amount.toFixed(scale),
+        credit: side.gain ? side.amount.toFixed(scale) : '0',
+        amountTxn: '0',
+        branchId: side.branchId,
+      });
+    }
+
+    const draft: JournalDraft = {
+      journalType: 'FX',
+      postingDate: asOf.value,
+      documentDate: asOf.value,
+      periodId: period.id,
+      source: {
+        product: 'core',
+        documentType: 'fx.revaluation',
+        documentId: asOf.value,
+        eventId: `${input.requestId}:${currency}`,
+      },
+      currency,
+      exchangeRate: (rates.get(currency) as Decimal).toString(),
+      lines,
+    };
+    const checked = validateJournal(draft, context);
+    if (!checked.ok) return checked;
+    drafts.push(checked.value);
+  }
+  return ok(drafts);
+};
