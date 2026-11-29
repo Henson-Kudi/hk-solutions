@@ -3,10 +3,10 @@
 The books of a business: journals, the posting engine that makes them from what products say
 happened, fiscal periods, and reversal. Plan section 8.5.
 
-> **Status: the rules are implemented; nothing is stored yet.** The failure-path tests were
-> merged first (plan row 3.5, PR 46) and now pass. Use cases, storage, balances and FX
-> revaluation are the rest of row 3.6, each with its failure-path tests first. Decisions and
-> their reasons: `docs/adr/0029`.
+> **Status: the rules are implemented. The use cases and the storage are a contract and
+> failure-path tests only.** `domain` is done (PRs 46 and 47, `docs/adr/0029`). In
+> `application` and `infra-pg` every function has its final signature and throws, the tables
+> have their columns and nothing else, and the tests are marked `it.failing`.
 
 Changes here need Henson's line-by-line review.
 
@@ -121,12 +121,73 @@ fail the checks above.
     The guarantee itself (two deliveries at the same moment) is the storage's, and its tests come
     with it.
 
+## Use cases and storage (contract; not implemented yet)
+
+`application` holds the use cases, `infra-pg` the tables and their repository. None of it runs
+offline: the books are kept on the server.
+
+| Use case                                           | Who                 | Permission                                                               |
+| -------------------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
+| `postEvent`                                        | an event's consumer | none: it is not a person                                                 |
+| `retryException`                                   | a person            | `journals:create`                                                        |
+| `postManualJournal`                                | a person            | `journals:create`                                                        |
+| `reverseJournal`                                   | a person            | `journals:reverse`                                                       |
+| `openFiscalYear`                                   | a person            | `periods:close`                                                          |
+| `changePeriodStatus`                               | a person            | `periods:soft_close`, `periods:close` or `periods:reopen`, by the change |
+| `getJournal`, `listBalances`, `listOpenExceptions` | a person            | `journals:view`                                                          |
+| `listPeriods`                                      | a person            | `periods:view`                                                           |
+| `verifyBalances`, `rebuildBalances`                | the nightly job     | none                                                                     |
+
+What the ledger needs from elsewhere comes through ports: `ChartReader` (the chart, read in the
+same transaction), `LedgerProfiles` (functional currency, posting rules, lock date, whether to
+move postings out of closed periods), `BusinessGate` and `LedgerAudit`.
+
+Tables: `fiscal_years`, `periods`, `journals`, `journal_lines`, `posting_exceptions`,
+`account_balances`, `journal_sequences`.
+
+### What the failure-path tests pin, for review
+
+`application/src/lib/ledger.failure.spec.ts`, `application/src/lib/conformance.ts` and
+`infra-pg/src/lib/pg-ledger.failure.spec.ts`.
+
+1. **An event is posted once.** A second delivery gives "duplicate" and the first journal's id,
+   uses no number and touches no balance, also when five deliveries arrive at the same moment.
+   The event's id is what counts: the same id with other contents is still not posted again.
+2. **An event that cannot be posted is kept**, as a posting exception holding what it asked
+   for, and `postEvent` succeeds. A redelivery while the exception is open does not retry it:
+   an accountant does, with `retryException`.
+3. **A journal, its lines, its number and its balances are stored together or not at all.**
+   Numbers have no gaps: a posting that fails gives its number back.
+4. **Balances are kept in the same transaction**, by account, period, branch and currency.
+   `verifyBalances` compares them with the lines and says where they differ; `rebuildBalances`
+   puts them right from the lines alone.
+5. **A period cannot close under a posting.** Posting holds the business's calendar for
+   reading, closing for writing: a close waits for postings under way, and no journal lands in
+   a period after it has closed.
+6. **A request sent twice is done once**: a manual journal and a reversal carry a request id.
+   An id used for one thing cannot be used for another.
+7. **Who may do what.** The table above. One permission does not stretch to another. Someone
+   limited to branches enters and reverses only journals whose every line is theirs, is not
+   told that other journals exist, and does not get the business's balances or exceptions.
+8. **A period being closed** takes a manual journal only from someone who holds
+   `periods:soft_close`, and never an event. **The lock date** refuses everyone.
+9. **Journals are written once.** The app role has no UPDATE or DELETE on `journals` and
+   `journal_lines`, and a trigger refuses, at commit, a journal of fewer than two lines or
+   whose debits and credits differ, whatever code wrote it (`ledgerIntegrityStatements`).
+10. **The tables are a second wall**: one journal per event, one reversal per journal, one
+    number once, a period and a reversed journal of the same business, a line on exactly one
+    side, a check on every field with a fixed set of values, and row-level security with no
+    exemption.
+11. **The audit trail never carries an amount.**
+
 ## Not here yet
 
 Row 3.6 is large. As with the chart of accounts, each part gets its failure-path tests first.
 
-- Use cases and storage: journals and their numbering, posting exceptions, the inbox that makes
-  an event post once, balances kept in the same transaction and their nightly rebuild.
+- The implementation of the use cases and the storage (next PR).
+- An event on the outbox when a journal is posted (`core.journal.posted`): with the other
+  outbox work, in row 3.11.
+- A business's own changes to its posting rules: the rules come from `LedgerProfiles`.
 - FX revaluation.
 - The ledger behind `core/accounts`' `AccountLedger` port (has postings, balance is zero, the
   reclass journal).
