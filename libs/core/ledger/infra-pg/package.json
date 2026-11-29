@@ -10,6 +10,7 @@
     "@hk/core/ledger/domain": "0.0.1",
     "@hk/core/ledger/application": "0.0.1",
     "@hk/platform/db": "0.0.1",
+    "@hk/platform/universal": "0.0.1",
     "drizzle-orm": "^0.45.4"
   }
 }

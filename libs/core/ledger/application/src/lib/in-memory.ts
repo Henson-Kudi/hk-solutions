@@ -1,13 +1,15 @@
 import type { Account } from '@hk/core/accounts/domain';
 import {
+  LEDGER_ERRORS,
   TEST_FUNCTIONAL_CURRENCY,
   TEST_POSTING_RULES,
   createTestLedgerChart,
+  type FiscalYear,
   type JournalEntry,
   type JournalLine,
+  type Period,
 } from '@hk/core/ledger/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
-import { notImplemented } from './not-implemented';
 import type {
   AccountBalance,
   Actor,
@@ -20,6 +22,7 @@ import type {
   LedgerProfiles,
   LedgerRepository,
   LedgerUnitOfWork,
+  StoredException,
 } from './ports';
 
 /**
@@ -30,6 +33,28 @@ import type {
  * inside `unitOfWork.tenant`, a unit of work that fails leaves nothing
  * behind, and what the table's indexes and triggers refuse is refused here.
  */
+
+const keyOf = (scope: BusinessScope): string =>
+  `${scope.tenantId}/${scope.businessId}`;
+
+const conflict = (code: string, message: string): DomainError =>
+  new DomainError(code, message, { kind: 'conflict' });
+
+const eventDuplicate = (): DomainError =>
+  conflict(
+    LEDGER_ERRORS.EVENT_DUPLICATE,
+    'The ledger already holds something for this event.',
+  );
+
+const journalInvalid = (kind: string): DomainError =>
+  new DomainError(
+    LEDGER_ERRORS.JOURNAL_INVALID,
+    'The journal cannot be stored.',
+    {
+      kind: 'invariant',
+      details: { kind, line: null, count: 1 },
+    },
+  );
 
 /** A decimal in its shortest form: what every storage gives back. */
 export const canonical = (amount: string): string =>
@@ -122,13 +147,280 @@ export const addBalances = (
   return [...sums.values()].sort(byBalanceKey);
 };
 
+interface Books {
+  years: FiscalYear[];
+  periods: Period[];
+  journals: JournalEntry[];
+  exceptions: StoredException[];
+  balances: AccountBalance[];
+  sequences: Record<string, number>;
+}
+
 export interface InMemoryLedgerStore {
   ledger: LedgerRepository;
   unitOfWork: LedgerUnitOfWork;
 }
 
-export const createInMemoryLedgerStore: () => InMemoryLedgerStore = () =>
-  notImplemented();
+export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
+  let books: Record<string, Books> = {};
+  let place: BusinessScope | null = null;
+
+  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+  const here = (what: string): Books => {
+    if (!place) {
+      throw new DomainError(
+        'TRANSACTION_MISSING',
+        `${what} was used outside a unit of work.`,
+        { kind: 'invariant' },
+      );
+    }
+    return (books[keyOf(place)] ??= {
+      years: [],
+      periods: [],
+      journals: [],
+      exceptions: [],
+      balances: [],
+      sequences: {},
+    });
+  };
+
+  const overlaps = (
+    a: { startDate: string; endDate: string },
+    b: { startDate: string; endDate: string },
+  ): boolean => a.startDate <= b.endDate && b.startDate <= a.endDate;
+
+  const ledger: LedgerRepository = {
+    listFiscalYears: async () =>
+      copy(here('listFiscalYears').years).sort((a, b) =>
+        a.startDate < b.startDate ? -1 : 1,
+      ),
+    listPeriods: async () =>
+      copy(here('listPeriods').periods).sort((a, b) =>
+        a.startDate < b.startDate ? -1 : 1,
+      ),
+    insertFiscalYear: async (year, periods) => {
+      const stored = here('insertFiscalYear');
+      const invalid = () =>
+        conflict(
+          LEDGER_ERRORS.FISCAL_YEAR_INVALID,
+          'The fiscal year overlaps one that exists.',
+        );
+      if (
+        stored.years.some((item) => item.id === year.id || overlaps(item, year))
+      ) {
+        throw invalid();
+      }
+      const all = [...stored.periods, ...periods];
+      for (const [index, period] of all.entries()) {
+        if (
+          all.some(
+            (other, at) =>
+              at !== index &&
+              (other.id === period.id || overlaps(other, period)),
+          )
+        ) {
+          throw invalid();
+        }
+      }
+      stored.years.push(copy(year));
+      stored.periods.push(...copy([...periods]));
+    },
+    updatePeriodStatus: async (periodId, status) => {
+      const period = here('updatePeriodStatus').periods.find(
+        (item) => item.id === periodId,
+      );
+      if (!period) {
+        throw new DomainError(
+          LEDGER_ERRORS.PERIOD_NOT_FOUND,
+          'The period was not found.',
+          { kind: 'not-found' },
+        );
+      }
+      period.status = status;
+    },
+    // One thing runs at a time here: there is nobody to keep waiting.
+    lockCalendar: async () => {
+      here('lockCalendar');
+    },
+    lockEvent: async () => {
+      here('lockEvent');
+    },
+    findEvent: async (eventId) => {
+      const stored = here('findEvent');
+      const journal = stored.journals.find(
+        (item) => item.source.eventId === eventId,
+      );
+      if (journal) return { status: 'posted', journalId: journal.id };
+      const exception = stored.exceptions.find(
+        (item) => item.eventId === eventId,
+      );
+      return exception
+        ? { status: 'exception', exceptionId: exception.id }
+        : null;
+    },
+    nextJournalNumber: async (journalType) => {
+      const stored = here('nextJournalNumber');
+      const next = (stored.sequences[journalType] ?? 0) + 1;
+      stored.sequences[journalType] = next;
+      return `${journalType}-${String(next).padStart(6, '0')}`;
+    },
+    insertJournal: async (journal) => {
+      const stored = here('insertJournal');
+      if (
+        stored.journals.some(
+          (item) => item.source.eventId === journal.source.eventId,
+        )
+      ) {
+        throw eventDuplicate();
+      }
+      if (
+        journal.reversalOf !== undefined &&
+        stored.journals.some((item) => item.reversalOf === journal.reversalOf)
+      ) {
+        throw conflict(
+          LEDGER_ERRORS.ALREADY_REVERSED,
+          'This journal has already been reversed.',
+        );
+      }
+      if (
+        stored.journals.some(
+          (item) => item.id === journal.id || item.number === journal.number,
+        )
+      ) {
+        throw journalInvalid('number_taken');
+      }
+      if (!stored.periods.some((period) => period.id === journal.periodId)) {
+        throw journalInvalid('period_missing');
+      }
+      if (
+        journal.reversalOf !== undefined &&
+        !stored.journals.some((item) => item.id === journal.reversalOf)
+      ) {
+        throw journalInvalid('reversal_missing');
+      }
+      let debits = Decimal.ZERO;
+      let credits = Decimal.ZERO;
+      for (const line of journal.lines) {
+        const debit = Decimal.from(line.debit);
+        const credit = Decimal.from(line.credit);
+        if (
+          debit.isNegative() ||
+          credit.isNegative() ||
+          debit.isPositive() === credit.isPositive()
+        ) {
+          throw journalInvalid('one_side_only');
+        }
+        debits = debits.plus(debit);
+        credits = credits.plus(credit);
+      }
+      if (journal.lines.length < 2 || !debits.equals(credits)) {
+        throw journalInvalid('unbalanced');
+      }
+      const entry = canonicalJournal(copy(journal));
+      stored.journals.push(entry);
+      stored.balances = addBalances(stored.balances, balancesOf([entry]));
+    },
+    findJournal: async (journalId) =>
+      copy(
+        here('findJournal').journals.find((item) => item.id === journalId) ??
+          null,
+      ),
+    findReversalOf: async (journalId) =>
+      here('findReversalOf').journals.find(
+        (item) => item.reversalOf === journalId,
+      )?.id ?? null,
+    hasPostings: async (accountId) =>
+      here('hasPostings').journals.some((journal) =>
+        journal.lines.some((line) => line.accountId === accountId),
+      ),
+    insertException: async (exception) => {
+      const stored = here('insertException');
+      if (
+        stored.exceptions.some(
+          (item) =>
+            item.id === exception.id || item.eventId === exception.eventId,
+        ) ||
+        stored.journals.some(
+          (item) => item.source.eventId === exception.eventId,
+        )
+      ) {
+        throw eventDuplicate();
+      }
+      stored.exceptions.push(copy(exception));
+    },
+    findException: async (exceptionId) =>
+      copy(
+        here('findException').exceptions.find(
+          (item) => item.id === exceptionId,
+        ) ?? null,
+      ),
+    listOpenExceptions: async () =>
+      copy(
+        here('listOpenExceptions').exceptions.filter(
+          (item) => item.status === 'OPEN',
+        ),
+      ),
+    updateException: async (exception) => {
+      const stored = here('updateException');
+      const at = stored.exceptions.findIndex(
+        (item) => item.id === exception.id,
+      );
+      const current = stored.exceptions[at];
+      if (!current) {
+        throw new DomainError(
+          LEDGER_ERRORS.EXCEPTION_NOT_FOUND,
+          'The posting exception was not found.',
+          { kind: 'not-found' },
+        );
+      }
+      // The event and what it asked for are not an update's to change.
+      stored.exceptions[at] = {
+        ...current,
+        reason: exception.reason,
+        line: exception.line,
+        subject: exception.subject,
+        status: exception.status,
+        journalId: exception.journalId,
+        attempts: exception.attempts,
+      };
+    },
+    listBalances: async () =>
+      copy(here('listBalances').balances).sort(byBalanceKey),
+    computeBalances: async () => balancesOf(here('computeBalances').journals),
+    replaceBalances: async (balances) => {
+      here('replaceBalances').balances = copy([...balances]).sort(byBalanceKey);
+    },
+  };
+
+  const unitOfWork: LedgerUnitOfWork = {
+    tenant: async (scope, action) => {
+      if (place) {
+        if (keyOf(place) !== keyOf(scope)) {
+          throw new DomainError(
+            'TRANSACTION_KIND_MISMATCH',
+            'A unit of work for another business is already open.',
+            { kind: 'invariant' },
+          );
+        }
+        return action();
+      }
+      const before = copy(books);
+      place = scope;
+      try {
+        return await action();
+      } catch (error) {
+        // Like a transaction: nothing the failed action did remains.
+        books = before;
+        throw error;
+      } finally {
+        place = null;
+      }
+    },
+  };
+
+  return { ledger, unitOfWork };
+};
 
 /** The made-up rules and currency of core/ledger/domain, FOR TESTS. */
 export const TEST_LEDGER_PROFILE: LedgerProfile = {

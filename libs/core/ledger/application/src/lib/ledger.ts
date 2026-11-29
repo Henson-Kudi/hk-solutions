@@ -1,13 +1,23 @@
-import type {
-  FiscalYear,
-  JournalEntry,
-  JournalIntent,
-  JournalLine,
-  JournalType,
-  Period,
-  PostingExceptionReason,
+import {
+  LEDGER_ERRORS,
+  judgeEvent,
+  judgePostingDate,
+  planFiscalYear,
+  planPeriodStatus,
+  planPosting,
+  planReversal,
+  validateJournal,
+  type FiscalYear,
+  type JournalDraft,
+  type JournalEntry,
+  type JournalIntent,
+  type JournalLine,
+  type JournalType,
+  type LedgerContext,
+  type Period,
+  type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
-import { notImplemented } from './not-implemented';
+import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
 import type {
   AccountBalance,
   Actor,
@@ -66,6 +76,9 @@ export const LEDGER_PERMISSIONS = {
   closePeriods: 'periods:close',
   reopenPeriods: 'periods:reopen',
 } as const;
+
+type LedgerPermission =
+  (typeof LEDGER_PERMISSIONS)[keyof typeof LEDGER_PERMISSIONS];
 
 export interface LedgerOptions {
   ledger: LedgerRepository;
@@ -174,5 +187,536 @@ export interface LedgerService {
   }): Promise<{ balances: number }>;
 }
 
-export const createLedger: (options: LedgerOptions) => LedgerService = () =>
-  notImplemented();
+const failure = (
+  code: string,
+  message: string,
+  kind: DomainErrorKind,
+  details?: Record<string, string | number | boolean | null>,
+): DomainError => new DomainError(code, message, { kind, details });
+
+const denied = (): DomainError =>
+  failure(
+    LEDGER_ERRORS.ACCESS_DENIED,
+    'You do not have access to do this.',
+    'forbidden',
+  );
+
+const journalNotFound = (): DomainError =>
+  failure(
+    LEDGER_ERRORS.JOURNAL_NOT_FOUND,
+    'The journal was not found.',
+    'not-found',
+  );
+
+const usedForSomethingElse = (): DomainError =>
+  failure(
+    LEDGER_ERRORS.EVENT_DUPLICATE,
+    'This request id was used for something else.',
+    'conflict',
+  );
+
+const filled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
+
+const NUMBERS = { debit: '0', credit: '0', amountTxn: '0' };
+
+const keyOf = (balance: {
+  accountId: string;
+  periodId: string;
+  branchId: string;
+  currency: string;
+}): string =>
+  [
+    balance.accountId,
+    balance.periodId,
+    balance.branchId,
+    balance.currency,
+  ].join('|');
+
+export const createLedger = (options: LedgerOptions): LedgerService => {
+  const { ledger, chart, profiles, gate, unitOfWork, newId, audit } = options;
+
+  const may = (actor: Actor, needed: LedgerPermission): boolean =>
+    actor.isOwner || actor.permissions.includes(needed);
+
+  /** Runs `action` inside the business, for someone who may do it. */
+  const within = <T>(
+    input: InBusiness,
+    needed: LedgerPermission,
+    action: () => Promise<T>,
+  ): Promise<T> =>
+    unitOfWork.tenant(input.scope, async () => {
+      await gate.enter(input.actor);
+      if (!may(input.actor, needed)) throw denied();
+      return action();
+    });
+
+  /** Someone limited to branches touches only lines of their branches. */
+  const withinOwnBranches = (
+    actor: Actor,
+    lines: readonly { branchId: string }[],
+  ): void => {
+    const limitedTo = actor.branchIds ?? null;
+    if (
+      limitedTo !== null &&
+      lines.some((line) => !limitedTo.includes(line.branchId))
+    ) {
+      throw denied();
+    }
+  };
+
+  /** What every check of a journal needs, read inside the unit of work. */
+  const contextFor = async (
+    mayPostToSoftClosed: boolean,
+  ): Promise<{
+    context: LedgerContext;
+    profile: Awaited<ReturnType<LedgerProfiles['current']>>;
+  }> => {
+    const profile = await profiles.current();
+    return {
+      profile,
+      context: {
+        chart: await chart.chart(),
+        periods: await ledger.listPeriods(),
+        lockDate: profile.lockDate,
+        mayPostToSoftClosed,
+        functionalCurrency: profile.functionalCurrency,
+      },
+    };
+  };
+
+  /** Gives a planned journal its id and number, stores it, and reads it back. */
+  const store = async (draft: JournalDraft): Promise<JournalEntry> => {
+    const entry: JournalEntry = {
+      ...draft,
+      id: newId(),
+      number: await ledger.nextJournalNumber(draft.journalType),
+      status: 'POSTED',
+    };
+    await ledger.insertJournal(entry);
+    return (await ledger.findJournal(entry.id)) ?? entry;
+  };
+
+  const record = async (
+    input: InBusiness,
+    action: 'create' | 'update',
+    entity: { type: string; id: string },
+    details: Record<string, string | number | boolean | null>,
+  ): Promise<void> => {
+    await audit?.record(input.scope, {
+      actorUserId: input.actor.userId,
+      action,
+      entityType: entity.type,
+      entityId: entity.id,
+      details,
+    });
+  };
+
+  /**
+   * Plans and stores the journal of an intent, or its exception. The event
+   * is locked and nothing is held for it yet, or `retrying` is its open
+   * exception.
+   */
+  const post = async (
+    intent: JournalIntent,
+    retrying: StoredException | null,
+  ): Promise<PostEventResult> => {
+    // Many may post at once; none while a period is being closed.
+    await ledger.lockCalendar('read');
+    // An event is never an accountant: a period being closed refuses it.
+    const { context, profile } = await contextFor(false);
+    const outcome = planPosting(intent, {
+      ...context,
+      rules: profile.rules,
+      redirectClosedPeriods: profile.redirectClosedPeriods,
+      rounding: profile.rounding,
+    });
+
+    if (outcome.outcome === 'journal') {
+      const journal = await store(outcome.journal);
+      if (retrying) {
+        await ledger.updateException({
+          ...retrying,
+          status: 'RESOLVED',
+          journalId: journal.id,
+          attempts: retrying.attempts + 1,
+        });
+      }
+      return {
+        outcome: 'posted',
+        journal,
+        redirectedFrom: outcome.redirectedFrom,
+      };
+    }
+
+    const { reason, line, subject } = outcome.exception;
+    if (retrying) {
+      await ledger.updateException({
+        ...retrying,
+        reason,
+        line,
+        subject,
+        attempts: retrying.attempts + 1,
+      });
+      return { outcome: 'exception', exceptionId: retrying.id, reason };
+    }
+    const exception: StoredException = {
+      id: newId(),
+      eventId: intent.eventId,
+      eventType: String(intent.eventType),
+      reason,
+      line,
+      subject,
+      intent,
+      status: 'OPEN',
+      journalId: null,
+      attempts: 1,
+    };
+    await ledger.insertException(exception);
+    return { outcome: 'exception', exceptionId: exception.id, reason };
+  };
+
+  const postEvent: LedgerService['postEvent'] = async ({ scope, intent }) => {
+    if (!intent || !filled(intent.eventId)) {
+      // With no event id there is nothing to keep an exception under.
+      throw failure(
+        LEDGER_ERRORS.JOURNAL_INVALID,
+        'An event needs an id to be posted.',
+        'validation',
+        { kind: 'source_invalid', line: null, count: 1 },
+      );
+    }
+    return unitOfWork.tenant(scope, async () => {
+      await ledger.lockEvent(intent.eventId);
+      const existing = await ledger.findEvent(intent.eventId);
+      const verdict = judgeEvent(existing);
+      if (verdict.action === 'skip') {
+        return { outcome: 'duplicate', journalId: verdict.journalId };
+      }
+      if (verdict.action === 'retry') {
+        // Delivered again while its exception is open: an accountant
+        // retries it, a redelivery does not.
+        const open = await ledger.findException(verdict.exceptionId);
+        return {
+          outcome: 'exception',
+          exceptionId: verdict.exceptionId,
+          reason: open?.reason ?? 'intent_invalid',
+        };
+      }
+      return post(intent, null);
+    });
+  };
+
+  const retryException: LedgerService['retryException'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.createJournals, async () => {
+      const found = await ledger.findException(input.exceptionId);
+      if (!found) {
+        throw failure(
+          LEDGER_ERRORS.EXCEPTION_NOT_FOUND,
+          'The posting exception was not found.',
+          'not-found',
+        );
+      }
+      await ledger.lockEvent(found.eventId);
+      // Read again under the lock: someone else may have retried it.
+      const exception = (await ledger.findException(found.id)) ?? found;
+      if (exception.status === 'RESOLVED') {
+        throw failure(
+          LEDGER_ERRORS.EXCEPTION_RESOLVED,
+          'This posting exception is resolved: its event has been posted.',
+          'conflict',
+        );
+      }
+      const result = await post(exception.intent, exception);
+      await record(
+        input,
+        'update',
+        { type: 'core.posting_exception', id: exception.id },
+        {
+          outcome: result.outcome,
+          reason: result.outcome === 'exception' ? result.reason : null,
+        },
+      );
+      return result;
+    });
+
+  /** The journal a request already gave, when it is sent again. */
+  const replayOf = async (requestId: string): Promise<JournalEntry | null> => {
+    await ledger.lockEvent(requestId);
+    const existing = await ledger.findEvent(requestId);
+    if (existing?.status !== 'posted') return null;
+    return ledger.findJournal(existing.journalId);
+  };
+
+  const requestIdOf = (requestId: unknown): string => {
+    if (!filled(requestId)) {
+      throw failure(
+        LEDGER_ERRORS.JOURNAL_INVALID,
+        'A request to post needs an id.',
+        'validation',
+        { kind: 'source_invalid', line: null, count: 1 },
+      );
+    }
+    return requestId;
+  };
+
+  const postManualJournal: LedgerService['postManualJournal'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.createJournals, async () => {
+      const requestId = requestIdOf(input.requestId);
+      const lines = Array.isArray(input.journal?.lines)
+        ? input.journal.lines
+        : [];
+      withinOwnBranches(input.actor, lines);
+
+      const replayed = await replayOf(requestId);
+      if (replayed) {
+        // The id of an event or of a reversal is not a manual journal's.
+        if (replayed.source.documentType !== 'journal.manual') {
+          throw usedForSomethingElse();
+        }
+        return { journal: replayed, replayed: true };
+      }
+
+      await ledger.lockCalendar('read');
+      const { context } = await contextFor(
+        may(input.actor, LEDGER_PERMISSIONS.softClosePeriods),
+      );
+      const postingDate = String(input.journal.postingDate);
+      const draft: JournalDraft = {
+        journalType: input.journal.journalType,
+        postingDate,
+        documentDate: input.journal.documentDate ?? postingDate,
+        periodId: judgePostingDate(postingDate, context).period?.id ?? '',
+        source: {
+          product: 'core',
+          documentType: 'journal.manual',
+          documentId: requestId,
+          eventId: requestId,
+        },
+        currency: input.journal.currency,
+        exchangeRate: input.journal.exchangeRate,
+        lines,
+      };
+      const checked = validateJournal(draft, context);
+      if (!checked.ok) throw checked.error;
+
+      const journal = await store(checked.value);
+      await record(
+        input,
+        'create',
+        { type: 'core.journal', id: journal.id },
+        {
+          number: journal.number,
+          journalType: journal.journalType,
+          postingDate: journal.postingDate,
+          lines: journal.lines.length,
+          manual: true,
+        },
+      );
+      return { journal, replayed: false };
+    });
+
+  const reverseJournal: LedgerService['reverseJournal'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.reverseJournals, async () => {
+      const requestId = requestIdOf(input.requestId);
+      const original = await ledger.findJournal(input.journalId);
+      if (!original) throw journalNotFound();
+      withinOwnBranches(input.actor, original.lines);
+
+      const replayed = await replayOf(requestId);
+      if (replayed) {
+        // The same id cannot be used to reverse another journal.
+        if (replayed.reversalOf !== original.id) {
+          throw usedForSomethingElse();
+        }
+        return { journal: replayed, replayed: true };
+      }
+
+      await ledger.lockCalendar('read');
+      const { context } = await contextFor(
+        may(input.actor, LEDGER_PERMISSIONS.softClosePeriods),
+      );
+      const draft = planReversal(
+        original,
+        {
+          postingDate: input.postingDate,
+          eventId: requestId,
+          reversedBy: await ledger.findReversalOf(original.id),
+        },
+        context,
+      );
+      if (!draft.ok) throw draft.error;
+
+      const journal = await store(draft.value);
+      await record(
+        input,
+        'create',
+        { type: 'core.journal', id: journal.id },
+        {
+          number: journal.number,
+          journalType: journal.journalType,
+          postingDate: journal.postingDate,
+          reverses: original.number,
+        },
+      );
+      return { journal, replayed: false };
+    });
+
+  const openFiscalYear: LedgerService['openFiscalYear'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.closePeriods, async () => {
+      await ledger.lockCalendar('write');
+      const plan = planFiscalYear(await ledger.listFiscalYears(), {
+        startDate: input.startDate,
+        newId,
+      });
+      if (!plan.ok) throw plan.error;
+      await ledger.insertFiscalYear(plan.value.fiscalYear, plan.value.periods);
+      await record(
+        input,
+        'create',
+        { type: 'core.fiscal_year', id: plan.value.fiscalYear.id },
+        {
+          startDate: plan.value.fiscalYear.startDate,
+          endDate: plan.value.fiscalYear.endDate,
+        },
+      );
+      return plan.value;
+    });
+
+  const changePeriodStatus: LedgerService['changePeriodStatus'] = (input) =>
+    unitOfWork.tenant(input.scope, async () => {
+      await gate.enter(input.actor);
+      // Waits for every posting under way: none lands in a period after
+      // it has closed.
+      await ledger.lockCalendar('write');
+      const periods = await ledger.listPeriods();
+      const current = periods.find((period) => period.id === input.periodId);
+      // Which permission it takes depends on the change: closing,
+      // reopening a closed period, or anything between open and closing.
+      const needed: LedgerPermission =
+        input.to === 'CLOSED'
+          ? LEDGER_PERMISSIONS.closePeriods
+          : current?.status === 'CLOSED'
+            ? LEDGER_PERMISSIONS.reopenPeriods
+            : LEDGER_PERMISSIONS.softClosePeriods;
+      if (!may(input.actor, needed)) throw denied();
+
+      const plan = planPeriodStatus(periods, input.periodId, input.to);
+      if (!plan.ok) throw plan.error;
+      if (current && plan.value.status === current.status) return current;
+
+      await ledger.updatePeriodStatus(plan.value.id, plan.value.status);
+      await record(
+        input,
+        'update',
+        { type: 'core.period', id: plan.value.id },
+        {
+          startDate: plan.value.startDate,
+          from: current?.status ?? null,
+          to: plan.value.status,
+        },
+      );
+      return plan.value;
+    });
+
+  const getJournal: LedgerService['getJournal'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.viewJournals, async () => {
+      const journal = await ledger.findJournal(input.journalId);
+      if (!journal) throw journalNotFound();
+      const limitedTo = input.actor.branchIds ?? null;
+      // Someone limited to branches is not told about other branches'
+      // journals, not even that they exist.
+      if (
+        limitedTo !== null &&
+        journal.lines.some((line) => !limitedTo.includes(line.branchId))
+      ) {
+        throw journalNotFound();
+      }
+      return journal;
+    });
+
+  /** The business's own reading: not for someone limited to branches. */
+  const wholeBusiness = <T>(
+    input: InBusiness,
+    needed: LedgerPermission,
+    action: () => Promise<T>,
+  ): Promise<T> =>
+    within(input, needed, async () => {
+      if ((input.actor.branchIds ?? null) !== null) throw denied();
+      return action();
+    });
+
+  const diff = (
+    stored: AccountBalance[],
+    computed: AccountBalance[],
+  ): BalanceDifference[] => {
+    const numbers = (balance: AccountBalance) => ({
+      debit: balance.debit,
+      credit: balance.credit,
+      amountTxn: balance.amountTxn,
+    });
+    const isNothing = (balance: AccountBalance | undefined): boolean =>
+      !balance || JSON.stringify(numbers(balance)) === JSON.stringify(NUMBERS);
+    const storedBy = new Map(stored.map((item) => [keyOf(item), item]));
+    const computedBy = new Map(computed.map((item) => [keyOf(item), item]));
+    const differences: BalanceDifference[] = [];
+    for (const key of [
+      ...new Set([...storedBy.keys(), ...computedBy.keys()]),
+    ].sort()) {
+      const a = storedBy.get(key);
+      const b = computedBy.get(key);
+      // A stored balance of nothing and no lines at all agree.
+      if (isNothing(a) && isNothing(b)) continue;
+      if (a && b && JSON.stringify(numbers(a)) === JSON.stringify(numbers(b))) {
+        continue;
+      }
+      const one = (a ?? b) as AccountBalance;
+      differences.push({
+        accountId: one.accountId,
+        periodId: one.periodId,
+        branchId: one.branchId,
+        currency: one.currency,
+        stored: a ? numbers(a) : null,
+        computed: b ? numbers(b) : null,
+      });
+    }
+    return differences;
+  };
+
+  return {
+    postEvent,
+    retryException,
+    postManualJournal,
+    reverseJournal,
+    openFiscalYear,
+    changePeriodStatus,
+    getJournal,
+    listPeriods: (input) =>
+      within(input, LEDGER_PERMISSIONS.viewPeriods, () => ledger.listPeriods()),
+    listOpenExceptions: (input) =>
+      wholeBusiness(input, LEDGER_PERMISSIONS.viewJournals, () =>
+        ledger.listOpenExceptions(),
+      ),
+    listBalances: (input) =>
+      wholeBusiness(input, LEDGER_PERMISSIONS.viewJournals, () =>
+        ledger.listBalances(),
+      ),
+    verifyBalances: ({ scope }) =>
+      unitOfWork.tenant(scope, async () => {
+        // No posting may land between the two readings.
+        await ledger.lockCalendar('write');
+        const differences = diff(
+          await ledger.listBalances(),
+          await ledger.computeBalances(),
+        );
+        return { matches: differences.length === 0, differences };
+      }),
+    rebuildBalances: ({ scope }) =>
+      unitOfWork.tenant(scope, async () => {
+        await ledger.lockCalendar('write');
+        const computed = await ledger.computeBalances();
+        await ledger.replaceBalances(computed);
+        return { balances: computed.length };
+      }),
+  };
+};

@@ -46,12 +46,11 @@ import { PgLedgerRepository, createPgLedgerUnitOfWork } from './pg-ledger';
 import { ledgerTables, type LedgerTables } from './schema';
 
 /**
- * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They are written and
- * reviewed before the implementation. Each is marked `it.failing`: Jest
- * reports it as passing only while its body fails, and fails the run if it
- * ever passes by accident. When the implementation lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
- * stop and raise it. Do not edit it to make the code pass.
+ * FAILURE-PATH TESTS FOR THE LEDGER (plan row 3.6). They were written,
+ * reviewed and merged before the implementation (PR 48), marked
+ * `it`. When the implementation landed, `it` became `it`
+ * and nothing else in a test changed. If a test looks wrong, stop and raise
+ * it. Do not edit it to make the code pass.
  *
  * What the ledger refuses on PostgreSQL: what every storage refuses, what
  * the tables themselves refuse whatever code writes to them, and what
@@ -94,27 +93,24 @@ describe('test setup', () => {
 });
 
 describe('ledgerIntegrityStatements', () => {
-  it.failing(
-    'takes update, delete and truncate on the journals away from the app role, and adds the balance trigger',
-    () => {
-      const statements = ledgerIntegrityStatements({
-        schema: 'core',
-        appRole: 'hk_core_app',
-      });
-      expect(statements.slice(0, 2)).toEqual([
-        'revoke update, delete, truncate on table core.journals from hk_core_app',
-        'revoke update, delete, truncate on table core.journal_lines from hk_core_app',
-      ]);
-      expect(statements.join('\n')).toContain(
-        'create constraint trigger journals_balanced',
-      );
-      expect(statements.join('\n')).toContain(
-        'create constraint trigger journal_lines_balanced',
-      );
-    },
-  );
+  it('takes update, delete and truncate on the journals away from the app role, and adds the balance trigger', () => {
+    const statements = ledgerIntegrityStatements({
+      schema: 'core',
+      appRole: 'hk_core_app',
+    });
+    expect(statements.slice(0, 2)).toEqual([
+      'revoke update, delete, truncate on table core.journals from hk_core_app',
+      'revoke update, delete, truncate on table core.journal_lines from hk_core_app',
+    ]);
+    expect(statements.join('\n')).toContain(
+      'create constraint trigger journals_balanced',
+    );
+    expect(statements.join('\n')).toContain(
+      'create constraint trigger journal_lines_balanced',
+    );
+  });
 
-  it.failing.each([
+  it.each([
     ['core; drop table x', 'hk_core_app'],
     ['core', 'hk_core_app; --'],
     ['Core', 'hk_core_app'],
@@ -312,12 +308,12 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
 
   describe('PgLedgerRepository refuses what every storage refuses', () => {
     for (const testCase of ledgerRepositoryFailureConformance) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
     }
   });
 
   describe('the tables', () => {
-    it.failing('are behind the tenancy rules, with no exemption', async () => {
+    it('are behind the tenancy rules, with no exemption', async () => {
       expect(findTenantSchemaViolations(tablesOf(schema.tables))).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
@@ -327,48 +323,45 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
       expect(inDatabase).toEqual([]);
     });
 
-    it.failing(
-      'show a business its own books and no other’s, even to raw SQL',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        await ledger.postEvent({ scope: SHOP, intent: testIntent() });
-        await ledger.postEvent({
-          scope: SHOP,
-          intent: testIntent({
-            eventId: id(0xe102),
-            lines: [{ kind: 'line.unknown', amount: '1' }],
-          }),
-        });
-        for (const other of [DEPOT, ELSEWHERE]) {
-          for (const name of TABLES) {
-            expect([
-              name,
-              await inBusiness(other, sql`select id from ${table(name)}`),
-            ]).toEqual([name, []]);
-          }
-          expect(
-            await inBusiness(
-              other,
-              sql`update ${table('periods')} set status = 'CLOSED' returning id`,
-            ),
-          ).toEqual([]);
-          expect(
-            await inBusiness(
-              other,
-              sql`delete from ${table('account_balances')} returning id`,
-            ),
-          ).toEqual([]);
+    it('show a business its own books and no other’s, even to raw SQL', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      await ledger.postEvent({ scope: SHOP, intent: testIntent() });
+      await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent({
+          eventId: id(0xe102),
+          lines: [{ kind: 'line.unknown', amount: '1' }],
+        }),
+      });
+      for (const other of [DEPOT, ELSEWHERE]) {
+        for (const name of TABLES) {
+          expect([
+            name,
+            await inBusiness(other, sql`select id from ${table(name)}`),
+          ]).toEqual([name, []]);
         }
-        expect(await count('journals')).toBe(1);
-        expect(await count('account_balances')).toBe(2);
         expect(
-          await asAdmin(`select distinct status from ${schema.name}.periods`),
-        ).toEqual([{ status: 'OPEN' }]);
-      },
-    );
+          await inBusiness(
+            other,
+            sql`update ${table('periods')} set status = 'CLOSED' returning id`,
+          ),
+        ).toEqual([]);
+        expect(
+          await inBusiness(
+            other,
+            sql`delete from ${table('account_balances')} returning id`,
+          ),
+        ).toEqual([]);
+      }
+      expect(await count('journals')).toBe(1);
+      expect(await count('account_balances')).toBe(2);
+      expect(
+        await asAdmin(`select distinct status from ${schema.name}.periods`),
+      ).toEqual([{ status: 'OPEN' }]);
+    });
 
-    it.failing('refuse a row written for another business', async () => {
+    it('refuse a row written for another business', async () => {
       await openYear(SHOP);
       expect(
         await errorOf(() =>
@@ -381,54 +374,48 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
       expect(await count('journals')).toBe(0);
     });
 
-    it.failing(
-      'never let the app role change or remove a journal or a line',
-      async () => {
-        await openYear(SHOP);
-        await rawBalanced(SHOP);
-        for (const statement of [
-          sql`update ${table('journals')} set posting_date = '2026-04-01'`,
-          sql`update ${table('journal_lines')} set debit = 1 where debit > 0`,
-          sql`delete from ${table('journal_lines')}`,
-          sql`delete from ${table('journals')}`,
-          sql`truncate ${table('journal_lines')}`,
-        ]) {
-          expect(await errorOf(() => inBusiness(SHOP, statement))).toMatch(
-            /permission denied/,
-          );
-        }
-        expect(await count('journals')).toBe(1);
-        expect(
-          await asAdmin(
-            `select debit::text, credit::text from ${schema.name}.journal_lines order by line_no`,
-          ),
-        ).toEqual([
-          { debit: '100.0000', credit: '0.0000' },
-          { debit: '0.0000', credit: '100.0000' },
-        ]);
-      },
-    );
+    it('never let the app role change or remove a journal or a line', async () => {
+      await openYear(SHOP);
+      await rawBalanced(SHOP);
+      for (const statement of [
+        sql`update ${table('journals')} set posting_date = '2026-04-01'`,
+        sql`update ${table('journal_lines')} set debit = 1 where debit > 0`,
+        sql`delete from ${table('journal_lines')}`,
+        sql`delete from ${table('journals')}`,
+        sql`truncate ${table('journal_lines')}`,
+      ]) {
+        expect(await errorOf(() => inBusiness(SHOP, statement))).toMatch(
+          /permission denied/,
+        );
+      }
+      expect(await count('journals')).toBe(1);
+      expect(
+        await asAdmin(
+          `select debit::text, credit::text from ${schema.name}.journal_lines order by line_no`,
+        ),
+      ).toEqual([
+        { debit: '100.0000', credit: '0.0000' },
+        { debit: '0.0000', credit: '100.0000' },
+      ]);
+    });
 
-    it.failing(
-      'refuse, when the transaction commits, a journal whose debits and credits differ',
-      async () => {
-        await openYear(SHOP);
-        expect(
-          await errorOf(() =>
-            inBusiness(
-              SHOP,
-              rawJournal(SHOP, JOURNAL),
-              rawLine(SHOP, JOURNAL, 1, '100', '0'),
-              rawLine(SHOP, JOURNAL, 2, '0', '99.99'),
-            ),
+    it('refuse, when the transaction commits, a journal whose debits and credits differ', async () => {
+      await openYear(SHOP);
+      expect(
+        await errorOf(() =>
+          inBusiness(
+            SHOP,
+            rawJournal(SHOP, JOURNAL),
+            rawLine(SHOP, JOURNAL, 1, '100', '0'),
+            rawLine(SHOP, JOURNAL, 2, '0', '99.99'),
           ),
-        ).toContain('does not balance');
-        expect(await count('journals')).toBe(0);
-        expect(await count('journal_lines')).toBe(0);
-      },
-    );
+        ),
+      ).toContain('does not balance');
+      expect(await count('journals')).toBe(0);
+      expect(await count('journal_lines')).toBe(0);
+    });
 
-    it.failing.each([
+    it.each([
       ['no lines', []],
       ['one line', [['100', '0']]],
     ] as const)('refuse a journal with %s', async (_what, lines) => {
@@ -447,21 +434,18 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
       expect(await count('journals')).toBe(0);
     });
 
-    it.failing(
-      'refuse a line added later that would unbalance a journal already posted',
-      async () => {
-        await openYear(SHOP);
-        await rawBalanced(SHOP);
-        expect(
-          await errorOf(() =>
-            inBusiness(SHOP, rawLine(SHOP, JOURNAL, 3, '5', '0')),
-          ),
-        ).toContain('does not balance');
-        expect(await count('journal_lines')).toBe(2);
-      },
-    );
+    it('refuse a line added later that would unbalance a journal already posted', async () => {
+      await openYear(SHOP);
+      await rawBalanced(SHOP);
+      expect(
+        await errorOf(() =>
+          inBusiness(SHOP, rawLine(SHOP, JOURNAL, 3, '5', '0')),
+        ),
+      ).toContain('does not balance');
+      expect(await count('journal_lines')).toBe(2);
+    });
 
-    it.failing.each([
+    it.each([
       [
         'a debit and a credit on one line',
         ['100', '100', {}],
@@ -505,7 +489,7 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
       },
     );
 
-    it.failing.each([
+    it.each([
       ['a type that does not exist', { journalType: 'MISC' }, 'journals_type'],
       [
         'a currency that is not a code',
@@ -544,466 +528,417 @@ describeWithPostgres('the ledger on PostgreSQL: what is refused', () => {
       expect(await count('journals')).toBe(0);
     });
 
-    it.failing(
-      'refuse a second journal for an event, a number used twice, and a second reversal',
-      async () => {
-        await openYear(SHOP);
-        await rawBalanced(SHOP);
-        const second = id(0xe002);
-        const third = id(0xe003);
-        const attempt = (
-          journalId: string,
-          overrides: Record<string, string>,
-        ) =>
-          errorOf(() =>
-            inBusiness(
-              SHOP,
-              rawJournal(SHOP, journalId, overrides),
-              rawLine(SHOP, journalId, 1, '100', '0'),
-              rawLine(SHOP, journalId, 2, '0', '100'),
-            ),
-          );
-        expect(await attempt(second, { eventId: 'raw-e001' })).toContain(
-          'journals_business_event_uq',
+    it('refuse a second journal for an event, a number used twice, and a second reversal', async () => {
+      await openYear(SHOP);
+      await rawBalanced(SHOP);
+      const second = id(0xe002);
+      const third = id(0xe003);
+      const attempt = (journalId: string, overrides: Record<string, string>) =>
+        errorOf(() =>
+          inBusiness(
+            SHOP,
+            rawJournal(SHOP, journalId, overrides),
+            rawLine(SHOP, journalId, 1, '100', '0'),
+            rawLine(SHOP, journalId, 2, '0', '100'),
+          ),
         );
-        expect(await attempt(second, { number: 'RAW-e001' })).toContain(
-          'journals_business_number_uq',
-        );
-        expect(await attempt(second, { reversalOf: JOURNAL })).toBe(
-          'nothing was thrown',
-        );
-        expect(await attempt(third, { reversalOf: JOURNAL })).toContain(
-          'journals_business_reversal_uq',
-        );
-        // Another business may use the same event id and number.
-        await openYear(DEPOT);
-        const theirs = id(0xe011);
-        await inBusiness(
-          DEPOT,
-          rawJournal(DEPOT, theirs, {
-            eventId: 'raw-e001',
-            number: 'RAW-e001',
-            periodId: depotPeriodId(3),
-          }),
-          rawLine(DEPOT, theirs, 1, '100', '0'),
-          rawLine(DEPOT, theirs, 2, '0', '100'),
-        );
-        expect(await count('journals')).toBe(3);
-      },
-    );
+      expect(await attempt(second, { eventId: 'raw-e001' })).toContain(
+        'journals_business_event_uq',
+      );
+      expect(await attempt(second, { number: 'RAW-e001' })).toContain(
+        'journals_business_number_uq',
+      );
+      expect(await attempt(second, { reversalOf: JOURNAL })).toBe(
+        'nothing was thrown',
+      );
+      expect(await attempt(third, { reversalOf: JOURNAL })).toContain(
+        'journals_business_reversal_uq',
+      );
+      // Another business may use the same event id and number.
+      await openYear(DEPOT);
+      const theirs = id(0xe011);
+      await inBusiness(
+        DEPOT,
+        rawJournal(DEPOT, theirs, {
+          eventId: 'raw-e001',
+          number: 'RAW-e001',
+          periodId: depotPeriodId(3),
+        }),
+        rawLine(DEPOT, theirs, 1, '100', '0'),
+        rawLine(DEPOT, theirs, 2, '0', '100'),
+      );
+      expect(await count('journals')).toBe(3);
+    });
 
-    it.failing(
-      'refuse a period that is not one calendar month, or a status that does not exist',
-      async () => {
-        await openYear(SHOP);
-        for (const [statement, constraint] of [
-          [
-            sql`update ${table('periods')} set status = 'LOCKED'`,
-            'periods_status',
-          ],
-          [
-            sql`update ${table('periods')} set end_date = end_date + 1 where index = 3`,
-            'periods_span',
-          ],
-          [
-            sql`update ${table('fiscal_years')} set end_date = end_date + 1`,
-            'fiscal_years_span',
-          ],
-        ] as const) {
-          expect(await errorOf(() => inBusiness(SHOP, statement))).toContain(
-            constraint,
-          );
-        }
-      },
-    );
+    it('refuse a period that is not one calendar month, or a status that does not exist', async () => {
+      await openYear(SHOP);
+      for (const [statement, constraint] of [
+        [
+          sql`update ${table('periods')} set status = 'LOCKED'`,
+          'periods_status',
+        ],
+        [
+          sql`update ${table('periods')} set end_date = end_date + 1 where index = 3`,
+          'periods_span',
+        ],
+        [
+          sql`update ${table('fiscal_years')} set end_date = end_date + 1`,
+          'fiscal_years_span',
+        ],
+      ] as const) {
+        expect(await errorOf(() => inBusiness(SHOP, statement))).toContain(
+          constraint,
+        );
+      }
+    });
 
-    it.failing(
-      'refuse an exception marked resolved with no journal, and one with a journal left open',
-      async () => {
-        await openYear(SHOP);
-        await rawBalanced(SHOP);
-        const insert = (status: string, journalId: string | null) =>
-          errorOf(() =>
-            inBusiness(
-              SHOP,
-              sql`insert into ${table('posting_exceptions')}
+    it('refuse an exception marked resolved with no journal, and one with a journal left open', async () => {
+      await openYear(SHOP);
+      await rawBalanced(SHOP);
+      const insert = (status: string, journalId: string | null) =>
+        errorOf(() =>
+          inBusiness(
+            SHOP,
+            sql`insert into ${table('posting_exceptions')}
                   (id, tenant_id, business_id, event_id, event_type, reason,
                    intent, status, journal_id, attempts)
                 values (${newRowId()}, ${SHOP.tenantId}, ${SHOP.businessId},
                         'event-9', 'test.sale.issued', 'unbalanced', '{}',
                         ${status}, ${journalId}, 1)`,
-            ),
-          );
-        expect(await insert('RESOLVED', null)).toContain(
-          'posting_exceptions_resolved',
+          ),
         );
-        expect(await insert('OPEN', JOURNAL)).toContain(
-          'posting_exceptions_resolved',
-        );
-        expect(await insert('DONE', null)).toContain(
-          'posting_exceptions_status',
-        );
-        expect(await count('posting_exceptions')).toBe(0);
-      },
-    );
+      expect(await insert('RESOLVED', null)).toContain(
+        'posting_exceptions_resolved',
+      );
+      expect(await insert('OPEN', JOURNAL)).toContain(
+        'posting_exceptions_resolved',
+      );
+      expect(await insert('DONE', null)).toContain('posting_exceptions_status');
+      expect(await count('posting_exceptions')).toBe(0);
+    });
   });
 
   describe('a posting is whole or not made', () => {
-    it.failing(
-      'keeps no journal, no line, no balance and no number when the journal cannot be recorded',
-      async () => {
-        await openYear(SHOP);
-        const { ledger, audit } = service();
-        audit.record = async () => {
-          throw new Error('the audit log is down');
-        };
-        const draft = testJournalDraft();
-        await expect(
-          ledger.postManualJournal({
-            scope: SHOP,
-            actor: owner,
-            requestId: 'request-1',
-            journal: {
-              journalType: 'GENERAL',
-              postingDate: draft.postingDate,
-              currency: draft.currency,
-              exchangeRate: draft.exchangeRate,
-              lines: draft.lines,
-            },
-          }),
-        ).rejects.toThrow('the audit log is down');
-        for (const name of [
-          'journals',
-          'journal_lines',
-          'account_balances',
-          'journal_sequences',
-        ]) {
-          expect([name, await count(name)]).toEqual([name, 0]);
-        }
-      },
-    );
-
-    it.failing(
-      'keeps an exception, and nothing of a journal, when an event cannot be posted',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        const result = await ledger.postEvent({
+    it('keeps no journal, no line, no balance and no number when the journal cannot be recorded', async () => {
+      await openYear(SHOP);
+      const { ledger, audit } = service();
+      audit.record = async () => {
+        throw new Error('the audit log is down');
+      };
+      const draft = testJournalDraft();
+      await expect(
+        ledger.postManualJournal({
           scope: SHOP,
-          intent: testIntent({
-            lines: [
-              { kind: 'line.receivable', amount: '100.00' },
-              { kind: 'line.revenue', amount: '90.00' },
-            ],
-          }),
-        });
-        expect(result).toMatchObject({
-          outcome: 'exception',
-          reason: 'unbalanced',
-        });
-        expect(await count('posting_exceptions')).toBe(1);
-        for (const name of [
-          'journals',
-          'journal_lines',
-          'account_balances',
-          'journal_sequences',
-        ]) {
-          expect([name, await count(name)]).toEqual([name, 0]);
-        }
-      },
-    );
+          actor: owner,
+          requestId: 'request-1',
+          journal: {
+            journalType: 'GENERAL',
+            postingDate: draft.postingDate,
+            currency: draft.currency,
+            exchangeRate: draft.exchangeRate,
+            lines: draft.lines,
+          },
+        }),
+      ).rejects.toThrow('the audit log is down');
+      for (const name of [
+        'journals',
+        'journal_lines',
+        'account_balances',
+        'journal_sequences',
+      ]) {
+        expect([name, await count(name)]).toEqual([name, 0]);
+      }
+    });
+
+    it('keeps an exception, and nothing of a journal, when an event cannot be posted', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      const result = await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent({
+          lines: [
+            { kind: 'line.receivable', amount: '100.00' },
+            { kind: 'line.revenue', amount: '90.00' },
+          ],
+        }),
+      });
+      expect(result).toMatchObject({
+        outcome: 'exception',
+        reason: 'unbalanced',
+      });
+      expect(await count('posting_exceptions')).toBe(1);
+      for (const name of [
+        'journals',
+        'journal_lines',
+        'account_balances',
+        'journal_sequences',
+      ]) {
+        expect([name, await count(name)]).toEqual([name, 0]);
+      }
+    });
   });
 
   describe('two requests at the same moment', () => {
     const outcomes = (results: PostEventResult[]): string[] =>
       results.map((result) => result.outcome).sort();
 
-    it.failing(
-      'post an event delivered five times at once exactly once',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        const results = await Promise.all(
-          Array.from({ length: 5 }, () =>
-            ledger.postEvent({ scope: SHOP, intent: testIntent() }),
+    it('post an event delivered five times at once exactly once', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          ledger.postEvent({ scope: SHOP, intent: testIntent() }),
+        ),
+      );
+      expect(outcomes(results)).toEqual([
+        'duplicate',
+        'duplicate',
+        'duplicate',
+        'duplicate',
+        'posted',
+      ]);
+      const posted = results.find((result) => result.outcome === 'posted');
+      expect(
+        new Set(
+          results.map((result) =>
+            result.outcome === 'posted'
+              ? result.journal.id
+              : result.outcome === 'duplicate'
+                ? result.journalId
+                : 'exception',
           ),
-        );
-        expect(outcomes(results)).toEqual([
-          'duplicate',
-          'duplicate',
-          'duplicate',
-          'duplicate',
-          'posted',
-        ]);
-        const posted = results.find((result) => result.outcome === 'posted');
-        expect(
-          new Set(
-            results.map((result) =>
-              result.outcome === 'posted'
-                ? result.journal.id
-                : result.outcome === 'duplicate'
-                  ? result.journalId
-                  : 'exception',
-            ),
-          ),
-        ).toEqual(
-          new Set([posted?.outcome === 'posted' ? posted.journal.id : '']),
-        );
-        expect(await count('journals')).toBe(1);
-        expect(
-          await asAdmin(
-            `select debit::text, credit::text from ${schema.name}.account_balances order by debit`,
-          ),
-        ).toEqual([
-          { debit: '0.0000', credit: '100.0000' },
-          { debit: '100.0000', credit: '0.0000' },
-        ]);
-        expect(
-          await asAdmin(
-            `select last_number from ${schema.name}.journal_sequences`,
-          ),
-        ).toEqual([{ last_number: 1 }]);
-      },
-    );
+        ),
+      ).toEqual(
+        new Set([posted?.outcome === 'posted' ? posted.journal.id : '']),
+      );
+      expect(await count('journals')).toBe(1);
+      expect(
+        await asAdmin(
+          `select debit::text, credit::text from ${schema.name}.account_balances order by debit`,
+        ),
+      ).toEqual([
+        { debit: '0.0000', credit: '100.0000' },
+        { debit: '100.0000', credit: '0.0000' },
+      ]);
+      expect(
+        await asAdmin(
+          `select last_number from ${schema.name}.journal_sequences`,
+        ),
+      ).toEqual([{ last_number: 1 }]);
+    });
 
-    it.failing(
-      'keep one exception for an unpostable event delivered five times at once',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        const results = await Promise.all(
-          Array.from({ length: 5 }, () =>
-            ledger.postEvent({
-              scope: SHOP,
-              intent: testIntent({
-                lines: [{ kind: 'line.unknown', amount: '1' }],
-              }),
-            }),
-          ),
-        );
-        expect(outcomes(results)).toEqual(Array(5).fill('exception'));
-        expect(
-          new Set(
-            results.map((result) =>
-              result.outcome === 'exception' ? result.exceptionId : '',
-            ),
-          ).size,
-        ).toBe(1);
-        expect(await count('posting_exceptions')).toBe(1);
-      },
-    );
-
-    it.failing(
-      'number twelve events posted at once one to twelve, with no gap and none twice',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        const results = await Promise.all(
-          Array.from({ length: 12 }, (_, index) =>
-            ledger.postEvent({
-              scope: SHOP,
-              intent: testIntent({ eventId: id(0xe100 + index) }),
-            }),
-          ),
-        );
-        expect(
-          results
-            .map((result) =>
-              result.outcome === 'posted'
-                ? result.journal.number
-                : 'not posted',
-            )
-            .sort(),
-        ).toEqual(
-          Array.from(
-            { length: 12 },
-            (_, index) => `SALES-${String(index + 1).padStart(6, '0')}`,
-          ),
-        );
-        // And the balances are the sum of all twelve.
-        expect(
-          await asAdmin(
-            `select debit::text, credit::text from ${schema.name}.account_balances order by debit`,
-          ),
-        ).toEqual([
-          { debit: '0.0000', credit: '1200.0000' },
-          { debit: '1200.0000', credit: '0.0000' },
-        ]);
-        expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(
-          true,
-        );
-      },
-    );
-
-    it.failing(
-      'reverse a journal once when two requests to reverse it arrive together',
-      async () => {
-        await openYear(SHOP);
-        const { ledger } = service();
-        const sale = await ledger.postEvent({
-          scope: SHOP,
-          intent: testIntent(),
-        });
-        if (sale.outcome !== 'posted') throw new Error('not posted');
-        const reverse = (requestId: string) =>
-          errorOf(() =>
-            ledger.reverseJournal({
-              scope: SHOP,
-              actor: owner,
-              journalId: sale.journal.id,
-              postingDate: '2026-03-31',
-              requestId,
-            }),
-          );
-        expect(
-          (
-            await Promise.all([
-              reverse('reversal-1'),
-              reverse('reversal-2'),
-              reverse('reversal-3'),
-            ])
-          ).sort(),
-        ).toEqual([
-          LEDGER_ERRORS.ALREADY_REVERSED,
-          LEDGER_ERRORS.ALREADY_REVERSED,
-          'nothing was thrown',
-        ]);
-        expect(await count('journals')).toBe(2);
-        expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(
-          true,
-        );
-      },
-    );
-
-    it.failing(
-      'open a fiscal year once when two requests to open it arrive together',
-      async () => {
-        const { ledger } = service();
-        const open = () =>
-          errorOf(() =>
-            ledger.openFiscalYear({
-              scope: SHOP,
-              actor: owner,
-              startDate: '2026-01-01',
-            }),
-          );
-        expect((await Promise.all([open(), open(), open()])).sort()).toEqual([
-          LEDGER_ERRORS.FISCAL_YEAR_INVALID,
-          LEDGER_ERRORS.FISCAL_YEAR_INVALID,
-          'nothing was thrown',
-        ]);
-        expect(await count('fiscal_years')).toBe(1);
-        expect(await count('periods')).toBe(12);
-      },
-    );
-
-    it.failing(
-      'leave no journal in a period that was closed while events dated in it were being posted',
-      async () => {
-        const { ledger } = service();
-        const { periods } = await ledger.openFiscalYear({
-          scope: SHOP,
-          actor: owner,
-          startDate: '2026-01-01',
-        });
-        const close = async () => {
-          for (const month of [1, 2, 3]) {
-            await ledger.changePeriodStatus({
-              scope: SHOP,
-              actor: owner,
-              periodId: (periods[month - 1] as Period).id,
-              to: 'CLOSED',
-            });
-          }
-        };
-        const [, ...results] = await Promise.all([
-          close(),
-          ...Array.from({ length: 10 }, (_, index) =>
-            ledger.postEvent({
-              scope: SHOP,
-              intent: testIntent({ eventId: id(0xe100 + index) }),
-            }),
-          ),
-        ]);
-        // Each event was either posted before March closed, or refused after.
-        for (const result of results) {
-          expect(['posted', 'exception']).toContain(result.outcome);
-          if (result.outcome === 'exception') {
-            expect(result.reason).toBe('period_closed');
-          }
-        }
-        // Whatever the order: once March is closed, an event dated in it is
-        // refused, and the balances agree with what was posted.
-        expect(
-          await ledger.postEvent({
+    it('keep one exception for an unpostable event delivered five times at once', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          ledger.postEvent({
             scope: SHOP,
-            intent: testIntent({ eventId: id(0xe1ff) }),
-          }),
-        ).toMatchObject({ outcome: 'exception', reason: 'period_closed' });
-        expect(await count('journals')).toBe(
-          results.filter((result) => result.outcome === 'posted').length,
-        );
-        expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(
-          true,
-        );
-      },
-    );
-
-    it.failing(
-      'make a period’s closing wait for a posting that is under way',
-      async () => {
-        const { ledger } = service();
-        const { periods } = await ledger.openFiscalYear({
-          scope: SHOP,
-          actor: owner,
-          startDate: '2026-01-01',
-        });
-        let release = (): void => undefined;
-        const held = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        let lockTaken = (): void => undefined;
-        const taken = new Promise<void>((resolve) => {
-          lockTaken = resolve;
-        });
-        // A posting that has read the calendar and not finished yet.
-        const posting = storage.unitOfWork.tenant(SHOP, async () => {
-          await storage.ledger.lockCalendar('read');
-          lockTaken();
-          await held;
-          await storage.ledger.insertJournal(
-            testJournalEntry({
-              periodId: (periods[0] as Period).id,
-              postingDate: '2026-01-15',
-              documentDate: '2026-01-15',
+            intent: testIntent({
+              lines: [{ kind: 'line.unknown', amount: '1' }],
             }),
-          );
-        });
-        await taken;
-        const closing = ledger
-          .changePeriodStatus({
+          }),
+        ),
+      );
+      expect(outcomes(results)).toEqual(Array(5).fill('exception'));
+      expect(
+        new Set(
+          results.map((result) =>
+            result.outcome === 'exception' ? result.exceptionId : '',
+          ),
+        ).size,
+      ).toBe(1);
+      expect(await count('posting_exceptions')).toBe(1);
+    });
+
+    it('number twelve events posted at once one to twelve, with no gap and none twice', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          ledger.postEvent({
+            scope: SHOP,
+            intent: testIntent({ eventId: id(0xe100 + index) }),
+          }),
+        ),
+      );
+      expect(
+        results
+          .map((result) =>
+            result.outcome === 'posted' ? result.journal.number : 'not posted',
+          )
+          .sort(),
+      ).toEqual(
+        Array.from(
+          { length: 12 },
+          (_, index) => `SALES-${String(index + 1).padStart(6, '0')}`,
+        ),
+      );
+      // And the balances are the sum of all twelve.
+      expect(
+        await asAdmin(
+          `select debit::text, credit::text from ${schema.name}.account_balances order by debit`,
+        ),
+      ).toEqual([
+        { debit: '0.0000', credit: '1200.0000' },
+        { debit: '1200.0000', credit: '0.0000' },
+      ]);
+      expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(true);
+    });
+
+    it('reverse a journal once when two requests to reverse it arrive together', async () => {
+      await openYear(SHOP);
+      const { ledger } = service();
+      const sale = await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent(),
+      });
+      if (sale.outcome !== 'posted') throw new Error('not posted');
+      const reverse = (requestId: string) =>
+        errorOf(() =>
+          ledger.reverseJournal({
             scope: SHOP,
             actor: owner,
-            periodId: (periods[0] as Period).id,
-            to: 'CLOSED',
-          })
-          .then(() => 'closed');
-        const early = await Promise.race([
-          closing,
-          new Promise<string>((resolve) => {
-            setTimeout(() => resolve('waiting'), 400);
+            journalId: sale.journal.id,
+            postingDate: '2026-03-31',
+            requestId,
           }),
-        ]);
-        expect(early).toBe('waiting');
-        release();
-        await posting;
-        expect(await closing).toBe('closed');
-        // The journal went in before the period closed, not after.
-        expect(await count('journals')).toBe(1);
-      },
-    );
+        );
+      expect(
+        (
+          await Promise.all([
+            reverse('reversal-1'),
+            reverse('reversal-2'),
+            reverse('reversal-3'),
+          ])
+        ).sort(),
+      ).toEqual([
+        LEDGER_ERRORS.ALREADY_REVERSED,
+        LEDGER_ERRORS.ALREADY_REVERSED,
+        'nothing was thrown',
+      ]);
+      expect(await count('journals')).toBe(2);
+      expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(true);
+    });
 
-    it.failing('do not make one business wait for another', async () => {
+    it('open a fiscal year once when two requests to open it arrive together', async () => {
+      const { ledger } = service();
+      const open = () =>
+        errorOf(() =>
+          ledger.openFiscalYear({
+            scope: SHOP,
+            actor: owner,
+            startDate: '2026-01-01',
+          }),
+        );
+      expect((await Promise.all([open(), open(), open()])).sort()).toEqual([
+        LEDGER_ERRORS.FISCAL_YEAR_INVALID,
+        LEDGER_ERRORS.FISCAL_YEAR_INVALID,
+        'nothing was thrown',
+      ]);
+      expect(await count('fiscal_years')).toBe(1);
+      expect(await count('periods')).toBe(12);
+    });
+
+    it('leave no journal in a period that was closed while events dated in it were being posted', async () => {
+      const { ledger } = service();
+      const { periods } = await ledger.openFiscalYear({
+        scope: SHOP,
+        actor: owner,
+        startDate: '2026-01-01',
+      });
+      const close = async () => {
+        for (const month of [1, 2, 3]) {
+          await ledger.changePeriodStatus({
+            scope: SHOP,
+            actor: owner,
+            periodId: (periods[month - 1] as Period).id,
+            to: 'CLOSED',
+          });
+        }
+      };
+      const [, ...results] = await Promise.all([
+        close(),
+        ...Array.from({ length: 10 }, (_, index) =>
+          ledger.postEvent({
+            scope: SHOP,
+            intent: testIntent({ eventId: id(0xe100 + index) }),
+          }),
+        ),
+      ]);
+      // Each event was either posted before March closed, or refused after.
+      for (const result of results) {
+        expect(['posted', 'exception']).toContain(result.outcome);
+        if (result.outcome === 'exception') {
+          expect(result.reason).toBe('period_closed');
+        }
+      }
+      // Whatever the order: once March is closed, an event dated in it is
+      // refused, and the balances agree with what was posted.
+      expect(
+        await ledger.postEvent({
+          scope: SHOP,
+          intent: testIntent({ eventId: id(0xe1ff) }),
+        }),
+      ).toMatchObject({ outcome: 'exception', reason: 'period_closed' });
+      expect(await count('journals')).toBe(
+        results.filter((result) => result.outcome === 'posted').length,
+      );
+      expect((await ledger.verifyBalances({ scope: SHOP })).matches).toBe(true);
+    });
+
+    it('make a period’s closing wait for a posting that is under way', async () => {
+      const { ledger } = service();
+      const { periods } = await ledger.openFiscalYear({
+        scope: SHOP,
+        actor: owner,
+        startDate: '2026-01-01',
+      });
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let lockTaken = (): void => undefined;
+      const taken = new Promise<void>((resolve) => {
+        lockTaken = resolve;
+      });
+      // A posting that has read the calendar and not finished yet.
+      const posting = storage.unitOfWork.tenant(SHOP, async () => {
+        await storage.ledger.lockCalendar('read');
+        lockTaken();
+        await held;
+        await storage.ledger.insertJournal(
+          testJournalEntry({
+            periodId: (periods[0] as Period).id,
+            postingDate: '2026-01-15',
+            documentDate: '2026-01-15',
+          }),
+        );
+      });
+      await taken;
+      const closing = ledger
+        .changePeriodStatus({
+          scope: SHOP,
+          actor: owner,
+          periodId: (periods[0] as Period).id,
+          to: 'CLOSED',
+        })
+        .then(() => 'closed');
+      const early = await Promise.race([
+        closing,
+        new Promise<string>((resolve) => {
+          setTimeout(() => resolve('waiting'), 400);
+        }),
+      ]);
+      expect(early).toBe('waiting');
+      release();
+      await posting;
+      expect(await closing).toBe('closed');
+      // The journal went in before the period closed, not after.
+      expect(await count('journals')).toBe(1);
+    });
+
+    it('do not make one business wait for another', async () => {
       await openYear(SHOP);
       await openYear(DEPOT);
       let release = (): void => undefined;
