@@ -114,41 +114,35 @@ const reasonOf = (
 };
 
 describe('a contact’s opening balance', () => {
-  it.failing(
-    'of a customer who owes us is a debit on their account and a credit on the account chosen',
-    () => {
-      expect(linesOf()).toEqual([
-        [IDS.receivables, '150.00', '0', CUSTOMER],
-        [CAPITAL, '0', '150.00', null],
-      ]);
-    },
-  );
+  it('of a customer who owes us is a debit on their account and a credit on the account chosen', () => {
+    expect(linesOf()).toEqual([
+      [IDS.receivables, '150.00', '0', CUSTOMER],
+      [CAPITAL, '0', '150.00', null],
+    ]);
+  });
 
-  it.failing('of a customer we owe runs the other way', () => {
+  it('of a customer we owe runs the other way', () => {
     expect(linesOf({ side: 'owed_by_us' })).toEqual([
       [IDS.receivables, '0', '150.00', CUSTOMER],
       [CAPITAL, '150.00', '0', null],
     ]);
   });
 
-  it.failing(
-    'of a supplier we owe is a credit on their account, against retained earnings when chosen',
-    () => {
-      expect(
-        linesOf({
-          contactId: SUPPLIER,
-          kind: 'supplier',
-          side: 'owed_by_us',
-          offsetAccountId: IDS.retained,
-        }),
-      ).toEqual([
-        [TEST_FX_IDS.payables, '0', '150.00', SUPPLIER],
-        [IDS.retained, '150.00', '0', null],
-      ]);
-    },
-  );
+  it('of a supplier we owe is a credit on their account, against retained earnings when chosen', () => {
+    expect(
+      linesOf({
+        contactId: SUPPLIER,
+        kind: 'supplier',
+        side: 'owed_by_us',
+        offsetAccountId: IDS.retained,
+      }),
+    ).toEqual([
+      [TEST_FX_IDS.payables, '0', '150.00', SUPPLIER],
+      [IDS.retained, '150.00', '0', null],
+    ]);
+  });
 
-  it.failing('goes to the collective account the contact has chosen', () => {
+  it('goes to the collective account the contact has chosen', () => {
     expect(linesOf({ collectiveAccountId: GROUP })[0]).toEqual([
       GROUP,
       '150.00',
@@ -157,33 +151,30 @@ describe('a contact’s opening balance', () => {
     ]);
   });
 
-  it.failing(
-    'is an OPENING journal of the contact, posted once per contact and kind',
-    () => {
-      const result = plan();
-      if (!result.ok) throw result.error;
-      expect(result.value).toMatchObject({
-        journalType: 'OPENING',
-        postingDate: '2026-03-20',
-        documentDate: '2026-03-20',
-        periodId: testPeriodId(3),
-        currency: 'XTS',
-        exchangeRate: '1',
-        source: {
-          product: 'core',
-          documentType: 'contact.opening',
-          documentId: CUSTOMER,
-          eventId: contactOpeningEventId(CUSTOMER, 'customer'),
-        },
-      });
-      expect(contactOpeningEventId(CUSTOMER, 'customer')).not.toBe(
-        contactOpeningEventId(CUSTOMER, 'supplier'),
-      );
-      expect(findJournalIssues(result.value, context())).toEqual([]);
-    },
-  );
+  it('is an OPENING journal of the contact, posted once per contact and kind', () => {
+    const result = plan();
+    if (!result.ok) throw result.error;
+    expect(result.value).toMatchObject({
+      journalType: 'OPENING',
+      postingDate: '2026-03-20',
+      documentDate: '2026-03-20',
+      periodId: testPeriodId(3),
+      currency: 'XTS',
+      exchangeRate: '1',
+      source: {
+        product: 'core',
+        documentType: 'contact.opening',
+        documentId: CUSTOMER,
+        eventId: contactOpeningEventId(CUSTOMER, 'customer'),
+      },
+    });
+    expect(contactOpeningEventId(CUSTOMER, 'customer')).not.toBe(
+      contactOpeningEventId(CUSTOMER, 'supplier'),
+    );
+    expect(findJournalIssues(result.value, context())).toEqual([]);
+  });
 
-  it.failing.each([
+  it.each([
     ['nothing', '0'],
     ['a negative amount', '-5.00'],
     ['more decimals than the currency has', '1.001'],
@@ -193,11 +184,11 @@ describe('a contact’s opening balance', () => {
     expect(reasonOf({ amount })).toBe('amount_invalid');
   });
 
-  it.failing('is refused for a side that is neither way', () => {
+  it('is refused for a side that is neither way', () => {
     expect(reasonOf({ side: 'both' })).toBe('side_invalid');
   });
 
-  it.failing.each([
+  it.each([
     ['not in the chart', id(0x9999)],
     ['of suppliers, for a customer', TEST_FX_IDS.payables],
     ['not a customers’ account at all', IDS.bank],
@@ -208,23 +199,20 @@ describe('a contact’s opening balance', () => {
     },
   );
 
-  it.failing(
-    'is refused when the chart has no account of the role and the contact has chosen none',
-    () => {
-      expect(
-        reasonOf(
-          { contactId: SUPPLIER, kind: 'supplier', side: 'owed_by_us' },
-          {
-            chart: chartWithEquity().filter(
-              (account) => account.id !== TEST_FX_IDS.payables,
-            ),
-          },
-        ),
-      ).toBe('collective_invalid');
-    },
-  );
+  it('is refused when the chart has no account of the role and the contact has chosen none', () => {
+    expect(
+      reasonOf(
+        { contactId: SUPPLIER, kind: 'supplier', side: 'owed_by_us' },
+        {
+          chart: chartWithEquity().filter(
+            (account) => account.id !== TEST_FX_IDS.payables,
+          ),
+        },
+      ),
+    ).toBe('collective_invalid');
+  });
 
-  it.failing.each([
+  it.each([
     ['not in the chart', id(0x9999)],
     ['not an equity account', IDS.bank],
     ['income', IDS.sales],
@@ -233,16 +221,13 @@ describe('a contact’s opening balance', () => {
     expect(reasonOf({ offsetAccountId })).toBe('offset_invalid');
   });
 
-  it.failing(
-    'is refused when the other side is an equity account that cannot be posted to',
-    () => {
-      expect(reasonOf({ offsetAccountId: IDS.equity })).toBe(
-        LEDGER_ERRORS.JOURNAL_INVALID,
-      );
-    },
-  );
+  it('is refused when the other side is an equity account that cannot be posted to', () => {
+    expect(reasonOf({ offsetAccountId: IDS.equity })).toBe(
+      LEDGER_ERRORS.JOURNAL_INVALID,
+    );
+  });
 
-  it.failing.each([
+  it.each([
     [
       'a closed period',
       {
@@ -262,7 +247,7 @@ describe('a contact’s opening balance', () => {
     expect(reasonOf({}, options)).toBe(code);
   });
 
-  it.failing('is refused on a date no period holds', () => {
+  it('is refused on a date no period holds', () => {
     expect(reasonOf({ postingDate: '2027-02-01' })).toBe(
       LEDGER_ERRORS.PERIOD_NOT_FOUND,
     );

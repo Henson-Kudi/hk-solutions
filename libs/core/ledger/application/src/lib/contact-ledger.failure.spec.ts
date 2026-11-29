@@ -127,27 +127,24 @@ const errorOf = async (action: () => Promise<unknown>): Promise<string> => {
 };
 
 describe('posting a contact’s opening balance', () => {
-  it.failing(
-    'posts an OPENING journal: the customer’s share of receivables, and the capital',
-    async () => {
-      const made = await world();
-      expect(await made.post()).toEqual({
-        journalId: expect.any(String),
-        journalNumber: 'OPENING-000001',
-        replayed: false,
-      });
-      expect(await made.shares(ACCOUNTS.receivables)).toEqual([
-        [CUSTOMER, '150', '0'],
-      ]);
-      expect(await made.shares(CAPITAL)).toEqual([[null, '0', '150']]);
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
+  it('posts an OPENING journal: the customer’s share of receivables, and the capital', async () => {
+    const made = await world();
+    expect(await made.post()).toEqual({
+      journalId: expect.any(String),
+      journalNumber: 'OPENING-000001',
+      replayed: false,
+    });
+    expect(await made.shares(ACCOUNTS.receivables)).toEqual([
+      [CUSTOMER, '150', '0'],
+    ]);
+    expect(await made.shares(CAPITAL)).toEqual([[null, '0', '150']]);
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 
-  it.failing('dates it today, or on the day asked', async () => {
+  it('dates it today, or on the day asked', async () => {
     const made = await world();
     made.setToday('2026-04-07');
     await made.post();
@@ -173,65 +170,53 @@ describe('posting a contact’s opening balance', () => {
     ]);
   });
 
-  it.failing(
-    'asked again with the same balance, posts nothing more and says so',
-    async () => {
-      const made = await world();
-      const first = await made.post();
-      expect(await made.post()).toEqual({ ...first, replayed: true });
-      expect(await made.shares(ACCOUNTS.receivables)).toEqual([
-        [CUSTOMER, '150', '0'],
-      ]);
-      expect(await made.nextOpeningNumber()).toBe('OPENING-000002');
-    },
-  );
+  it('asked again with the same balance, posts nothing more and says so', async () => {
+    const made = await world();
+    const first = await made.post();
+    expect(await made.post()).toEqual({ ...first, replayed: true });
+    expect(await made.shares(ACCOUNTS.receivables)).toEqual([
+      [CUSTOMER, '150', '0'],
+    ]);
+    expect(await made.nextOpeningNumber()).toBe('OPENING-000002');
+  });
 
-  it.failing(
-    'refuses a second, different opening balance for the same contact and kind',
-    async () => {
-      const made = await world();
-      await made.post();
-      expect(await errorOf(() => made.post({ amount: '200.00' }))).toBe(
-        LEDGER_ERRORS.OPENING_EXISTS,
-      );
-      expect(await made.shares(ACCOUNTS.receivables)).toEqual([
-        [CUSTOMER, '150', '0'],
-      ]);
-    },
-  );
+  it('refuses a second, different opening balance for the same contact and kind', async () => {
+    const made = await world();
+    await made.post();
+    expect(await errorOf(() => made.post({ amount: '200.00' }))).toBe(
+      LEDGER_ERRORS.OPENING_EXISTS,
+    );
+    expect(await made.shares(ACCOUNTS.receivables)).toEqual([
+      [CUSTOMER, '150', '0'],
+    ]);
+  });
 
-  it.failing(
-    'takes one opening balance for each kind: a contact who is customer and supplier has two',
-    async () => {
-      const made = await world();
-      await made.post();
-      await made.post({ kind: 'supplier', side: 'owed_by_us' });
-      expect(await made.shares(TEST_FX_IDS.payables)).toEqual([
-        [CUSTOMER, '0', '150'],
-      ]);
-      expect(
-        await made.inShop(() =>
-          made.store.ledger.findEvent(
-            contactOpeningEventId(CUSTOMER, 'supplier'),
-          ),
+  it('takes one opening balance for each kind: a contact who is customer and supplier has two', async () => {
+    const made = await world();
+    await made.post();
+    await made.post({ kind: 'supplier', side: 'owed_by_us' });
+    expect(await made.shares(TEST_FX_IDS.payables)).toEqual([
+      [CUSTOMER, '0', '150'],
+    ]);
+    expect(
+      await made.inShop(() =>
+        made.store.ledger.findEvent(
+          contactOpeningEventId(CUSTOMER, 'supplier'),
         ),
-      ).toMatchObject({ status: 'posted' });
-    },
-  );
+      ),
+    ).toMatchObject({ status: 'posted' });
+  });
 
-  it.failing(
-    'refused, leaves no journal and uses no journal number',
-    async () => {
-      const made = await world();
-      expect(
-        await errorOf(() => made.post({ offsetAccountId: ACCOUNTS.bank })),
-      ).toBe(LEDGER_ERRORS.OPENING_INVALID);
-      expect(await made.nextOpeningNumber()).toBe('OPENING-000001');
-      expect(await made.shares(ACCOUNTS.receivables)).toEqual([]);
-    },
-  );
+  it('refused, leaves no journal and uses no journal number', async () => {
+    const made = await world();
+    expect(
+      await errorOf(() => made.post({ offsetAccountId: ACCOUNTS.bank })),
+    ).toBe(LEDGER_ERRORS.OPENING_INVALID);
+    expect(await made.nextOpeningNumber()).toBe('OPENING-000001');
+    expect(await made.shares(ACCOUNTS.receivables)).toEqual([]);
+  });
 
-  it.failing('refuses a date no period holds, and posts nothing', async () => {
+  it('refuses a date no period holds, and posts nothing', async () => {
     const made = await world();
     expect(await errorOf(() => made.post({ asOf: '2027-02-01' }))).toBe(
       LEDGER_ERRORS.PERIOD_NOT_FOUND,

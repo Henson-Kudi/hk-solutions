@@ -161,7 +161,7 @@ describeWithPostgres('a contact’s opening balance on PostgreSQL', () => {
     return { ledger, post };
   };
 
-  it.failing('posts it, and the balances agree with the lines', async () => {
+  it('posts it, and the balances agree with the lines', async () => {
     const { ledger, post } = await books();
     expect(await post()).toMatchObject({
       journalNumber: 'OPENING-000001',
@@ -183,29 +183,26 @@ describeWithPostgres('a contact’s opening balance on PostgreSQL', () => {
     });
   });
 
-  it.failing(
-    'posts one of two different opening balances asked for at once, and refuses the other',
-    async () => {
-      const { post } = await books();
-      const outcomes = await Promise.allSettled([
-        post({ amount: '150.00' }),
-        post({ amount: '200.00' }),
-      ]);
-      expect(
-        outcomes
-          .map((outcome) =>
-            outcome.status === 'fulfilled'
-              ? 'posted'
-              : isDomainError(outcome.reason)
-                ? outcome.reason.code
-                : 'not a domain error',
-          )
-          .sort(),
-      ).toEqual([LEDGER_ERRORS.OPENING_EXISTS, 'posted'].sort());
-      const lines = await storage.unitOfWork.tenant(SHOP, () =>
-        storage.ledger.listLines({ from: '2026-01-01', to: '2026-12-31' }),
-      );
-      expect(lines).toHaveLength(2);
-    },
-  );
+  it('posts one of two different opening balances asked for at once, and refuses the other', async () => {
+    const { post } = await books();
+    const outcomes = await Promise.allSettled([
+      post({ amount: '150.00' }),
+      post({ amount: '200.00' }),
+    ]);
+    expect(
+      outcomes
+        .map((outcome) =>
+          outcome.status === 'fulfilled'
+            ? 'posted'
+            : isDomainError(outcome.reason)
+              ? outcome.reason.code
+              : 'not a domain error',
+        )
+        .sort(),
+    ).toEqual([LEDGER_ERRORS.OPENING_EXISTS, 'posted'].sort());
+    const lines = await storage.unitOfWork.tenant(SHOP, () =>
+      storage.ledger.listLines({ from: '2026-01-01', to: '2026-12-31' }),
+    );
+    expect(lines).toHaveLength(2);
+  });
 });

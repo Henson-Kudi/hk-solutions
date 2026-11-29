@@ -1,5 +1,15 @@
-import type { OpeningSide, PartyKind } from '@hk/core/ledger/domain';
+import {
+  LEDGER_ERRORS,
+  contactOpeningEventId,
+  planContactOpening,
+  type JournalEntry,
+  type LedgerContext,
+  type OpeningSide,
+  type PartyKind,
+} from '@hk/core/ledger/domain';
+import { Decimal, DomainError } from '@hk/platform/universal';
 import type { ChartReader, LedgerProfiles, LedgerRepository } from './ports';
+import { storeJournal } from './store-journal';
 
 /**
  * The ledger, as core/contacts needs it: to post a contact's opening
@@ -9,17 +19,7 @@ import type { ChartReader, LedgerProfiles, LedgerRepository } from './ports';
  * Every call runs inside the unit of work the contacts' use case has open,
  * and opens none of its own. So the opening balance is posted with the
  * contact's change or not at all.
- *
- * This is a money-path change, so its failure-path tests were written,
- * reviewed and merged first. Each function has its final name, parameters
- * and result, and throws.
  */
-
-const notImplemented = (): never => {
-  throw new Error(
-    'core/ledger contact opening balances are not implemented yet (ADR 0035).',
-  );
-};
 export interface ContactLedgerOptions {
   ledger: LedgerRepository;
   chart: ChartReader;
@@ -62,8 +62,73 @@ export interface ContactLedgerAdapter {
   ): Promise<ContactOpeningPosted>;
 }
 
-export const createContactLedger: (
+/** Whether a stored journal is the one this request would post. */
+const sameOpening = (
+  journal: JournalEntry,
+  planned: {
+    lines: readonly { accountId: string; debit: string; credit: string }[];
+  },
+): boolean =>
+  journal.lines.length === planned.lines.length &&
+  journal.lines.every((line, index) => {
+    const other = planned.lines[index];
+    return (
+      other !== undefined &&
+      line.accountId === other.accountId &&
+      Decimal.from(line.debit).equals(other.debit) &&
+      Decimal.from(line.credit).equals(other.credit)
+    );
+  });
+
+export const createContactLedger = (
   options: ContactLedgerOptions,
-) => ContactLedgerAdapter = () => ({
-  postOpeningBalance: () => notImplemented(),
-});
+): ContactLedgerAdapter => {
+  const { ledger, chart, profiles, newId, today } = options;
+
+  return {
+    postOpeningBalance: async (request) => {
+      const eventId = contactOpeningEventId(request.contactId, request.kind);
+      // Two requests for the same contact wait for each other here.
+      await ledger.lockEvent(eventId);
+      // A posting like any other: it waits for a period that is closing.
+      await ledger.lockCalendar('read');
+      const profile = await profiles.current();
+      const context: LedgerContext = {
+        chart: await chart.chart(),
+        periods: await ledger.listPeriods(),
+        lockDate: profile.lockDate,
+        mayPostToSoftClosed: false,
+        functionalCurrency: profile.functionalCurrency,
+      };
+      const plan = planContactOpening(
+        { ...request, postingDate: request.asOf ?? today() },
+        context,
+      );
+      if (!plan.ok) throw plan.error;
+
+      const found = await ledger.findEvent(eventId);
+      if (found?.status === 'posted') {
+        const journal = await ledger.findJournal(found.journalId);
+        if (journal && sameOpening(journal, plan.value)) {
+          return {
+            journalId: journal.id,
+            journalNumber: journal.number,
+            replayed: true,
+          };
+        }
+        throw new DomainError(
+          LEDGER_ERRORS.OPENING_EXISTS,
+          'The contact already has an opening balance.',
+          { kind: 'conflict' },
+        );
+      }
+
+      const journal = await storeJournal(ledger, newId, plan.value);
+      return {
+        journalId: journal.id,
+        journalNumber: journal.number,
+        replayed: false,
+      };
+    },
+  };
+};
