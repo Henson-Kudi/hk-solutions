@@ -95,6 +95,13 @@ const GRANTS: {
     viewer: ['view'],
     external_accountant: ['view'],
   },
+  // Whoever may see the books may see what they add up to.
+  reports: {
+    manager: ['view'],
+    accountant: ['view'],
+    viewer: ['view'],
+    external_accountant: ['view'],
+  },
   invoices: {
     manager: 'all',
     accountant: ['view', 'export'],

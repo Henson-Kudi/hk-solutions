@@ -31,6 +31,8 @@ export const LEDGER_ERRORS = {
   REVERSAL_INVALID: 'LEDGER_REVERSAL_INVALID',
   /** A balance cannot be moved between accounts as asked. Details say why. */
   RECLASS_INVALID: 'LEDGER_RECLASS_INVALID',
+  /** A report cannot be made as asked. Details say why. */
+  REPORT_INVALID: 'LEDGER_REPORT_INVALID',
   /** Balances in foreign money cannot be revalued as asked. Details say why. */
   REVALUATION_INVALID: 'LEDGER_REVALUATION_INVALID',
 } as const;

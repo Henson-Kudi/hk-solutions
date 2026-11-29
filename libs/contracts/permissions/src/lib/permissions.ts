@@ -32,6 +32,12 @@ export const RESOURCES = {
     product: 'accounting',
     actions: ['view', 'soft_close', 'close', 'reopen'],
   },
+  /**
+   * The financial reports every business has: trial balance, general
+   * ledger, profit and loss, balance sheet. Core's, so they are there
+   * whatever products a business has turned on.
+   */
+  reports: { product: CORE, actions: ['view'] },
   invoices: {
     product: 'sales',
     actions: ['view', 'create', 'update', 'issue', 'void', 'export'],

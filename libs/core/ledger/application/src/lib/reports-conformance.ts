@@ -1,0 +1,290 @@
+import {
+  TEST_ACCOUNT_IDS as ACCOUNTS,
+  TEST_BRANCH_1,
+  TEST_BRANCH_2,
+} from '@hk/core/accounts/domain';
+import {
+  TEST_LEDGER_IDS,
+  createTestPeriods,
+  testJournalEntry,
+  testPeriodId,
+  type FiscalYear,
+  type JournalEntry,
+} from '@hk/core/ledger/domain';
+import { expectEqual, type ConformanceCase } from '@hk/platform/test-kit';
+import type { LedgerStorageSubject } from './conformance';
+import type { BusinessScope } from './ports';
+
+/**
+ * What every storage of a ledger must do when a report reads its lines.
+ * Run by each adapter's test file beside ledgerRepositoryConformance.
+ * Every case starts with empty storage.
+ *
+ * Every name, amount and id here is invented.
+ */
+type LedgerCase = ConformanceCase<LedgerStorageSubject>;
+
+const id = (n: number): string =>
+  `018f0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+const TENANT = id(0xf001);
+const A: BusinessScope = { tenantId: TENANT, businessId: id(0xb001) };
+const B: BusinessScope = { tenantId: TENANT, businessId: id(0xb002) };
+const C: BusinessScope = { tenantId: id(0xf002), businessId: id(0xb003) };
+const CONTACT = id(0xc1);
+
+const YEAR: FiscalYear = {
+  id: TEST_LEDGER_IDS.fiscalYear,
+  startDate: '2026-01-01',
+  endDate: '2026-12-31',
+};
+
+const journal = (
+  n: number,
+  postingDate: string,
+  overrides: Partial<JournalEntry> = {},
+): JournalEntry => {
+  const base = testJournalEntry();
+  return {
+    ...base,
+    id: id(0xe000 + n),
+    number: `SALES-${String(n).padStart(6, '0')}`,
+    postingDate,
+    documentDate: postingDate,
+    periodId: testPeriodId(Number(postingDate.slice(5, 7))),
+    source: {
+      ...base.source,
+      documentId: id(0xe200 + n),
+      eventId: id(0xe100 + n),
+    },
+    ...overrides,
+  };
+};
+
+/**
+ * Sales of 100 on credit on 15 March, on 31 March for branch 2, and on
+ * 1 April with a contact and a memo. Stored in another order than dated.
+ */
+const seed = async ({ ledger, unitOfWork }: LedgerStorageSubject) => {
+  const sale = testJournalEntry().lines;
+  await unitOfWork.tenant(A, async () => {
+    await ledger.insertFiscalYear(YEAR, createTestPeriods());
+    await ledger.insertJournal(
+      journal(3, '2026-04-01', {
+        lines: [
+          { ...sale[0], contactId: CONTACT, memo: 'Invoice 3' },
+          { ...sale[1] },
+        ] as JournalEntry['lines'],
+      }),
+    );
+    await ledger.insertJournal(journal(1, '2026-03-15'));
+    await ledger.insertJournal(
+      journal(2, '2026-03-31', {
+        lines: sale.map((line) => ({ ...line, branchId: TEST_BRANCH_2 })),
+      }),
+    );
+  });
+};
+
+const inA = <T>(
+  { unitOfWork }: LedgerStorageSubject,
+  action: () => Promise<T>,
+): Promise<T> => unitOfWork.tenant(A, action);
+
+export const ledgerReportsConformance: readonly LedgerCase[] = [
+  {
+    name: 'lines are listed by date, then journal, then place in the journal, with what a report needs',
+    run: async (subject) => {
+      await seed(subject);
+      const lines = await inA(subject, () =>
+        subject.ledger.listLines({ from: '2026-01-01', to: '2026-12-31' }),
+      );
+      expectEqual(
+        lines.map((line) => [
+          line.postingDate,
+          line.journalNumber,
+          line.lineNo,
+          line.accountId === ACCOUNTS.receivables ? 'receivables' : 'sales',
+          line.debit,
+          line.credit,
+        ]),
+        [
+          ['2026-03-15', 'SALES-000001', 1, 'receivables', '100', '0'],
+          ['2026-03-15', 'SALES-000001', 2, 'sales', '0', '100'],
+          ['2026-03-31', 'SALES-000002', 1, 'receivables', '100', '0'],
+          ['2026-03-31', 'SALES-000002', 2, 'sales', '0', '100'],
+          ['2026-04-01', 'SALES-000003', 1, 'receivables', '100', '0'],
+          ['2026-04-01', 'SALES-000003', 2, 'sales', '0', '100'],
+        ],
+        'in order',
+      );
+      expectEqual(
+        lines[4],
+        {
+          journalId: id(0xe003),
+          journalNumber: 'SALES-000003',
+          journalType: 'SALES',
+          postingDate: '2026-04-01',
+          documentType: 'test.sale',
+          documentId: id(0xe203),
+          lineNo: 1,
+          accountId: ACCOUNTS.receivables,
+          debit: '100',
+          credit: '0',
+          branchId: TEST_BRANCH_1,
+          contactId: CONTACT,
+          memo: 'Invoice 3',
+        },
+        'a whole line',
+      );
+      // A line with no contact and no memo has neither, not nulls.
+      expectEqual(
+        Object.keys(lines[0] ?? {}).sort(),
+        [
+          'accountId',
+          'branchId',
+          'credit',
+          'debit',
+          'documentId',
+          'documentType',
+          'journalId',
+          'journalNumber',
+          'journalType',
+          'lineNo',
+          'postingDate',
+        ],
+        'only what it has',
+      );
+    },
+  },
+  {
+    name: 'lines are kept to the dates asked, both days included',
+    run: async (subject) => {
+      await seed(subject);
+      const dates = async (from: string, to: string) =>
+        (await inA(subject, () => subject.ledger.listLines({ from, to }))).map(
+          (line) => line.postingDate,
+        );
+      expectEqual(
+        await dates('2026-03-15', '2026-03-31'),
+        ['2026-03-15', '2026-03-15', '2026-03-31', '2026-03-31'],
+        'both ends',
+      );
+      expectEqual(await dates('2026-03-16', '2026-03-30'), [], 'between');
+      expectEqual(
+        await dates('2026-04-01', '2026-04-01'),
+        ['2026-04-01', '2026-04-01'],
+        'one day',
+      );
+    },
+  },
+  {
+    name: 'lines can be kept to one account, to one branch, or to both',
+    run: async (subject) => {
+      await seed(subject);
+      const year = { from: '2026-01-01', to: '2026-12-31' };
+      const count = async (filter: { accountId?: string; branchId?: string }) =>
+        (
+          await inA(subject, () =>
+            subject.ledger.listLines({ ...year, ...filter }),
+          )
+        ).length;
+      expectEqual(await count({ accountId: ACCOUNTS.sales }), 3, 'one account');
+      expectEqual(await count({ branchId: TEST_BRANCH_2 }), 2, 'one branch');
+      expectEqual(
+        await count({ accountId: ACCOUNTS.sales, branchId: TEST_BRANCH_2 }),
+        1,
+        'both',
+      );
+      expectEqual(await count({ accountId: ACCOUNTS.bank }), 0, 'no postings');
+    },
+  },
+  {
+    name: 'what accounts held before a date is the sum of every earlier line, the day itself left out',
+    run: async (subject) => {
+      await seed(subject);
+      const before = (date: string, filter = {}) =>
+        inA(subject, () =>
+          subject.ledger.sumLinesBefore({ before: date, ...filter }),
+        );
+      expectEqual(
+        await before('2026-03-15'),
+        [],
+        'the first day is not before',
+      );
+      expectEqual(
+        await before('2026-03-16'),
+        [
+          { accountId: ACCOUNTS.sales, debit: '0', credit: '100' },
+          { accountId: ACCOUNTS.receivables, debit: '100', credit: '0' },
+        ],
+        'after one sale',
+      );
+      expectEqual(
+        await before('2026-12-31', { accountId: ACCOUNTS.receivables }),
+        [{ accountId: ACCOUNTS.receivables, debit: '300', credit: '0' }],
+        'one account, all of it',
+      );
+      expectEqual(
+        await before('2026-12-31', {
+          accountId: ACCOUNTS.receivables,
+          branchId: TEST_BRANCH_2,
+        }),
+        [{ accountId: ACCOUNTS.receivables, debit: '100', credit: '0' }],
+        'one branch',
+      );
+    },
+  },
+  {
+    name: 'one business is never given another’s lines, nor what its accounts held',
+    run: async (subject) => {
+      await seed(subject);
+      for (const other of [B, C]) {
+        await subject.unitOfWork.tenant(other, async () => {
+          expectEqual(
+            await subject.ledger.listLines({
+              from: '2026-01-01',
+              to: '2026-12-31',
+            }),
+            [],
+            'lines',
+          );
+          expectEqual(
+            await subject.ledger.sumLinesBefore({ before: '2027-01-01' }),
+            [],
+            'openings',
+          );
+        });
+      }
+    },
+  },
+  {
+    name: 'lines cannot be read outside a unit of work',
+    run: async (subject) => {
+      await seed(subject);
+      // Inside one, the same questions are answered.
+      expectEqual(
+        (
+          await inA(subject, () =>
+            subject.ledger.listLines({ from: '2026-01-01', to: '2026-12-31' }),
+          )
+        ).length,
+        6,
+        'inside',
+      );
+      let refused = 0;
+      for (const action of [
+        () =>
+          subject.ledger.listLines({ from: '2026-01-01', to: '2026-12-31' }),
+        () => subject.ledger.sumLinesBefore({ before: '2027-01-01' }),
+      ]) {
+        try {
+          await action();
+        } catch {
+          refused += 1;
+        }
+      }
+      expectEqual(refused, 2, 'refused');
+    },
+  },
+];

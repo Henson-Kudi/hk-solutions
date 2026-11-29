@@ -1,0 +1,115 @@
+TRIAL BALANCE, 2026-01-01 to 2026-03-31, whole business, AED
+
+code    account                                         opening dr    opening cr      moved dr      moved cr    closing dr    closing cr
+1210    Main bank account                                     0.00          0.00      62550.00       6850.00      55700.00          0.00
+1310    Trade receivables                                     0.00          0.00      18067.29      11800.00       6267.29          0.00
+1510    Input VAT recoverable                                 0.00          0.00        600.00          0.00        600.00          0.00
+2110    Trade payables                                        0.00          0.00       6600.00       6600.00          0.00          0.00
+2120    Customer advances                                     0.00          0.00        500.00        500.00          0.00          0.00
+2210    Output VAT                                            0.00          0.00          0.00       2736.72          0.00       2736.72
+3100    Share capital                                         0.00          0.00          0.00      50000.00          0.00      50000.00
+4110    Sales of goods                                        0.00          0.00          0.00      10330.56          0.00      10330.56
+4120    Sales of services                                     0.00          0.00          0.00       5000.00          0.00       5000.00
+4220    Forfeited customer deposits                           0.00          0.00          0.00        500.00          0.00        500.00
+5120    Purchases of goods                                    0.00          0.00       6000.00          0.00       6000.00          0.00
+5130    Freight, customs and other purchase costs             0.00          0.00        250.00        250.00          0.00          0.00
+5290    Rounding differences                                  0.00          0.00          0.00          0.01          0.00          0.01
+        TOTAL                                                 0.00          0.00      94567.29      94567.29      68567.29      68567.29
+balanced: yes
+
+
+TRIAL BALANCE, 2026-01-01 to 2026-03-31, branch B, AED
+
+code    account                                         opening dr    opening cr      moved dr      moved cr    closing dr    closing cr
+1210    Main bank account                                     0.00          0.00        500.00          0.00        500.00          0.00
+1310    Trade receivables                                     0.00          0.00       5900.00          0.00       5900.00          0.00
+2120    Customer advances                                     0.00          0.00        500.00        500.00          0.00          0.00
+2210    Output VAT                                            0.00          0.00          0.00        900.00          0.00        900.00
+4120    Sales of services                                     0.00          0.00          0.00       5000.00          0.00       5000.00
+4220    Forfeited customer deposits                           0.00          0.00          0.00        500.00          0.00        500.00
+        TOTAL                                                 0.00          0.00       6900.00       6900.00       6400.00       6400.00
+balanced: yes
+
+
+PROFIT AND LOSS, 2026-01-01 to 2026-03-31, whole business, AED
+
+Income
+  4100    Revenue                                           15330.56
+    4110    Sales of goods                                  10330.56
+    4120    Sales of services                                5000.00
+  4200    Other income                                        500.00
+    4220    Forfeited customer deposits                       500.00
+  total                                                     15830.56
+
+Expenses
+  5100    Cost of sales                                      6000.00
+    5120    Purchases of goods                               6000.00
+  5200    Operating expenses                                   -0.01
+    5290    Rounding differences                               -0.01
+  total                                                      5999.99
+
+  result                                                     9830.57
+
+
+PROFIT AND LOSS, 2026-03-01 to 2026-03-31, branch A, AED
+
+Income
+  4100    Revenue                                             330.56
+    4110    Sales of goods                                    330.56
+  total                                                       330.56
+
+Expenses
+  5200    Operating expenses                                   -0.01
+    5290    Rounding differences                               -0.01
+  total                                                        -0.01
+
+  result                                                      330.57
+
+
+BALANCE SHEET at 2026-03-31, whole business, AED
+
+Assets
+  1200    Bank accounts                                     55700.00
+    1210    Main bank account                               55700.00
+  1300    Receivables                                        6267.29
+    1310    Trade receivables                                6267.29
+  1500    Tax assets                                          600.00
+    1510    Input VAT recoverable                             600.00
+  total                                                     62567.29
+
+Liabilities
+  2200    Tax liabilities                                    2736.72
+    2210    Output VAT                                       2736.72
+  total                                                      2736.72
+
+Equity
+  3100    Share capital                                     50000.00
+  total                                                     50000.00
+  result not yet closed                                      9830.57
+
+  total assets                                              62567.29
+  total liabilities and equity                              62567.29
+balanced: yes
+
+
+ACCOUNT STATEMENT, 2026-03-01 to 2026-03-31, whole business, AED
+
+1210 Main bank account
+  opening                                                                                   50000.00
+  2026-03-03 BANK-000001       A journal.manual                 11800.00          0.00      61800.00
+  2026-03-10 BANK-000002       B journal.manual                   500.00          0.00      62300.00
+  2026-03-12 PURCHASES-000002  A journal.manual                     0.00        250.00      62050.00
+  2026-03-14 PURCHASES-000003  A journal.reversal                 250.00          0.00      62300.00
+  2026-03-18 BANK-000003       A journal.manual                     0.00       6600.00      55700.00
+  total and closing                                             12550.00       6850.00      55700.00
+
+
+ACCOUNT STATEMENT, 2026-01-01 to 2026-03-31, whole business, AED
+
+1310 Trade receivables
+  opening                                                                                       0.00
+  2026-01-20 SALES-000001      A sales.invoice                  11800.00          0.00      11800.00
+  2026-02-25 SALES-000002      B sales.invoice                   5900.00          0.00      17700.00
+  2026-03-03 BANK-000001       A journal.manual                     0.00      11800.00       5900.00
+  2026-03-08 SALES-000003      A sales.invoice                    367.29          0.00       6267.29
+  total and closing                                             18067.29      11800.00       6267.29

@@ -80,6 +80,7 @@ describe('productOf and permissionsOf', () => {
       'accounts:create',
       'accounts:update',
       'accounts:archive',
+      'reports:view',
       'members:view',
       'members:invite',
       'members:update',
@@ -155,9 +156,9 @@ describe('findUnknownPermissions', () => {
       findUnknownPermissions([
         'invoices:issue',
         'invoices:delete',
-        'reports:view',
+        'spaceships:launch',
       ]),
-    ).toEqual(['invoices:delete', 'reports:view']);
+    ).toEqual(['invoices:delete', 'spaceships:launch']);
     expect(findUnknownPermissions(['stock:count'])).toEqual([]);
   });
 });

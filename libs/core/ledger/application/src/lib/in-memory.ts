@@ -4,10 +4,12 @@ import {
   TEST_FUNCTIONAL_CURRENCY,
   TEST_POSTING_RULES,
   createTestLedgerChart,
+  type AccountOpening,
   type AccountTotal,
   type FiscalYear,
   type JournalEntry,
   type JournalLine,
+  type LedgerLine,
   type Period,
 } from '@hk/core/ledger/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
@@ -182,6 +184,24 @@ export const totalsOf = (
   }
   return [...sums.values()].sort(byTotalKey);
 };
+
+const lineKey = (line: LedgerLine): string =>
+  [
+    line.postingDate,
+    line.journalNumber,
+    String(line.lineNo).padStart(6, '0'),
+  ].join('|');
+
+/** Lines in the order every storage lists them. */
+export const byLineOrder = (a: LedgerLine, b: LedgerLine): number =>
+  lineKey(a) < lineKey(b) ? -1 : lineKey(a) > lineKey(b) ? 1 : 0;
+
+const matches = (
+  line: { accountId: string; branchId: string },
+  filter: { accountId?: string; branchId?: string },
+): boolean =>
+  (filter.accountId === undefined || line.accountId === filter.accountId) &&
+  (filter.branchId === undefined || line.branchId === filter.branchId);
 
 interface Books {
   years: FiscalYear[];
@@ -426,6 +446,60 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
     computeBalances: async () => balancesOf(here('computeBalances').journals),
     replaceBalances: async (balances) => {
       here('replaceBalances').balances = copy([...balances]).sort(byBalanceKey);
+    },
+    listLines: async (filter) => {
+      const lines: LedgerLine[] = [];
+      for (const journal of here('listLines').journals) {
+        if (
+          journal.postingDate < filter.from ||
+          journal.postingDate > filter.to
+        ) {
+          continue;
+        }
+        journal.lines.forEach((line, index) => {
+          if (!matches(line, filter)) return;
+          lines.push({
+            journalId: journal.id,
+            journalNumber: journal.number,
+            journalType: journal.journalType,
+            postingDate: journal.postingDate,
+            documentType: journal.source.documentType,
+            documentId: journal.source.documentId,
+            lineNo: index + 1,
+            accountId: line.accountId,
+            debit: line.debit,
+            credit: line.credit,
+            branchId: line.branchId,
+            ...(line.contactId === undefined
+              ? {}
+              : { contactId: line.contactId }),
+            ...(line.memo === undefined ? {} : { memo: line.memo }),
+          });
+        });
+      }
+      return lines.sort(byLineOrder);
+    },
+    sumLinesBefore: async (filter) => {
+      const sums = new Map<string, AccountOpening>();
+      for (const journal of here('sumLinesBefore').journals) {
+        if (journal.postingDate >= filter.before) continue;
+        for (const line of journal.lines) {
+          if (!matches(line, filter)) continue;
+          const sum = sums.get(line.accountId);
+          sums.set(line.accountId, {
+            accountId: line.accountId,
+            debit: Decimal.from(sum?.debit ?? '0')
+              .plus(line.debit)
+              .toString(),
+            credit: Decimal.from(sum?.credit ?? '0')
+              .plus(line.credit)
+              .toString(),
+          });
+        }
+      }
+      return [...sums.values()].sort((a, b) =>
+        a.accountId < b.accountId ? -1 : 1,
+      );
     },
     sumBalances: async (filter) => {
       const stored = here('sumBalances');

@@ -272,10 +272,31 @@ await ledger.revalue({ scope, actor, asOf: '2026-03-31', rates: { EUR: '655.957'
 13. **Three requests to take over the same account at once** give one sub-account, one journal,
     and the role on one account.
 
+## Reports
+
+Plan row 3.7. `domain/src/lib/reports.ts` builds each report from plain data;
+`application/src/lib/reports.ts` (`createLedgerReports`) reads that data in one unit of work.
+Every report takes `reports:view`, and is for the whole business or one branch.
+
+| Report             | Over                       | Read from |
+| ------------------ | -------------------------- | --------- |
+| `trialBalance`     | whole periods              | balances  |
+| `profitAndLoss`    | whole periods              | balances  |
+| `balanceSheet`     | the last day of a period   | balances  |
+| `generalLedger`    | any two dates              | lines     |
+| `accountStatement` | any two dates, one account | lines     |
+
+Golden-file tests on the real Cameroon and UAE templates are in `libs/core/ledger/golden`.
+Decisions and their reasons: `docs/adr/0032`.
+
 ## Not here yet
 
+- The cash flow statement: a pack must first classify its subtypes into cash, operating,
+  investing and financing.
+- Aged receivables and payables, and reports on a cash basis: they need invoices, payments
+  and their allocations (phase 5).
 - Where exchange rates come from: `revalue` is given them.
 - An event on the outbox when a journal is posted (`core.journal.posted`): with the other
   outbox work, in row 3.11.
 - A business's own changes to its posting rules: the rules come from `LedgerProfiles`.
-- Reports.
+- Comparative columns and exports (PDF, spreadsheet).
