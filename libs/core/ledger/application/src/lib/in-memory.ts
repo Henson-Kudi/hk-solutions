@@ -10,6 +10,7 @@ import {
   type Period,
 } from '@hk/core/ledger/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
+import { notImplemented } from './not-implemented';
 import type {
   AccountBalance,
   Actor,
@@ -391,6 +392,8 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
     replaceBalances: async (balances) => {
       here('replaceBalances').balances = copy([...balances]).sort(byBalanceKey);
     },
+    // Not implemented yet: its failure-path tests come first.
+    sumBalances: async () => notImplemented(),
   };
 
   const unitOfWork: LedgerUnitOfWork = {

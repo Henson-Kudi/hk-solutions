@@ -2,5 +2,8 @@ export * from './lib/errors';
 export * from './lib/journal';
 export * from './lib/periods';
 export * from './lib/posting';
+export * from './lib/reclass';
+export * from './lib/revaluation';
 export * from './lib/reversal';
 export * from './lib/test-ledger';
+export * from './lib/totals';

@@ -8,6 +8,7 @@ import {
 } from '@hk/core/ledger/application';
 import {
   LEDGER_ERRORS,
+  type AccountTotal,
   type EventRecord,
   type FiscalYear,
   type JournalEntry,
@@ -29,6 +30,7 @@ import {
 } from '@hk/platform/db';
 import { Decimal, DomainError } from '@hk/platform/universal';
 import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { notImplemented } from './not-implemented';
 import type { LedgerTables } from './schema';
 
 /**
@@ -642,6 +644,11 @@ export class PgLedgerRepository implements LedgerRepository {
         amountTxn: canonical(row.amountTxn),
       }))
       .sort(byBalanceKey);
+  }
+
+  /** Not implemented yet: its failure-path tests come first. */
+  sumBalances(): Promise<AccountTotal[]> {
+    return notImplemented();
   }
 
   async replaceBalances(balances: readonly AccountBalance[]): Promise<void> {

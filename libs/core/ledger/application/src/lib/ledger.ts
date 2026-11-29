@@ -18,6 +18,7 @@ import {
   type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
 import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
+import { notImplemented } from './not-implemented';
 import type {
   AccountBalance,
   Actor,
@@ -64,6 +65,7 @@ export const LEDGER_USE_CASES = {
   listBalances: { name: 'core.ledger.list_balances', offline: false },
   verifyBalances: { name: 'core.ledger.verify_balances', offline: false },
   rebuildBalances: { name: 'core.ledger.rebuild_balances', offline: false },
+  revalue: { name: 'core.ledger.revalue', offline: false },
 } as const;
 
 /** The permissions of the books (@hk/contracts/permissions). The owner needs none. */
@@ -185,6 +187,19 @@ export interface LedgerService {
   rebuildBalances(input: {
     scope: BusinessScope;
   }): Promise<{ balances: number }>;
+  /**
+   * Brings what the business holds in foreign money to the rates given, as
+   * of the last day of a period: one journal per currency that needs one.
+   * Safe to send twice: a request id posts each currency's journal once.
+   */
+  revalue(
+    input: InBusiness & {
+      asOf: string;
+      /** One unit of each foreign currency in the functional currency. */
+      rates: unknown;
+      requestId: string;
+    },
+  ): Promise<{ journals: JournalEntry[]; replayed: boolean }>;
 }
 
 const failure = (
@@ -684,6 +699,8 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
   };
 
   return {
+    // Not implemented yet: its failure-path tests come first.
+    revalue: async () => notImplemented(),
     postEvent,
     retryException,
     postManualJournal,
