@@ -88,6 +88,8 @@ describe('productOf and permissionsOf', () => {
       'contacts:kyc',
       'contacts:configure',
       'contacts:opening_balance',
+      'catalog:view',
+      'catalog:configure',
       'members:view',
       'members:invite',
       'members:update',

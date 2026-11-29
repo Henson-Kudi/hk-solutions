@@ -107,6 +107,15 @@ const GRANTS: {
     viewer: ['view'],
     external_accountant: ['view'],
   },
+  // Everyone who sells, stocks or books goods sees the catalog; whoever
+  // keeps the stock organises it.
+  catalog: {
+    manager: 'all',
+    accountant: ['view'],
+    cashier: ['view'],
+    storekeeper: ['view', 'configure'],
+    viewer: ['view'],
+  },
   // Whoever may see the books may see what they add up to.
   reports: {
     manager: ['view'],

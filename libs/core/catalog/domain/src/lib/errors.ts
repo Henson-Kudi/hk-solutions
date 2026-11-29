@@ -1,0 +1,41 @@
+/**
+ * Error codes of the catalog. Each is a stable identifier clients branch on
+ * and translate.
+ */
+export const CATALOG_ERRORS = {
+  /** The person may not do this to the catalog. */
+  ACCESS_DENIED: 'CATALOG_ACCESS_DENIED',
+  /** A field is not valid. Details name the field and the reason. */
+  FIELD_INVALID: 'CATALOG_FIELD_INVALID',
+  /** The id is taken by something else. */
+  ID_TAKEN: 'CATALOG_ID_TAKEN',
+  /** Someone else changed it first. Read it again and retry. */
+  CHANGED_MEANWHILE: 'CATALOG_CHANGED_MEANWHILE',
+
+  UNIT_NOT_FOUND: 'CATALOG_UNIT_NOT_FOUND',
+  /** Another unit of the business, or a system unit, has this name. */
+  UNIT_NAME_TAKEN: 'CATALOG_UNIT_NAME_TAKEN',
+  /** System units are the same for every business: they are not changed. */
+  UNIT_SYSTEM: 'CATALOG_UNIT_SYSTEM',
+  /** Items use the unit: what it measures and whether it takes decimals stay, and it is not deleted. */
+  UNIT_IN_USE: 'CATALOG_UNIT_IN_USE',
+  /** An archived unit is not edited. Restore it first. */
+  UNIT_ARCHIVED: 'CATALOG_UNIT_ARCHIVED',
+
+  CATEGORY_NOT_FOUND: 'CATALOG_CATEGORY_NOT_FOUND',
+  /** Another category under the same parent has this name. */
+  CATEGORY_NAME_TAKEN: 'CATALOG_CATEGORY_NAME_TAKEN',
+  /** The parent asked for is not there, or is archived. */
+  CATEGORY_PARENT_INVALID: 'CATALOG_CATEGORY_PARENT_INVALID',
+  /** A category cannot sit under itself or one of its own sub-categories. */
+  CATEGORY_CYCLE: 'CATALOG_CATEGORY_CYCLE',
+  /** It still has sub-categories that are not archived. */
+  CATEGORY_HAS_CHILDREN: 'CATALOG_CATEGORY_HAS_CHILDREN',
+  /** Items use the category, or did: it is archived, not deleted. */
+  CATEGORY_IN_USE: 'CATALOG_CATEGORY_IN_USE',
+  /** An archived category is not edited. Restore it first. */
+  CATEGORY_ARCHIVED: 'CATALOG_CATEGORY_ARCHIVED',
+} as const;
+
+export type CatalogErrorCode =
+  (typeof CATALOG_ERRORS)[keyof typeof CATALOG_ERRORS];

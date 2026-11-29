@@ -40,6 +40,7 @@ these before proposing a change to how the repo is structured.
 | [0033](./0033-contacts-and-auxiliary-accounts.md)                  | Contacts, and the auxiliary accounts of customers and suppliers    | Partly superseded by 0035 |
 | [0034](./0034-third-party-accounts-in-the-ledger.md)               | Customers' and suppliers' accounts in the ledger                   | Accepted                  |
 | [0035](./0035-opening-balances.md)                                 | Opening balances                                                   | Accepted                  |
+| [0036](./0036-catalog-units-and-categories.md)                     | The catalog: units of measure and categories                       | Accepted                  |
 
 ## Adding one
 
