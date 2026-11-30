@@ -63,6 +63,7 @@ const rice = (overrides: Partial<Item> = {}): Item => ({
   taxCode: 'VAT_STD',
   tracksStock: true,
   packagings: [],
+  parts: [],
   status: 'ACTIVE',
   version: 1,
   ...overrides,
@@ -194,6 +195,7 @@ describe('a new item', () => {
           taxCode: 'VAT_STD',
           tracksStock: true,
           packagings: [],
+          parts: [],
         },
       },
     });
@@ -287,7 +289,7 @@ describe('a new item', () => {
     ],
     [
       'an unknown kind',
-      { kind: 'kit', name: 'Riz', price: '1' },
+      { kind: 'bundle', name: 'Riz', price: '1' },
       invalid('kind', 'invalid'),
     ],
     [

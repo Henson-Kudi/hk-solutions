@@ -22,16 +22,18 @@ import {
  *
  * Goods are counted in their base unit, which may come in packagings: a
  * carton of 48 pieces (decided by Henson; units never convert). Services
- * take no stock. Each item has a selling price, an optional cost, and a tax
- * code from the country pack, never a typed rate.
+ * take no stock. A kit (ADR 0039) is sold as one item and made of others:
+ * it takes its parts' stock and holds none. Each item has a selling price,
+ * an optional cost, and a tax code from the country pack, never a typed
+ * rate.
  *
- * What an item is (goods or service) and whether each unit sold has a
+ * What an item is (goods, service or kit) and whether each unit sold has a
  * serial number are fixed once it is created: stock and sales already
  * counted would change meaning. Its base unit and whether it is stocked
  * may change only while nothing uses it.
  */
 
-export const ITEM_KINDS = ['goods', 'service'] as const;
+export const ITEM_KINDS = ['goods', 'service', 'kit'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 /** How each unit sold is told apart, for goods that have a serial number. */
@@ -47,7 +49,23 @@ export const ITEM_RULES = {
   maxAmount: '9999999999',
   /** The most base units a packaging may hold. */
   maxPackagingQuantity: 1_000_000,
+  maxKitParts: 50,
+  /** The most of one part a kit may hold, with up to three decimals. */
+  maxPartQuantity: '9999999',
+  partQuantityDecimals: 3,
 } as const;
+
+/**
+ * A part of a kit (ADR 0039): another item, and its variant when it has
+ * variants, in a quantity of its base unit. Selling the kit takes its
+ * parts' stock; the kit holds none.
+ */
+export interface KitPart {
+  itemId: string;
+  variantId: string | null;
+  /** A decimal: "2", or "0.5" of a part sold by weight. */
+  quantity: string;
+}
 
 /** A packaging of an item: a carton of 48 pieces, with its own barcode and price if it has them. */
 export interface Packaging {
@@ -75,6 +93,8 @@ export interface ItemFields {
   taxCode: string;
   tracksStock: boolean;
   packagings: Packaging[];
+  /** A kit's parts, in order; empty for goods and services. */
+  parts: KitPart[];
 }
 
 export interface Item extends ItemFields {
@@ -201,6 +221,48 @@ export interface NewItemInput {
   serial: SerialKind | null;
 }
 
+const parseParts = (value: unknown, kind: ItemKind): Result<KitPart[]> => {
+  if (value === undefined || value === null) {
+    return kind === 'kit' ? invalid('parts', 'required') : ok([]);
+  }
+  if (!Array.isArray(value)) return invalid('parts', 'invalid');
+  if (kind !== 'kit') {
+    return value.length === 0 ? ok([]) : invalid('parts', 'not_a_kit');
+  }
+  if (value.length === 0) return invalid('parts', 'required');
+  if (value.length > ITEM_RULES.maxKitParts)
+    return invalid('parts', 'too_many');
+  const parts: KitPart[] = [];
+  for (const raw of value as Record<string, unknown>[]) {
+    if (typeof raw !== 'object' || raw === null)
+      return invalid('parts', 'invalid');
+    const itemId = parseRef('parts.itemId', raw['itemId']);
+    if (!itemId.ok) return itemId;
+    if (itemId.value === null) return invalid('parts.itemId', 'required');
+    const variantId = parseRef('parts.variantId', raw['variantId']);
+    if (!variantId.ok) return variantId;
+    const text = raw['quantity'];
+    const quantity =
+      typeof text === 'string' ? Decimal.parse(text.trim()) : null;
+    if (
+      !quantity?.ok ||
+      !quantity.value.isPositive() ||
+      quantity.value.decimalPlaces() > ITEM_RULES.partQuantityDecimals ||
+      quantity.value.greaterThan(ITEM_RULES.maxPartQuantity)
+    ) {
+      return invalid('parts.quantity', 'invalid');
+    }
+    parts.push({
+      itemId: itemId.value,
+      variantId: variantId.value,
+      quantity: quantity.value.toString(),
+    });
+  }
+  const keys = parts.map((part) => `${part.itemId}/${part.variantId ?? ''}`);
+  if (new Set(keys).size !== keys.length) return invalid('parts', 'repeated');
+  return ok(parts);
+};
+
 const parseFieldsOf = (
   raw: Record<string, unknown>,
   rules: ItemRules,
@@ -239,9 +301,11 @@ const parseFieldsOf = (
     return invalid('tracksStock', 'invalid');
   const packagings = parsePackagings(raw['packagings'], rules.currency);
   if (!packagings.ok) return packagings;
-  // A service is never stocked, and is not packed.
-  if (kind === 'service' && packagings.value.length > 0)
-    return invalid('packagings', 'service');
+  // A service or a kit is never stocked, and is not packed.
+  if (kind !== 'goods' && packagings.value.length > 0)
+    return invalid('packagings', kind);
+  const parts = parseParts(raw['parts'], kind);
+  if (!parts.ok) return parts;
   const fields: ItemFields = {
     name: name.value,
     description: description.value,
@@ -255,8 +319,9 @@ const parseFieldsOf = (
     price: price.value,
     cost: cost.value,
     taxCode,
-    tracksStock: kind === 'service' ? false : (tracks ?? true),
+    tracksStock: kind === 'goods' ? (tracks ?? true) : false,
     packagings: packagings.value,
+    parts: parts.value,
   };
   const codes = barcodesOf(fields);
   if (new Set(codes).size !== codes.length)
@@ -356,6 +421,17 @@ export const planItemChange = (
           kind: 'conflict',
           details: { reason: 'measure_fixed' },
         },
+      ),
+    );
+  }
+  // A kit's recipe is fixed once it is sold (decided by Henson): past sales
+  // and the stock they took stay explained. A new recipe is a new kit.
+  if (inUse && JSON.stringify(next.parts) !== JSON.stringify(item.parts)) {
+    return err(
+      new DomainError(
+        CATALOG_ERRORS.ITEM_IN_USE,
+        'The kit has been sold: its parts stay. Make a new kit instead.',
+        { kind: 'conflict', details: { reason: 'parts_fixed' } },
       ),
     );
   }

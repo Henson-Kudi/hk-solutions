@@ -43,6 +43,7 @@ these before proposing a change to how the repo is structured.
 | [0036](./0036-catalog-units-and-categories.md)                     | The catalog: units of measure and categories                       | Accepted                  |
 | [0037](./0037-catalog-brands-and-attributes.md)                    | The catalog: brands, models and attributes                         | Accepted                  |
 | [0038](./0038-catalog-items.md)                                    | The catalog: items, codes, prices and packagings                   | Accepted                  |
+| [0039](./0039-catalog-variants-and-kits.md)                        | The catalog: variants and kits                                     | Accepted                  |
 
 ## Adding one
 

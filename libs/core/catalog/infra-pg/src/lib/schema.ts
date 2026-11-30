@@ -17,7 +17,7 @@ import {
 /**
  * The catalog tables: units of measure and categories (ADR 0036); brands,
  * models, attributes, their values and links (ADR 0037); items and their
- * barcodes (ADR 0038).
+ * barcodes (ADR 0038); variants and kit parts (ADR 0039).
  *
  *   export const catalog = catalogTables(core);
  *
@@ -343,11 +343,15 @@ export const catalogTables = (schema: PgSchema) => {
         columns: [table.businessId, table.modelId],
         foreignColumns: [models.businessId, models.id],
       }),
-      check('catalog_items_kind', sql`${table.kind} in ('goods', 'service')`),
+      check(
+        'catalog_items_kind',
+        sql`${table.kind} in ('goods', 'service', 'kit')`,
+      ),
       check(
         'catalog_items_serial',
         sql`${table.serial} is null or (${table.serial} in ('IMEI', 'SERIAL_NUMBER', 'BARCODE') and ${table.kind} = 'goods' and ${table.tracksStock})`,
       ),
+      // Services and kits are never stocked.
       check(
         'catalog_items_service_unstocked',
         sql`${table.kind} = 'goods' or not ${table.tracksStock}`,
@@ -372,6 +376,124 @@ export const catalogTables = (schema: PgSchema) => {
   );
 
   /**
+   * Variants of goods (ADR 0039): "TEL-K3J9QX/2", Black 128 GB. Deleting
+   * an item deletes its variants.
+   */
+  const variants = schema.table(
+    'catalog_variants',
+    {
+      ...tenantColumns,
+      itemId: uuid('item_id').notNull(),
+      /** Its item's code, "/" and its number: fixed for good. */
+      code: text('code').notNull(),
+      name: text('name').notNull(),
+      /** Unique within the item. */
+      nameKey: text('name_key').notNull(),
+      /** One value per attribute, in the order of the attributes. */
+      values: jsonb('values').notNull(),
+      /** Its values' ids, sorted and joined: null for a variant named freely. */
+      combination: text('combination'),
+      barcode: text('barcode'),
+      price: text('price'),
+      cost: text('cost'),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_variants_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('catalog_variants_code_uq').on(table.businessId, table.code),
+      uniqueIndex('catalog_variants_name_uq').on(
+        table.businessId,
+        table.itemId,
+        table.nameKey,
+      ),
+      uniqueIndex('catalog_variants_combination_uq').on(
+        table.businessId,
+        table.itemId,
+        table.combination,
+      ),
+      foreignKey({
+        name: 'catalog_variants_item_fk',
+        columns: [table.businessId, table.itemId],
+        foreignColumns: [items.businessId, items.id],
+      }).onDelete('cascade'),
+      check(
+        'catalog_variants_code',
+        sql`${table.code} ~ '^[A-Z0-9_-]{1,40}/[1-9][0-9]*$'`,
+      ),
+      check(
+        'catalog_variants_price',
+        sql.raw(`price is null or price ~ ${AMOUNT}`),
+      ),
+      check(
+        'catalog_variants_cost',
+        sql.raw(`cost is null or cost ~ ${AMOUNT}`),
+      ),
+      check(
+        'catalog_variants_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_variants_name',
+        sql`char_length(${table.name}) between 1 and 200 and ${table.nameKey} <> ''`,
+      ),
+      ...tenantIsolation('catalog_variants', table),
+    ],
+  );
+
+  /**
+   * The parts of kits (ADR 0039): which item, and which of its variants,
+   * in what quantity. Deleting a kit deletes its parts; an item or variant
+   * a kit names is not deleted.
+   */
+  const kitParts = schema.table(
+    'catalog_kit_parts',
+    {
+      ...tenantColumns,
+      kitId: uuid('kit_id').notNull(),
+      itemId: uuid('item_id').notNull(),
+      variantId: uuid('variant_id'),
+      /** A decimal of the part's base unit, up to three places. */
+      quantity: text('quantity').notNull(),
+      /** Its place in the kit, from 0. */
+      position: integer('position').notNull(),
+    },
+    (table) => [
+      uniqueIndex('catalog_kit_parts_part_uq').on(
+        table.businessId,
+        table.kitId,
+        table.itemId,
+        sql`coalesce(${table.variantId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      ),
+      index('catalog_kit_parts_item_idx').on(table.businessId, table.itemId),
+      foreignKey({
+        name: 'catalog_kit_parts_kit_fk',
+        columns: [table.businessId, table.kitId],
+        foreignColumns: [items.businessId, items.id],
+      }).onDelete('cascade'),
+      foreignKey({
+        name: 'catalog_kit_parts_item_fk',
+        columns: [table.businessId, table.itemId],
+        foreignColumns: [items.businessId, items.id],
+      }),
+      foreignKey({
+        name: 'catalog_kit_parts_variant_fk',
+        columns: [table.businessId, table.variantId],
+        foreignColumns: [variants.businessId, variants.id],
+      }),
+      check(
+        'catalog_kit_parts_not_itself',
+        sql`${table.kitId} <> ${table.itemId}`,
+      ),
+      check(
+        'catalog_kit_parts_quantity',
+        sql`${table.quantity} ~ '^[0-9]{1,7}([.][0-9]{1,3})?$' and ${table.quantity} !~ '^0+([.]0+)?$'`,
+      ),
+      check('catalog_kit_parts_position', sql`${table.position} >= 0`),
+      ...tenantIsolation('catalog_kit_parts', table),
+    ],
+  );
+
+  /**
    * Every barcode an item carries, its own and its packagings': one row
    * each, so the database keeps a barcode to one item in the business.
    * Written with the item, in the same transaction.
@@ -384,6 +506,8 @@ export const catalogTables = (schema: PgSchema) => {
       itemId: uuid('item_id').notNull(),
       /** The packaging that carries it, or null for the item's own. */
       packaging: text('packaging'),
+      /** The variant that carries it, or null. */
+      variantId: uuid('variant_id'),
     },
     (table) => [
       uniqueIndex('catalog_barcodes_uq').on(table.businessId, table.barcode),
@@ -393,6 +517,15 @@ export const catalogTables = (schema: PgSchema) => {
         columns: [table.businessId, table.itemId],
         foreignColumns: [items.businessId, items.id],
       }).onDelete('cascade'),
+      foreignKey({
+        name: 'catalog_barcodes_variant_fk',
+        columns: [table.businessId, table.variantId],
+        foreignColumns: [variants.businessId, variants.id],
+      }).onDelete('cascade'),
+      check(
+        'catalog_barcodes_one_owner',
+        sql`${table.packaging} is null or ${table.variantId} is null`,
+      ),
       check(
         'catalog_barcodes_barcode',
         sql`char_length(${table.barcode}) between 1 and 100`,
@@ -410,6 +543,8 @@ export const catalogTables = (schema: PgSchema) => {
     values,
     links,
     items,
+    variants,
+    kitParts,
     barcodes,
   };
 };

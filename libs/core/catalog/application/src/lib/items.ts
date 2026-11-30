@@ -10,7 +10,9 @@ import {
   type Item,
   type ItemFields,
   type ItemRules,
+  type KitPart,
   type Packaging,
+  type Variant,
 } from '@hk/core/catalog/domain';
 import {
   CATALOG_PERMISSIONS,
@@ -59,9 +61,12 @@ export interface ItemService {
    * barcode, or a packaging's barcode, which says which packaging. Null
    * when none does.
    */
-  findItemByCode(
-    input: InBusiness & { code: string },
-  ): Promise<{ item: Item; packaging: Packaging | null } | null>;
+  findItemByCode(input: InBusiness & { code: string }): Promise<{
+    item: Item;
+    packaging: Packaging | null;
+    /** Present when the code is a variant's. */
+    variant?: Variant;
+  } | null>;
   /** `itemId` is made by the caller, so a command sent twice creates one item. */
   createItem(
     input: InBusiness & { itemId: string; fields: unknown },
@@ -168,6 +173,59 @@ export const createItemUseCases = (
     return categoryName;
   };
 
+  const badPart = (index: number, reason: string) =>
+    failure(
+      CATALOG_ERRORS.KIT_PART_INVALID,
+      'A part of the kit cannot be used.',
+      'validation',
+      {
+        part: index,
+        reason,
+      },
+    );
+
+  /**
+   * A kit's parts are items of the business, never kits, never the kit
+   * itself; an item with variants is a part through one of its variants,
+   * and one without through none; a part counted in whole units takes a
+   * whole quantity. A part added or changed must be active; one already
+   * there may have been archived since.
+   */
+  const checkParts = async (
+    kitId: string,
+    parts: readonly KitPart[],
+    before: readonly KitPart[],
+  ): Promise<void> => {
+    for (const [index, part] of parts.entries()) {
+      const kept = before.some(
+        (each) =>
+          each.itemId === part.itemId &&
+          each.variantId === part.variantId &&
+          each.quantity === part.quantity,
+      );
+      if (part.itemId === kitId) throw badPart(index, 'itself');
+      const item = await catalog.findItem(part.itemId);
+      if (!item) throw badPart(index, 'not_found');
+      if (item.kind === 'kit') throw badPart(index, 'kit_in_kit');
+      if (!kept && item.status !== 'ACTIVE') throw badPart(index, 'archived');
+      const variants = await catalog.listVariants(item.id);
+      if (part.variantId === null) {
+        if (variants.length > 0) throw badPart(index, 'variant_required');
+      } else {
+        const variant = variants.find((each) => each.id === part.variantId);
+        if (!variant) throw badPart(index, 'variant_not_found');
+        if (!kept && variant.status !== 'ACTIVE')
+          throw badPart(index, 'archived');
+      }
+      const fractional = isSystemUnitId(item.unitId)
+        ? (systemUnitById(item.unitId)?.fractional ?? false)
+        : ((await catalog.findUnit(item.unitId))?.fractional ?? false);
+      if (!fractional && part.quantity.includes('.')) {
+        throw badPart(index, 'whole_quantity');
+      }
+    }
+  };
+
   const newSku = async (categoryName: string | null): Promise<string> => {
     const pick = options.pick ?? ((n: number) => Math.floor(Math.random() * n));
     const prefix = skuPrefixOf(categoryName);
@@ -233,6 +291,17 @@ export const createItemUseCases = (
         // A barcode first: it is what a scanner reads.
         const byBarcode = await catalog.findItemByBarcode(code);
         if (byBarcode) return byBarcode;
+        const byVariantBarcode = await catalog.findVariantByBarcode(code);
+        // A variant's code holds "/", which an item's never does.
+        const variant =
+          byVariantBarcode ??
+          (code.includes('/')
+            ? await catalog.findVariantByCode(code.toUpperCase())
+            : null);
+        if (variant) {
+          const item = await catalog.findItem(variant.itemId);
+          return item ? { item, packaging: null, variant } : null;
+        }
         const bySku = await catalog.findItemBySku(code.toUpperCase());
         return bySku ? { item: bySku, packaging: null } : null;
       }),
@@ -265,6 +334,7 @@ export const createItemUseCases = (
           { ...parsed.fields, serial: parsed.serial },
           null,
         );
+        await checkParts(itemId, parsed.fields.parts, []);
         const item: Item = {
           id: itemId,
           kind: parsed.kind,
@@ -309,6 +379,9 @@ export const createItemUseCases = (
         );
         if (plan.changed.length === 0) return { item: current, changed: [] };
         await checkReferences(plan.item, current);
+        if (plan.changed.includes('parts')) {
+          await checkParts(current.id, plan.item.parts, current.parts);
+        }
         const saved = await catalog.updateItem(plan.item);
         await record(
           input,
@@ -327,7 +400,12 @@ export const createItemUseCases = (
     deleteItem: (input) =>
       within(input, CATALOG_PERMISSIONS.archive, async () => {
         const item = await itemOf(input.itemId);
-        valueOf(judgeItemDelete(await usage.itemInUse(item.id)));
+        // Its variants go with it: none may be in use either.
+        let inUse = await usage.itemInUse(item.id);
+        for (const variant of await catalog.listVariants(item.id)) {
+          inUse ||= await usage.variantInUse(variant.id);
+        }
+        valueOf(judgeItemDelete(inUse));
         await catalog.deleteItem(item.id);
         await record(
           input,

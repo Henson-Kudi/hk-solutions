@@ -83,6 +83,18 @@ export const CATALOG_ERRORS = {
   ITEM_REFERENCE_INVALID: 'CATALOG_ITEM_REFERENCE_INVALID',
   /** No new code could be made that is not already taken. */
   SKU_NOT_GENERATED: 'CATALOG_SKU_NOT_GENERATED',
+
+  VARIANT_NOT_FOUND: 'CATALOG_VARIANT_NOT_FOUND',
+  /** Only goods have variants: a service or a kit does not. */
+  VARIANTS_NOT_ALLOWED: 'CATALOG_VARIANTS_NOT_ALLOWED',
+  /** The item already has a variant with these values or this name. Details say which. */
+  VARIANT_TAKEN: 'CATALOG_VARIANT_TAKEN',
+  /** The variant is in use: it is archived, not deleted. */
+  VARIANT_IN_USE: 'CATALOG_VARIANT_IN_USE',
+  /** An archived variant is not edited. Restore it first. */
+  VARIANT_ARCHIVED: 'CATALOG_VARIANT_ARCHIVED',
+  /** A part of a kit cannot be used. Details say which and why. */
+  KIT_PART_INVALID: 'CATALOG_KIT_PART_INVALID',
 } as const;
 
 export type CatalogErrorCode =

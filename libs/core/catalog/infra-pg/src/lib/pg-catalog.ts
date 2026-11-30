@@ -14,8 +14,11 @@ import {
   type BusinessUnit,
   type Category,
   type Item,
+  type KitPart,
   type Model,
   type Packaging,
+  type Variant,
+  type VariantValue,
 } from '@hk/core/catalog/domain';
 import {
   ScopedRepository,
@@ -27,7 +30,18 @@ import {
   type TenantTable,
 } from '@hk/platform/db';
 import { DomainError, isDomainError } from '@hk/platform/universal';
-import { and, asc, eq, gt, like, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  like,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { CatalogTables } from './schema';
 
 /**
@@ -139,6 +153,30 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
     conflict(CATALOG_ERRORS.BRAND_IN_USE, 'Items use this brand.'),
   catalog_items_model_fk: () =>
     conflict(CATALOG_ERRORS.MODEL_IN_USE, 'Items use this model.'),
+  catalog_variants_pkey: () =>
+    conflict(CATALOG_ERRORS.ID_TAKEN, 'The id is in use.'),
+  catalog_variants_business_id_uq: () =>
+    conflict(CATALOG_ERRORS.ID_TAKEN, 'The id is in use.'),
+  catalog_variants_code_uq: () =>
+    conflict(CATALOG_ERRORS.VARIANT_TAKEN, 'The variant number is taken.'),
+  catalog_variants_name_uq: () =>
+    conflict(
+      CATALOG_ERRORS.VARIANT_TAKEN,
+      'The item already has a variant with this name.',
+    ),
+  catalog_variants_combination_uq: () =>
+    conflict(
+      CATALOG_ERRORS.VARIANT_TAKEN,
+      'The item already has a variant with these values.',
+    ),
+  // Deleting an item or a variant a kit still names.
+  catalog_kit_parts_item_fk: () =>
+    conflict(CATALOG_ERRORS.ITEM_IN_USE, 'A kit has this item as a part.'),
+  catalog_kit_parts_variant_fk: () =>
+    conflict(
+      CATALOG_ERRORS.VARIANT_IN_USE,
+      'A kit has this variant as a part.',
+    ),
 };
 
 const refusedBy = (error: unknown): string | null => {
@@ -219,6 +257,50 @@ type ModelRow = Row<CatalogTables['models']>;
 type AttributeRow = Row<CatalogTables['attributes']>;
 type ValueRow = Row<CatalogTables['values']>;
 type ItemRow = Row<CatalogTables['items']>;
+type VariantRow = Row<CatalogTables['variants']>;
+
+const variantOf = (row: VariantRow): Variant => ({
+  id: row.id,
+  itemId: row.itemId,
+  code: row.code,
+  name: row.name,
+  // jsonb keeps its own key order: rebuilt in the order written.
+  values: (row.values as VariantValue[]).map((value) => ({
+    attributeId: value.attributeId,
+    valueId: value.valueId,
+  })),
+  barcode: row.barcode,
+  price: row.price,
+  cost: row.cost,
+  status: row.status as Variant['status'],
+  version: row.version,
+});
+
+const variantColumns = (variant: Variant) => ({
+  itemId: variant.itemId,
+  code: variant.code,
+  name: variant.name,
+  nameKey: nameKeyOf(variant.name),
+  values: variant.values.map((value) => ({
+    attributeId: value.attributeId,
+    valueId: value.valueId,
+  })),
+  combination:
+    variant.values.length === 0
+      ? null
+      : variant.values
+          .map((value) => value.valueId)
+          .sort()
+          .join('+'),
+  barcode: variant.barcode,
+  price: variant.price,
+  cost: variant.cost,
+  status: variant.status,
+});
+
+/** A variant's number, from its code: "TEL-K3J9QX/2" is 2. */
+const numberOf = (variant: Variant): number =>
+  Number(variant.code.slice(variant.code.lastIndexOf('/') + 1));
 
 /**
  * PostgreSQL's jsonb keeps an object's keys in its own order: a packaging
@@ -232,7 +314,7 @@ const packagingsOf = (value: unknown): Packaging[] =>
     price: each.price,
   }));
 
-const itemOf = (row: ItemRow): Item => ({
+const itemOf = (row: ItemRow, parts: KitPart[] = []): Item => ({
   id: row.id,
   kind: row.kind as Item['kind'],
   sku: row.sku,
@@ -249,6 +331,7 @@ const itemOf = (row: ItemRow): Item => ({
   taxCode: row.taxCode,
   tracksStock: row.tracksStock,
   packagings: packagingsOf(row.packagings),
+  parts,
   status: row.status as Item['status'],
   version: row.version,
 });
@@ -362,6 +445,8 @@ export class PgCatalogRepository implements CatalogRepository {
   private readonly links: Rows<CatalogTables['links']>;
   private readonly items: Rows<CatalogTables['items']>;
   private readonly barcodes: Rows<CatalogTables['barcodes']>;
+  private readonly variants: Rows<CatalogTables['variants']>;
+  private readonly kitParts: Rows<CatalogTables['kitParts']>;
 
   /** `newId` makes the ids of link rows: a UUID v7 generator in production. */
   constructor(
@@ -377,6 +462,8 @@ export class PgCatalogRepository implements CatalogRepository {
     this.links = new Rows(tables.links);
     this.items = new Rows(tables.items);
     this.barcodes = new Rows(tables.barcodes);
+    this.variants = new Rows(tables.variants);
+    this.kitParts = new Rows(tables.kitParts);
   }
 
   async findUnit(unitId: string): Promise<BusinessUnit | null> {
@@ -713,9 +800,34 @@ export class PgCatalogRepository implements CatalogRepository {
 
   // ── Items ──────────────────────────────────────────────────────────────
 
+  /** Items from their rows, each kit with its parts in order. */
+  private async withParts(rows: ItemRow[]): Promise<Item[]> {
+    const kits = rows.filter((row) => row.kind === 'kit').map((row) => row.id);
+    const partRows =
+      kits.length === 0
+        ? []
+        : await this.kitParts.tx
+            .select()
+            .from(this.kitParts.it)
+            .where(this.kitParts.where(inArray(this.kitParts.it.kitId, kits)));
+    return rows.map((row) =>
+      itemOf(
+        row,
+        partRows
+          .filter((part) => part.kitId === row.id)
+          .sort((a, b) => a.position - b.position)
+          .map((part) => ({
+            itemId: part.itemId,
+            variantId: part.variantId,
+            quantity: part.quantity,
+          })),
+      ),
+    );
+  }
+
   async findItem(itemId: string): Promise<Item | null> {
     const row = await this.items.byId(itemId);
-    return row ? itemOf(row) : null;
+    return row ? ((await this.withParts([row]))[0] ?? null) : null;
   }
 
   async listItems(query: ItemQuery): Promise<Item[]> {
@@ -759,7 +871,7 @@ export class PgCatalogRepository implements CatalogRepository {
       .orderBy(asc(table.nameKey), asc(table.id))
       .limit(query.limit);
     // Sorted again here: the database's collation need not be byte order.
-    return rows.sort(byKey).map(itemOf);
+    return this.withParts(rows.sort(byKey));
   }
 
   async findItemBySku(sku: string): Promise<Item | null> {
@@ -767,7 +879,7 @@ export class PgCatalogRepository implements CatalogRepository {
       .select()
       .from(this.items.it)
       .where(this.items.where(eq(this.items.it.sku, sku)));
-    return row ? itemOf(row) : null;
+    return row ? ((await this.withParts([row]))[0] ?? null) : null;
   }
 
   async findItemByBarcode(
@@ -777,7 +889,8 @@ export class PgCatalogRepository implements CatalogRepository {
       .select()
       .from(this.barcodes.it)
       .where(this.barcodes.where(eq(this.barcodes.it.barcode, barcode)));
-    if (!found) return null;
+    // A variant's barcode is the variant's to answer for.
+    if (!found || found.variantId !== null) return null;
     const item = await this.findItem(found.itemId);
     if (!item) return null;
     return {
@@ -795,7 +908,11 @@ export class PgCatalogRepository implements CatalogRepository {
     const table = this.barcodes.it;
     await this.barcodes.tx
       .delete(table)
-      .where(this.barcodes.where(eq(table.itemId, item.id)));
+      .where(
+        this.barcodes.where(
+          and(eq(table.itemId, item.id), isNull(table.variantId)),
+        ),
+      );
     const rows = [
       ...(item.barcode === null
         ? []
@@ -825,7 +942,28 @@ export class PgCatalogRepository implements CatalogRepository {
         ...itemColumns(item),
       });
       await this.writeBarcodes(item);
+      await this.writeParts(item);
     });
+  }
+
+  /** A kit's part rows, as its fields say: written with the kit. */
+  private async writeParts(item: Item): Promise<void> {
+    const table = this.kitParts.it;
+    await this.kitParts.tx
+      .delete(table)
+      .where(this.kitParts.where(eq(table.kitId, item.id)));
+    if (item.parts.length === 0) return;
+    await this.kitParts.tx.insert(table).values(
+      item.parts.map((part, position) => ({
+        ...this.kitParts.stamp(),
+        id: this.newId(),
+        kitId: item.id,
+        itemId: part.itemId,
+        variantId: part.variantId,
+        quantity: part.quantity,
+        position,
+      })),
+    );
   }
 
   updateItem(item: Item): Promise<Item> {
@@ -836,7 +974,8 @@ export class PgCatalogRepository implements CatalogRepository {
         itemColumns(item),
       );
       await this.writeBarcodes(item);
-      return itemOf(row as ItemRow);
+      await this.writeParts(item);
+      return itemOf(row as ItemRow, item.parts);
     });
   }
 
@@ -859,6 +998,116 @@ export class PgCatalogRepository implements CatalogRepository {
       .select({ id: table.id })
       .from(table)
       .where(this.items.where(condition))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  // ── Variants and kits ──────────────────────────────────────────────────
+
+  async findVariant(variantId: string): Promise<Variant | null> {
+    const row = await this.variants.byId(variantId);
+    return row ? variantOf(row) : null;
+  }
+
+  async listVariants(itemId: string): Promise<Variant[]> {
+    const rows = await this.variants.tx
+      .select()
+      .from(this.variants.it)
+      .where(this.variants.where(eq(this.variants.it.itemId, itemId)));
+    return rows.map(variantOf).sort((a, b) => numberOf(a) - numberOf(b));
+  }
+
+  async findVariantByBarcode(barcode: string): Promise<Variant | null> {
+    const [found] = await this.barcodes.tx
+      .select()
+      .from(this.barcodes.it)
+      .where(this.barcodes.where(eq(this.barcodes.it.barcode, barcode)));
+    return found?.variantId ? this.findVariant(found.variantId) : null;
+  }
+
+  async findVariantByCode(code: string): Promise<Variant | null> {
+    const [row] = await this.variants.tx
+      .select()
+      .from(this.variants.it)
+      .where(this.variants.where(eq(this.variants.it.code, code)));
+    return row ? variantOf(row) : null;
+  }
+
+  /** The variant's barcode row, as its field says: written with the variant. */
+  private async writeVariantBarcode(variant: Variant): Promise<void> {
+    const table = this.barcodes.it;
+    await this.barcodes.tx
+      .delete(table)
+      .where(this.barcodes.where(eq(table.variantId, variant.id)));
+    if (variant.barcode === null) return;
+    await this.barcodes.tx.insert(table).values({
+      ...this.barcodes.stamp(),
+      id: this.newId(),
+      barcode: variant.barcode,
+      itemId: variant.itemId,
+      packaging: null,
+      variantId: variant.id,
+    });
+  }
+
+  insertVariant(variant: Variant): Promise<void> {
+    return writing(async () => {
+      await this.variants.tx.insert(this.variants.it).values({
+        ...this.variants.stamp(),
+        id: variant.id,
+        ...variantColumns(variant),
+      });
+      await this.writeVariantBarcode(variant);
+    });
+  }
+
+  updateVariant(variant: Variant): Promise<Variant> {
+    return writing(async () => {
+      const row = await this.variants.change(
+        variant.id,
+        variant.version,
+        variantColumns(variant),
+      );
+      await this.writeVariantBarcode(variant);
+      return variantOf(row as VariantRow);
+    });
+  }
+
+  async deleteVariant(variantId: string): Promise<void> {
+    // Its barcode goes with it: the foreign key cascades. A kit refuses it.
+    await writing(() => this.variants.remove(variantId));
+  }
+
+  async variantsUsing(
+    reference: { attributeId: string } | { valueId: string },
+  ): Promise<boolean> {
+    const table = this.variants.it;
+    const [row] = await this.variants.tx
+      .select({ id: table.id })
+      .from(table)
+      .where(
+        this.variants.where(
+          sql`${table.values} @> ${JSON.stringify([reference])}::jsonb`,
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
+  async kitsUsing(
+    reference: { itemId: string } | { variantId: string },
+  ): Promise<boolean> {
+    const table = this.kitParts.it;
+    const [row] = await this.kitParts.tx
+      .select({ id: table.id })
+      .from(table)
+      .where(
+        this.kitParts.where(
+          'itemId' in reference
+            ? eq(table.itemId, reference.itemId)
+            : eq(table.variantId, reference.variantId),
+        ),
+      )
       .limit(1);
     return row !== undefined;
   }

@@ -10,6 +10,7 @@ import {
   type Item,
   type ItemRules,
   type Model,
+  type Variant,
   barcodesOf,
 } from '@hk/core/catalog/domain';
 import { DomainError } from '@hk/platform/universal';
@@ -52,6 +53,7 @@ interface Book {
   values: AttributeValue[];
   links: AttributeLink[];
   items: Item[];
+  variants: Variant[];
 }
 
 type Listed =
@@ -61,7 +63,12 @@ type Listed =
   | 'models'
   | 'attributes'
   | 'values'
-  | 'items';
+  | 'items'
+  | 'variants';
+
+/** A variant's number, from its code: "TEL-K3J9QX/2" is 2. */
+const numberOf = (variant: Variant): number =>
+  Number(variant.code.slice(variant.code.lastIndexOf('/') + 1));
 
 /** Attributes and values in the order every storage lists them. */
 const byPosition = (
@@ -114,6 +121,7 @@ export const createInMemoryCatalogStore = (): InMemoryCatalogStore => {
       values: [],
       links: [],
       items: [],
+      variants: [],
     });
   };
 
@@ -134,14 +142,20 @@ export const createInMemoryCatalogStore = (): InMemoryCatalogStore => {
       { kind: 'conflict' },
     );
 
-  /** A barcode is carried by one item, or one of its packagings, in a business. */
-  const barcodesFree = (book: Book, item: Item): void => {
-    const held = new Set(
-      book.items
-        .filter((other) => other.id !== item.id)
+  /**
+   * A barcode is carried by one item, one packaging or one variant in a
+   * business. `self` is the record being written.
+   */
+  const barcodesFree = (book: Book, barcodes: string[], self: string): void => {
+    const held = new Set([
+      ...book.items
+        .filter((other) => other.id !== self)
         .flatMap((other) => barcodesOf(other)),
-    );
-    if (barcodesOf(item).some((barcode) => held.has(barcode))) {
+      ...book.variants.flatMap((other) =>
+        other.id === self || other.barcode === null ? [] : [other.barcode],
+      ),
+    ]);
+    if (barcodes.some((barcode) => held.has(barcode))) {
       throw new DomainError(
         CATALOG_ERRORS.BARCODE_TAKEN,
         'The barcode is in use.',
@@ -326,18 +340,86 @@ export const createInMemoryCatalogStore = (): InMemoryCatalogStore => {
           kind: 'conflict',
         });
       }
-      barcodesFree(book, item);
+      barcodesFree(book, barcodesOf(item), item.id);
       book.items.push(copy(item));
     },
     updateItem: async (item) => {
       const book = here('updateItem');
-      barcodesFree(book, item);
+      barcodesFree(book, barcodesOf(item), item.id);
       return save(book.items, copy(item));
     },
     deleteItem: async (itemId) => {
       const book = here('deleteItem');
+      book.variants = book.variants.filter(
+        (variant) => variant.itemId !== itemId,
+      );
       book.items = book.items.filter((item) => item.id !== itemId);
     },
+    findVariant: async (variantId) =>
+      copy(
+        here('findVariant').variants.find(
+          (variant) => variant.id === variantId,
+        ) ?? null,
+      ),
+    listVariants: async (itemId) =>
+      copy(
+        here('listVariants')
+          .variants.filter((variant) => variant.itemId === itemId)
+          .sort((a, b) => numberOf(a) - numberOf(b)),
+      ),
+    findVariantByBarcode: async (barcode) =>
+      copy(
+        here('findVariantByBarcode').variants.find(
+          (variant) => variant.barcode === barcode,
+        ) ?? null,
+      ),
+    findVariantByCode: async (code) =>
+      copy(
+        here('findVariantByCode').variants.find(
+          (variant) => variant.code === code,
+        ) ?? null,
+      ),
+    insertVariant: async (variant) => {
+      const book = here('insertVariant');
+      if (idTaken(variant.id, 'variants')) throw taken();
+      barcodesFree(
+        book,
+        variant.barcode === null ? [] : [variant.barcode],
+        variant.id,
+      );
+      book.variants.push(copy(variant));
+    },
+    updateVariant: async (variant) => {
+      const book = here('updateVariant');
+      barcodesFree(
+        book,
+        variant.barcode === null ? [] : [variant.barcode],
+        variant.id,
+      );
+      return save(book.variants, copy(variant));
+    },
+    deleteVariant: async (variantId) => {
+      const book = here('deleteVariant');
+      book.variants = book.variants.filter(
+        (variant) => variant.id !== variantId,
+      );
+    },
+    variantsUsing: async (reference) =>
+      here('variantsUsing').variants.some((variant) =>
+        variant.values.some((value) =>
+          'attributeId' in reference
+            ? value.attributeId === reference.attributeId
+            : value.valueId === reference.valueId,
+        ),
+      ),
+    kitsUsing: async (reference) =>
+      here('kitsUsing').items.some((item) =>
+        item.parts.some((part) =>
+          'itemId' in reference
+            ? part.itemId === reference.itemId
+            : part.variantId === reference.variantId,
+        ),
+      ),
     itemsUsing: async (reference) => {
       const [field, value] = Object.entries(reference)[0] as [
         keyof Item,
@@ -400,6 +482,7 @@ export const createTestCatalogUsage = (): CatalogUsage & {
     attributeInUse: inUse,
     valueInUse: inUse,
     itemInUse: inUse,
+    variantInUse: inUse,
   };
 };
 

@@ -134,8 +134,8 @@ export const createCatalogKit = (options: {
 };
 
 /**
- * Whether a part of the catalog is in use: by the catalog's own items, or
- * by what other modules hold (`usage`).
+ * Whether a part of the catalog is in use: by the catalog's own items,
+ * variants and kits, or by what other modules hold (`usage`).
  */
 export const usageWithItems = (
   catalog: CatalogRepository,
@@ -150,7 +150,13 @@ export const usageWithItems = (
     (await catalog.itemsUsing({ brandId })) || usage.brandInUse(brandId),
   modelInUse: async (modelId) =>
     (await catalog.itemsUsing({ modelId })) || usage.modelInUse(modelId),
-  attributeInUse: (attributeId) => usage.attributeInUse(attributeId),
-  valueInUse: (valueId) => usage.valueInUse(valueId),
-  itemInUse: (itemId) => usage.itemInUse(itemId),
+  attributeInUse: async (attributeId) =>
+    (await catalog.variantsUsing({ attributeId })) ||
+    usage.attributeInUse(attributeId),
+  valueInUse: async (valueId) =>
+    (await catalog.variantsUsing({ valueId })) || usage.valueInUse(valueId),
+  itemInUse: async (itemId) =>
+    (await catalog.kitsUsing({ itemId })) || usage.itemInUse(itemId),
+  variantInUse: async (variantId) =>
+    (await catalog.kitsUsing({ variantId })) || usage.variantInUse(variantId),
 });

@@ -49,6 +49,8 @@ const TABLES = [
   'catalog_attribute_values',
   'catalog_attribute_links',
   'catalog_items',
+  'catalog_variants',
+  'catalog_kit_parts',
   'catalog_barcodes',
 ];
 
@@ -442,6 +444,7 @@ describeWithPostgres('the catalog on PostgreSQL', () => {
               taxCode: 'VAT_STD',
               tracksStock: true,
               packagings: [],
+              parts: [],
               status: 'ACTIVE',
               version: 1,
               ...(overrides as object),
@@ -449,6 +452,103 @@ describeWithPostgres('the catalog on PostgreSQL', () => {
           ),
         ),
       ).toContain(constraint);
+    });
+
+    const anItem = (n: number, overrides: Record<string, unknown> = {}) => ({
+      id: id(0x9000 + n),
+      kind: 'goods' as const,
+      sku: `ITEM-${n}`,
+      serial: null,
+      name: `Item ${n}`,
+      description: null,
+      categoryId: null,
+      brandId: null,
+      modelId: null,
+      unitId: 'system:piece',
+      barcode: null,
+      price: '100',
+      cost: null,
+      taxCode: 'VAT_STD',
+      tracksStock: true,
+      packagings: [],
+      parts: [],
+      status: 'ACTIVE' as const,
+      version: 1,
+      ...overrides,
+    });
+    const aVariant = (n: number, overrides: Record<string, unknown> = {}) => ({
+      id: id(0x9500 + n),
+      itemId: id(0x9001),
+      code: `ITEM-1/${n}`,
+      name: `V${n}`,
+      values: [] as { attributeId: string; valueId: string }[],
+      barcode: null,
+      price: null,
+      cost: null,
+      status: 'ACTIVE' as const,
+      version: 1,
+      ...overrides,
+    });
+
+    it('refuse two variants of one item with the same values, or the same name', async () => {
+      const values = [{ attributeId: id(0x8001), valueId: id(0x8101) }];
+      await inShop(async () => {
+        await storage.catalog.insertItem(anItem(1));
+        await storage.catalog.insertVariant(aVariant(1, { values }));
+      });
+      expect(
+        await errorOf(() =>
+          inShop(() => storage.catalog.insertVariant(aVariant(2, { values }))),
+        ),
+      ).toBe(CATALOG_ERRORS.VARIANT_TAKEN);
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertVariant(aVariant(3, { name: 'v1' })),
+          ),
+        ),
+      ).toBe(CATALOG_ERRORS.VARIANT_TAKEN);
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertVariant(aVariant(4, { code: 'ITEM-1' })),
+          ),
+        ),
+      ).toContain('catalog_variants_code');
+    });
+
+    it('refuse a kit that is its own part, a part of nothing, and the deletion of a part', async () => {
+      await inShop(() => storage.catalog.insertItem(anItem(1)));
+      const kit = (n: number, parts: unknown[]) =>
+        anItem(n, { kind: 'kit', tracksStock: false, parts });
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertItem(
+              kit(2, [{ itemId: id(0x9002), variantId: null, quantity: '1' }]),
+            ),
+          ),
+        ),
+      ).toContain('catalog_kit_parts_not_itself');
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertItem(
+              kit(3, [{ itemId: id(0x9001), variantId: null, quantity: '0' }]),
+            ),
+          ),
+        ),
+      ).toContain('catalog_kit_parts_quantity');
+      await inShop(() =>
+        storage.catalog.insertItem(
+          kit(4, [{ itemId: id(0x9001), variantId: null, quantity: '1' }]),
+        ),
+      );
+      expect(
+        await errorOf(() =>
+          inShop(() => storage.catalog.deleteItem(id(0x9001))),
+        ),
+      ).toBe(CATALOG_ERRORS.ITEM_IN_USE);
     });
 
     it('refuse to delete an attribute or a category a link still names', async () => {

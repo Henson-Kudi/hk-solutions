@@ -9,6 +9,7 @@ import type {
   ItemRules,
   Model,
   Packaging,
+  Variant,
 } from '@hk/core/catalog/domain';
 
 /** One business of one account. */
@@ -111,9 +112,31 @@ export interface CatalogRepository {
   insertItem(item: Item): Promise<void>;
   /** As updateUnit; rejects with CATALOG_BARCODE_TAKEN too. */
   updateItem(item: Item): Promise<Item>;
+  /** Deletes the item, with its variants. */
   deleteItem(itemId: string): Promise<void>;
   /** Whether any item, archived ones included, names this unit, category, brand or model. */
   itemsUsing(reference: ItemReference): Promise<boolean>;
+
+  findVariant(variantId: string): Promise<Variant | null>;
+  /** An item's variants, archived ones included, by number. */
+  listVariants(itemId: string): Promise<Variant[]>;
+  /** The variant that carries this barcode. */
+  findVariantByBarcode(barcode: string): Promise<Variant | null>;
+  /** The variant with this code: "TEL-K3J9QX/2". */
+  findVariantByCode(code: string): Promise<Variant | null>;
+  /** Rejects with CATALOG_ID_TAKEN or CATALOG_BARCODE_TAKEN. */
+  insertVariant(variant: Variant): Promise<void>;
+  /** As updateUnit; rejects with CATALOG_BARCODE_TAKEN too. */
+  updateVariant(variant: Variant): Promise<Variant>;
+  deleteVariant(variantId: string): Promise<void>;
+  /** Whether any variant, archived ones included, has a value of this attribute, or this value. */
+  variantsUsing(
+    reference: { attributeId: string } | { valueId: string },
+  ): Promise<boolean>;
+  /** Whether any kit, archived ones included, has this item, or this variant, as a part. */
+  kitsUsing(
+    reference: { itemId: string } | { variantId: string },
+  ): Promise<boolean>;
 }
 
 export interface ItemQuery {
@@ -158,6 +181,8 @@ export interface CatalogUsage {
   valueInUse(valueId: string): Promise<boolean>;
   /** Whether sales, purchases or stock name the item. */
   itemInUse(itemId: string): Promise<boolean>;
+  /** Whether sales, purchases or stock name the variant. */
+  variantInUse(variantId: string): Promise<boolean>;
 }
 
 /** The business the catalog belongs to. On the server this is core/tenancy. */
