@@ -58,10 +58,14 @@ export const RESOURCES = {
     ],
   },
   /**
-   * The items the business deals in, and how they are organised: units of
-   * measure and categories. `configure` is changing those.
+   * The items the business deals in, and how they are organised.
+   * `configure` is changing units, categories, brands and attributes;
+   * `create`, `update` and `archive` are for items.
    */
-  catalog: { product: CORE, actions: ['view', 'configure'] },
+  catalog: {
+    product: CORE,
+    actions: ['view', 'configure', 'create', 'update', 'archive'],
+  },
   invoices: {
     product: 'sales',
     actions: ['view', 'create', 'update', 'issue', 'void', 'export'],

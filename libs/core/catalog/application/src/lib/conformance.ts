@@ -5,6 +5,7 @@ import {
   type Brand,
   type BusinessUnit,
   type Category,
+  type Item,
   type Model,
 } from '@hk/core/catalog/domain';
 import {
@@ -14,7 +15,12 @@ import {
   type ConformanceCase,
 } from '@hk/platform/test-kit';
 import { createCatalog, type UnitView } from './catalog';
-import { createFakeCatalogGate, createTestCatalogUsage } from './in-memory';
+import {
+  createFakeCatalogGate,
+  createFixedCatalogProfiles,
+  createFixedPick,
+  createTestCatalogUsage,
+} from './in-memory';
 import type {
   Actor,
   BusinessScope,
@@ -114,6 +120,28 @@ const value = (
   value: `Value ${n}`,
   colour: null,
   position: n,
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const item = (n: number, overrides: Partial<Item> = {}): Item => ({
+  id: id(0x9000 + n),
+  kind: 'goods',
+  sku: `ITEM-${n}`,
+  serial: null,
+  name: `Item ${n}`,
+  description: null,
+  categoryId: null,
+  brandId: null,
+  modelId: null,
+  unitId: 'system:piece',
+  barcode: null,
+  price: '100',
+  cost: null,
+  taxCode: 'VAT_STD',
+  tracksStock: true,
+  packagings: [],
   status: 'ACTIVE',
   version: 1,
   ...overrides,
@@ -488,9 +516,334 @@ export const catalogRepositoryConformance: readonly CatalogCase[] = [
       );
     },
   },
+  {
+    name: 'stores an item and reads it back as it was, every field, by id, code and barcode',
+    run: async (subject) => {
+      const top = category(1);
+      const samsung = brand(1);
+      const phone = item(1, {
+        name: 'Téléphone «A15»',
+        description: 'Double SIM',
+        sku: 'TEL-A15',
+        serial: 'IMEI',
+        categoryId: top.id,
+        brandId: samsung.id,
+        modelId: model(1, samsung.id).id,
+        barcode: '6001',
+        price: '95000',
+        cost: '80000',
+        taxCode: 'VAT_EXEMPT',
+        packagings: [
+          { name: 'Carton', quantity: 10, barcode: '6010', price: '900000' },
+          { name: 'Lot', quantity: 2, barcode: null, price: null },
+        ],
+      });
+      await inA(subject, async () => {
+        await subject.catalog.insertCategory(top);
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertModel(model(1, samsung.id));
+        await subject.catalog.insertItem(phone);
+      });
+      await inA(subject, async () => {
+        expectEqual(await subject.catalog.findItem(phone.id), phone, 'by id');
+        expectEqual(
+          await subject.catalog.findItemBySku('TEL-A15'),
+          phone,
+          'by code',
+        );
+        expectEqual(
+          await subject.catalog.findItemBySku('tel-a15'),
+          null,
+          'codes are kept in capitals',
+        );
+        expectEqual(
+          await subject.catalog.findItemByBarcode('6001'),
+          { item: phone, packaging: null },
+          'by its barcode',
+        );
+        expectEqual(
+          await subject.catalog.findItemByBarcode('6010'),
+          { item: phone, packaging: phone.packagings[0] },
+          'by a packaging’s barcode',
+        );
+        expectEqual(
+          await subject.catalog.findItemByBarcode('6999'),
+          null,
+          'no such barcode',
+        );
+      });
+      await inA(subject, () => subject.catalog.deleteItem(phone.id));
+      await inA(subject, async () => {
+        expectEqual(await subject.catalog.findItem(phone.id), null, 'deleted');
+        expectEqual(
+          await subject.catalog.findItemByBarcode('6010'),
+          null,
+          'its barcodes freed',
+        );
+      });
+    },
+  },
+  {
+    name: 'lists items by name then id, by status, category and brand, by words, code or barcode, a page at a time',
+    run: async (subject) => {
+      const top = category(1);
+      const samsung = brand(1);
+      await inA(subject, async () => {
+        await subject.catalog.insertCategory(top);
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertItem(
+          item(1, { name: 'Savon', sku: 'SAV-1', brandId: samsung.id }),
+        );
+        await subject.catalog.insertItem(
+          item(2, { name: 'Eau minérale', sku: 'EAU-1', barcode: '6001' }),
+        );
+        await subject.catalog.insertItem(
+          item(3, { name: 'riz', sku: 'RIZ-1', categoryId: top.id }),
+        );
+        await subject.catalog.insertItem(
+          item(4, { name: 'Ancien', sku: 'ANC-1', status: 'ARCHIVED' }),
+        );
+      });
+      const names = (
+        query: Partial<Parameters<CatalogRepository['listItems']>[0]> = {},
+      ) =>
+        inA(subject, async () =>
+          (await subject.catalog.listItems({ limit: 50, ...query })).map(
+            (each) => each.name,
+          ),
+        );
+      expectEqual(
+        await names(),
+        ['Ancien', 'Eau minérale', 'riz', 'Savon'],
+        'all, by name',
+      );
+      expectEqual(
+        await names({ status: 'ACTIVE' }),
+        ['Eau minérale', 'riz', 'Savon'],
+        'active',
+      );
+      expectEqual(await names({ categoryId: top.id }), ['riz'], 'by category');
+      expectEqual(await names({ brandId: samsung.id }), ['Savon'], 'by brand');
+      expectEqual(
+        await names({ search: 'MINERALE' }),
+        ['Eau minérale'],
+        'by words',
+      );
+      expectEqual(
+        await names({ search: 'riz-' }),
+        ['riz'],
+        'by the start of a code',
+      );
+      expectEqual(
+        await names({ search: '600' }),
+        ['Eau minérale'],
+        'by the start of a barcode',
+      );
+      expectEqual(
+        await names({ limit: 2 }),
+        ['Ancien', 'Eau minérale'],
+        'a page',
+      );
+      expectEqual(
+        await names({ after: { nameKey: 'eau minerale', id: item(2).id } }),
+        ['riz', 'Savon'],
+        'the next page',
+      );
+    },
+  },
+  {
+    name: 'keeps an item’s code and every barcode unique in the business, archived items included',
+    run: async (subject) => {
+      await inA(subject, () =>
+        subject.catalog.insertItem(
+          item(1, {
+            sku: 'EAU-1',
+            barcode: '6001',
+            status: 'ARCHIVED',
+            packagings: [
+              { name: 'Carton', quantity: 24, barcode: '6024', price: null },
+            ],
+          }),
+        ),
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.insertItem(item(2, { sku: 'EAU-1' })),
+          ),
+        CATALOG_ERRORS.SKU_TAKEN,
+      );
+      for (const clash of [
+        { barcode: '6024' },
+        {
+          packagings: [
+            { name: 'Pack', quantity: 6, barcode: '6001', price: null },
+          ],
+        },
+      ]) {
+        await expectDomainError(
+          () => inA(subject, () => subject.catalog.insertItem(item(2, clash))),
+          CATALOG_ERRORS.BARCODE_TAKEN,
+        );
+      }
+      await inA(subject, () =>
+        subject.catalog.insertItem(item(2, { barcode: '7001' })),
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateItem(item(2, { barcode: '6001' })),
+          ),
+        CATALOG_ERRORS.BARCODE_TAKEN,
+      );
+    },
+  },
+  {
+    name: 'saves an item at its next version, and refuses a change made from an older one',
+    run: async (subject) => {
+      const first = item(1, { barcode: '6001' });
+      await inA(subject, () => subject.catalog.insertItem(first));
+      const next = {
+        ...first,
+        price: '150',
+        barcode: '6002',
+        packagings: [
+          { name: 'Carton', quantity: 24, barcode: '6024', price: '3000' },
+        ],
+      };
+      expectEqual(
+        await inA(subject, () => subject.catalog.updateItem(next)),
+        { ...next, version: 2 },
+        'saved',
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateItem({ ...first, price: '1' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.findItemByBarcode('6001'),
+          null,
+          'the old barcode freed',
+        );
+        expectEqual(
+          (await subject.catalog.findItemByBarcode('6024'))?.packaging?.name ??
+            null,
+          'Carton',
+          'the new packaging found',
+        );
+      });
+    },
+  },
+  {
+    name: 'says whether any item, archived ones included, names a unit, category, brand or model',
+    run: async (subject) => {
+      const top = category(1);
+      const samsung = brand(1);
+      await inA(subject, async () => {
+        await subject.catalog.insertCategory(top);
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertModel(model(1, samsung.id));
+        await subject.catalog.insertItem(
+          item(1, {
+            unitId: 'system:kilogram',
+            categoryId: top.id,
+            brandId: samsung.id,
+            modelId: model(1, samsung.id).id,
+            status: 'ARCHIVED',
+          }),
+        );
+      });
+      await inA(subject, async () => {
+        for (const reference of [
+          { unitId: 'system:kilogram' },
+          { categoryId: top.id },
+          { brandId: samsung.id },
+          { modelId: model(1, samsung.id).id },
+        ]) {
+          expectEqual(
+            await subject.catalog.itemsUsing(reference),
+            true,
+            JSON.stringify(reference),
+          );
+        }
+        for (const reference of [
+          { unitId: 'system:piece' },
+          { categoryId: id(0x6999) },
+          { brandId: id(0x7999) },
+          { modelId: id(0x7199) },
+        ]) {
+          expectEqual(
+            await subject.catalog.itemsUsing(reference),
+            false,
+            JSON.stringify(reference),
+          );
+        }
+      });
+    },
+  },
 ];
 
 export const catalogRepositoryFailureConformance: readonly CatalogCase[] = [
+  {
+    name: 'one business never sees another’s items, and may use the same codes and barcodes',
+    run: async (subject) => {
+      const water = item(1, {
+        sku: 'EAU-1',
+        barcode: '6001',
+        packagings: [
+          { name: 'Carton', quantity: 24, barcode: '6024', price: null },
+        ],
+      });
+      await inA(subject, () => subject.catalog.insertItem(water));
+      for (const other of [B, C]) {
+        await subject.unitOfWork.tenant(other, async () => {
+          expectEqual(await subject.catalog.findItem(water.id), null, 'by id');
+          expectEqual(
+            await subject.catalog.findItemBySku('EAU-1'),
+            null,
+            'by code',
+          );
+          expectEqual(
+            await subject.catalog.findItemByBarcode('6024'),
+            null,
+            'by barcode',
+          );
+          expectEqual(
+            await subject.catalog.listItems({ limit: 50 }),
+            [],
+            'listed',
+          );
+          expectEqual(
+            await subject.catalog.itemsUsing({ unitId: 'system:piece' }),
+            false,
+            'in use',
+          );
+          await subject.catalog.deleteItem(water.id);
+        });
+      }
+      await subject.unitOfWork.tenant(B, () =>
+        subject.catalog.insertItem(item(2, { sku: 'EAU-1', barcode: '6001' })),
+      );
+      await inA(subject, async () =>
+        expectEqual(
+          await subject.catalog.findItem(water.id),
+          water,
+          'still there',
+        ),
+      );
+      await expectDomainError(
+        () =>
+          subject.unitOfWork.tenant(B, () =>
+            subject.catalog.insertItem(item(1)),
+          ),
+        CATALOG_ERRORS.ID_TAKEN,
+      );
+    },
+  },
   {
     name: 'one business never sees or changes another’s brands, models, attributes, values or links',
     run: async (subject) => {
@@ -700,6 +1053,8 @@ export const runCatalogParityScenario = async (
     ...subject,
     usage: createTestCatalogUsage(),
     gate: createFakeCatalogGate(),
+    profiles: createFixedCatalogProfiles(),
+    pick: createFixedPick(),
     // The same ids on every storage, so the answers are the same.
     newId: sequentialIds(0x9),
   });
@@ -816,6 +1171,39 @@ export const runCatalogParityScenario = async (
         .join(', ')} | links ${each.links.length}`,
     );
   }
+  const water = await service.createItem({
+    ...on,
+    itemId: id(0x9101),
+    fields: {
+      name: 'Eau minérale',
+      price: '300',
+      categoryId: food.id,
+      barcode: '6001',
+      packagings: [
+        { name: 'Pack de 6', quantity: 6, barcode: '6006', price: '1700' },
+      ],
+    },
+  });
+  await service.createItem({
+    ...on,
+    itemId: id(0x9102),
+    fields: {
+      name: 'Installation',
+      kind: 'service',
+      price: '2000',
+      sku: 'svc-1',
+    },
+  });
+  const scanned = await service.findItemByCode({ ...on, code: '6006' });
+  transcript.push(
+    `scanned 6006: ${scanned?.item.name} | ${scanned?.packaging?.name} of ${scanned?.packaging?.quantity} at ${scanned?.packaging?.price}`,
+  );
+  for (const each of await service.listItems(on)) {
+    transcript.push(
+      `item: ${each.name} | ${each.sku} | ${each.kind} | ${each.unitId} | ${each.price} ${each.taxCode} | stock ${each.tracksStock} | v${each.version}`,
+    );
+  }
+  transcript.push(`water's code: ${water.sku}`);
   return transcript;
 };
 
@@ -832,4 +1220,11 @@ export const CATALOG_PARITY_TRANSCRIPT: readonly string[] = [
   // A clothes shop starts with Taille and Couleur, in French; put Couleur first.
   'attribute: Couleur (SWATCHES) | Noir #000000, Blanc #FFFFFF, Gris #808080, Rouge #D32F2F, Bleu #1976D2, Vert #388E3C, Or #C9A227, Rose #E91E63 | links 0',
   'attribute: Taille (CHIPS) | XS, S, M, L, XL, XXL | links 1',
+  // A scanned packaging barcode says which packaging, and its own price.
+  'scanned 6006: Eau minérale | Pack de 6 of 6 at 1700',
+  'item: Eau minérale | VIV-ABCDEF | goods | system:piece | 300 VAT_STD | stock true | v1',
+  // A service is never stocked; its code is kept in capitals.
+  'item: Installation | SVC-1 | service | system:service | 2000 VAT_STD | stock false | v1',
+  // Made up from "Vivres".
+  "water's code: VIV-ABCDEF",
 ];

@@ -42,6 +42,7 @@ these before proposing a change to how the repo is structured.
 | [0035](./0035-opening-balances.md)                                 | Opening balances                                                   | Accepted                  |
 | [0036](./0036-catalog-units-and-categories.md)                     | The catalog: units of measure and categories                       | Accepted                  |
 | [0037](./0037-catalog-brands-and-attributes.md)                    | The catalog: brands, models and attributes                         | Accepted                  |
+| [0038](./0038-catalog-items.md)                                    | The catalog: items, codes, prices and packagings                   | Accepted                  |
 
 ## Adding one
 

@@ -48,6 +48,8 @@ const TABLES = [
   'catalog_attributes',
   'catalog_attribute_values',
   'catalog_attribute_links',
+  'catalog_items',
+  'catalog_barcodes',
 ];
 
 describe('test setup', () => {
@@ -399,6 +401,54 @@ describeWithPostgres('the catalog on PostgreSQL', () => {
           ),
         ),
       ).toContain('catalog_attributes_display');
+    });
+
+    it.each([
+      [
+        'a price that is not a plain decimal',
+        { price: '1e3' },
+        'catalog_items_price',
+      ],
+      ['a negative cost', { cost: '-5' }, 'catalog_items_cost'],
+      [
+        'a stocked service',
+        { kind: 'service', tracksStock: true },
+        'catalog_items_service_unstocked',
+      ],
+      [
+        'a serial number on a service',
+        { kind: 'service', tracksStock: false, serial: 'IMEI' },
+        'catalog_items_serial',
+      ],
+      ['a code in small letters', { sku: 'abc' }, 'catalog_items_sku'],
+    ])('refuse an item with %s', async (_what, overrides, constraint) => {
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertItem({
+              id: id(0x9001),
+              kind: 'goods',
+              sku: 'ITEM-1',
+              serial: null,
+              name: 'Riz',
+              description: null,
+              categoryId: null,
+              brandId: null,
+              modelId: null,
+              unitId: 'system:piece',
+              barcode: null,
+              price: '100',
+              cost: null,
+              taxCode: 'VAT_STD',
+              tracksStock: true,
+              packagings: [],
+              status: 'ACTIVE',
+              version: 1,
+              ...(overrides as object),
+            }),
+          ),
+        ),
+      ).toContain(constraint);
     });
 
     it('refuse to delete an attribute or a category a link still names', async () => {

@@ -5,7 +5,10 @@ import type {
   Brand,
   BusinessUnit,
   Category,
+  Item,
+  ItemRules,
   Model,
+  Packaging,
 } from '@hk/core/catalog/domain';
 
 /** One business of one account. */
@@ -94,12 +97,55 @@ export interface CatalogRepository {
   /** Adds the link, or changes whether it is required. */
   saveLink(link: AttributeLink): Promise<void>;
   deleteLink(categoryId: string, attributeId: string): Promise<void>;
+
+  findItem(itemId: string): Promise<Item | null>;
+  /** Items by name key then id, a page at a time. */
+  listItems(query: ItemQuery): Promise<Item[]>;
+  /** The item with this code, archived ones included. */
+  findItemBySku(sku: string): Promise<Item | null>;
+  /** The item, and the packaging if it is a packaging's, that carries this barcode. */
+  findItemByBarcode(
+    barcode: string,
+  ): Promise<{ item: Item; packaging: Packaging | null } | null>;
+  /** Rejects with CATALOG_ID_TAKEN, CATALOG_SKU_TAKEN or CATALOG_BARCODE_TAKEN. */
+  insertItem(item: Item): Promise<void>;
+  /** As updateUnit; rejects with CATALOG_BARCODE_TAKEN too. */
+  updateItem(item: Item): Promise<Item>;
+  deleteItem(itemId: string): Promise<void>;
+  /** Whether any item, archived ones included, names this unit, category, brand or model. */
+  itemsUsing(reference: ItemReference): Promise<boolean>;
+}
+
+export interface ItemQuery {
+  status?: 'ACTIVE' | 'ARCHIVED';
+  categoryId?: string;
+  brandId?: string;
+  /** Words found in the name (without case or accents), or the start of a code or barcode. */
+  search?: string;
+  /** Items after this one, by name key then id: for the next page. */
+  after?: { nameKey: string; id: string } | null;
+  limit: number;
+}
+
+export type ItemReference =
+  | { unitId: string }
+  | { categoryId: string }
+  | { brandId: string }
+  | { modelId: string };
+
+/**
+ * What the country pack and the business say an item may hold: the
+ * currency and the tax codes. On the server this is core/tenancy with the
+ * pack. Called inside CatalogUnitOfWork.tenant.
+ */
+export interface CatalogProfiles {
+  current(): Promise<ItemRules>;
 }
 
 /**
- * What the rest of the catalog holds against its parts: items and variants
- * that use them, now or ever. Until items exist (row 3.8, next part),
- * nothing.
+ * What other modules hold against the catalog's parts, now or ever:
+ * variants, sales, purchases, stock. The catalog's own items are checked
+ * by the catalog itself; this port answers for what lies outside it.
  */
 export interface CatalogUsage {
   unitInUse(unitId: string): Promise<boolean>;
@@ -110,6 +156,8 @@ export interface CatalogUsage {
   /** Whether variants use the attribute. */
   attributeInUse(attributeId: string): Promise<boolean>;
   valueInUse(valueId: string): Promise<boolean>;
+  /** Whether sales, purchases or stock name the item. */
+  itemInUse(itemId: string): Promise<boolean>;
 }
 
 /** The business the catalog belongs to. On the server this is core/tenancy. */

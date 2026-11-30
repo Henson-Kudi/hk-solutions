@@ -1,6 +1,8 @@
 import type {
   CatalogRepository,
   CatalogUnitOfWork,
+  ItemQuery,
+  ItemReference,
 } from '@hk/core/catalog/application';
 import {
   CATALOG_ERRORS,
@@ -11,7 +13,9 @@ import {
   type Brand,
   type BusinessUnit,
   type Category,
+  type Item,
   type Model,
+  type Packaging,
 } from '@hk/core/catalog/domain';
 import {
   ScopedRepository,
@@ -23,7 +27,7 @@ import {
   type TenantTable,
 } from '@hk/platform/db';
 import { DomainError, isDomainError } from '@hk/platform/universal';
-import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, like, or, sql, type SQL } from 'drizzle-orm';
 import type { CatalogTables } from './schema';
 
 /**
@@ -117,6 +121,24 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
       CATALOG_ERRORS.CATEGORY_IN_USE,
       'Attributes are linked to this category.',
     ),
+  catalog_items_pkey: () =>
+    conflict(CATALOG_ERRORS.ID_TAKEN, 'The id is in use.'),
+  catalog_items_business_id_uq: () =>
+    conflict(CATALOG_ERRORS.ID_TAKEN, 'The id is in use.'),
+  catalog_items_sku_uq: () =>
+    conflict(CATALOG_ERRORS.SKU_TAKEN, 'Another item has this code.'),
+  catalog_barcodes_uq: () =>
+    conflict(
+      CATALOG_ERRORS.BARCODE_TAKEN,
+      'Another item carries this barcode.',
+    ),
+  // Deleting a category, brand or model an item still names.
+  catalog_items_category_fk: () =>
+    conflict(CATALOG_ERRORS.CATEGORY_IN_USE, 'Items use this category.'),
+  catalog_items_brand_fk: () =>
+    conflict(CATALOG_ERRORS.BRAND_IN_USE, 'Items use this brand.'),
+  catalog_items_model_fk: () =>
+    conflict(CATALOG_ERRORS.MODEL_IN_USE, 'Items use this model.'),
 };
 
 const refusedBy = (error: unknown): string | null => {
@@ -196,6 +218,64 @@ type BrandRow = Row<CatalogTables['brands']>;
 type ModelRow = Row<CatalogTables['models']>;
 type AttributeRow = Row<CatalogTables['attributes']>;
 type ValueRow = Row<CatalogTables['values']>;
+type ItemRow = Row<CatalogTables['items']>;
+
+/**
+ * PostgreSQL's jsonb keeps an object's keys in its own order: a packaging
+ * is read back with its keys in the order it was written.
+ */
+const packagingsOf = (value: unknown): Packaging[] =>
+  (value as Packaging[]).map((each) => ({
+    name: each.name,
+    quantity: each.quantity,
+    barcode: each.barcode,
+    price: each.price,
+  }));
+
+const itemOf = (row: ItemRow): Item => ({
+  id: row.id,
+  kind: row.kind as Item['kind'],
+  sku: row.sku,
+  serial: row.serial as Item['serial'],
+  name: row.name,
+  description: row.description,
+  categoryId: row.categoryId,
+  brandId: row.brandId,
+  modelId: row.modelId,
+  unitId: row.unitId,
+  barcode: row.barcode,
+  price: row.price,
+  cost: row.cost,
+  taxCode: row.taxCode,
+  tracksStock: row.tracksStock,
+  packagings: packagingsOf(row.packagings),
+  status: row.status as Item['status'],
+  version: row.version,
+});
+
+const itemColumns = (item: Item) => ({
+  kind: item.kind,
+  name: item.name,
+  nameKey: nameKeyOf(item.name),
+  description: item.description,
+  sku: item.sku,
+  serial: item.serial,
+  categoryId: item.categoryId,
+  brandId: item.brandId,
+  modelId: item.modelId,
+  unitId: item.unitId,
+  barcode: item.barcode,
+  price: item.price,
+  cost: item.cost,
+  taxCode: item.taxCode,
+  tracksStock: item.tracksStock,
+  packagings: packagingsOf(item.packagings),
+  status: item.status,
+});
+
+/** A LIKE pattern that matches `text` as it is: % and _ are not wildcards. */
+const literal = (text: string): string =>
+  text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const brandOf = (row: BrandRow): Brand => ({
   id: row.id,
@@ -280,6 +360,8 @@ export class PgCatalogRepository implements CatalogRepository {
   private readonly attributes: Rows<CatalogTables['attributes']>;
   private readonly values: Rows<CatalogTables['values']>;
   private readonly links: Rows<CatalogTables['links']>;
+  private readonly items: Rows<CatalogTables['items']>;
+  private readonly barcodes: Rows<CatalogTables['barcodes']>;
 
   /** `newId` makes the ids of link rows: a UUID v7 generator in production. */
   constructor(
@@ -293,6 +375,8 @@ export class PgCatalogRepository implements CatalogRepository {
     this.attributes = new Rows(tables.attributes);
     this.values = new Rows(tables.values);
     this.links = new Rows(tables.links);
+    this.items = new Rows(tables.items);
+    this.barcodes = new Rows(tables.barcodes);
   }
 
   async findUnit(unitId: string): Promise<BusinessUnit | null> {
@@ -625,6 +709,158 @@ export class PgCatalogRepository implements CatalogRepository {
           ),
         ),
       );
+  }
+
+  // ── Items ──────────────────────────────────────────────────────────────
+
+  async findItem(itemId: string): Promise<Item | null> {
+    const row = await this.items.byId(itemId);
+    return row ? itemOf(row) : null;
+  }
+
+  async listItems(query: ItemQuery): Promise<Item[]> {
+    const table = this.items.it;
+    const search = query.search;
+    const after = query.after ?? null;
+    const rows = await this.items.tx
+      .select()
+      .from(table)
+      .where(
+        this.items.where(
+          and(
+            query.status === undefined
+              ? undefined
+              : eq(table.status, query.status),
+            query.categoryId === undefined
+              ? undefined
+              : eq(table.categoryId, query.categoryId),
+            query.brandId === undefined
+              ? undefined
+              : eq(table.brandId, query.brandId),
+            search === undefined
+              ? undefined
+              : or(
+                  like(table.nameKey, `%${literal(nameKeyOf(search))}%`),
+                  like(table.sku, `${literal(search.toUpperCase())}%`),
+                  sql`exists (select 1 from ${this.barcodes.it} b
+                    where b.business_id = ${table.businessId}
+                      and b.item_id = ${table.id}
+                      and b.barcode like ${`${literal(search)}%`})`,
+                ),
+            after === null
+              ? undefined
+              : or(
+                  gt(table.nameKey, after.nameKey),
+                  and(eq(table.nameKey, after.nameKey), gt(table.id, after.id)),
+                ),
+          ),
+        ),
+      )
+      .orderBy(asc(table.nameKey), asc(table.id))
+      .limit(query.limit);
+    // Sorted again here: the database's collation need not be byte order.
+    return rows.sort(byKey).map(itemOf);
+  }
+
+  async findItemBySku(sku: string): Promise<Item | null> {
+    const [row] = await this.items.tx
+      .select()
+      .from(this.items.it)
+      .where(this.items.where(eq(this.items.it.sku, sku)));
+    return row ? itemOf(row) : null;
+  }
+
+  async findItemByBarcode(
+    barcode: string,
+  ): Promise<{ item: Item; packaging: Packaging | null } | null> {
+    const [found] = await this.barcodes.tx
+      .select()
+      .from(this.barcodes.it)
+      .where(this.barcodes.where(eq(this.barcodes.it.barcode, barcode)));
+    if (!found) return null;
+    const item = await this.findItem(found.itemId);
+    if (!item) return null;
+    return {
+      item,
+      packaging:
+        found.packaging === null
+          ? null
+          : (item.packagings.find((each) => each.name === found.packaging) ??
+            null),
+    };
+  }
+
+  /** The item's barcode rows, as its fields say: written with the item. */
+  private async writeBarcodes(item: Item): Promise<void> {
+    const table = this.barcodes.it;
+    await this.barcodes.tx
+      .delete(table)
+      .where(this.barcodes.where(eq(table.itemId, item.id)));
+    const rows = [
+      ...(item.barcode === null
+        ? []
+        : [{ barcode: item.barcode, packaging: null }]),
+      ...item.packagings.flatMap((each) =>
+        each.barcode === null
+          ? []
+          : [{ barcode: each.barcode, packaging: each.name }],
+      ),
+    ];
+    if (rows.length === 0) return;
+    await this.barcodes.tx.insert(table).values(
+      rows.map((row) => ({
+        ...this.barcodes.stamp(),
+        id: this.newId(),
+        itemId: item.id,
+        ...row,
+      })),
+    );
+  }
+
+  insertItem(item: Item): Promise<void> {
+    return writing(async () => {
+      await this.items.tx.insert(this.items.it).values({
+        ...this.items.stamp(),
+        id: item.id,
+        ...itemColumns(item),
+      });
+      await this.writeBarcodes(item);
+    });
+  }
+
+  updateItem(item: Item): Promise<Item> {
+    return writing(async () => {
+      const row = await this.items.change(
+        item.id,
+        item.version,
+        itemColumns(item),
+      );
+      await this.writeBarcodes(item);
+      return itemOf(row as ItemRow);
+    });
+  }
+
+  async deleteItem(itemId: string): Promise<void> {
+    // Its barcodes go with it: the foreign key cascades.
+    await writing(() => this.items.remove(itemId));
+  }
+
+  async itemsUsing(reference: ItemReference): Promise<boolean> {
+    const table = this.items.it;
+    const condition =
+      'unitId' in reference
+        ? eq(table.unitId, reference.unitId)
+        : 'categoryId' in reference
+          ? eq(table.categoryId, reference.categoryId)
+          : 'brandId' in reference
+            ? eq(table.brandId, reference.brandId)
+            : eq(table.modelId, reference.modelId);
+    const [row] = await this.items.tx
+      .select({ id: table.id })
+      .from(table)
+      .where(this.items.where(condition))
+      .limit(1);
+    return row !== undefined;
   }
 }
 

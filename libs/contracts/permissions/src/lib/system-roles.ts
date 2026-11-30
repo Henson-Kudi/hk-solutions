@@ -113,7 +113,7 @@ const GRANTS: {
     manager: 'all',
     accountant: ['view'],
     cashier: ['view'],
-    storekeeper: ['view', 'configure'],
+    storekeeper: ['view', 'configure', 'create', 'update', 'archive'],
     viewer: ['view'],
   },
   // Whoever may see the books may see what they add up to.

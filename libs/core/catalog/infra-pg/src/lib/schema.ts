@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   integer,
+  jsonb,
   foreignKey,
   index,
   text,
@@ -15,7 +16,8 @@ import {
 
 /**
  * The catalog tables: units of measure and categories (ADR 0036); brands,
- * models, attributes, their values and links (ADR 0037).
+ * models, attributes, their values and links (ADR 0037); items and their
+ * barcodes (ADR 0038).
  *
  *   export const catalog = catalogTables(core);
  *
@@ -285,7 +287,131 @@ export const catalogTables = (schema: PgSchema) => {
     ],
   );
 
-  return { units, categories, brands, models, attributes, values, links };
+  const AMOUNT = "'^[0-9]{1,10}([.][0-9]{1,4})?$'";
+
+  const items = schema.table(
+    'catalog_items',
+    {
+      ...tenantColumns,
+      /** "goods" or "service": fixed once created. */
+      kind: text('kind').notNull(),
+      name: text('name').notNull(),
+      nameKey: text('name_key').notNull(),
+      description: text('description'),
+      /** The item's code, in capitals: unique in the business, fixed once set. */
+      sku: text('sku').notNull(),
+      /** How each unit sold is told apart, or null: fixed once created. */
+      serial: text('serial'),
+      categoryId: uuid('category_id'),
+      brandId: uuid('brand_id'),
+      modelId: uuid('model_id'),
+      /** "system:piece", or a unit of the business. */
+      unitId: text('unit_id').notNull(),
+      barcode: text('barcode'),
+      /**
+       * Exact decimals, kept as written with the currency's decimals
+       * ("12.50"): text, so they read back the same.
+       */
+      price: text('price').notNull(),
+      cost: text('cost'),
+      taxCode: text('tax_code').notNull(),
+      tracksStock: boolean('tracks_stock').notNull(),
+      /** The item's packagings, in order: name, quantity, barcode, price. */
+      packagings: jsonb('packagings').notNull(),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_items_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('catalog_items_sku_uq').on(table.businessId, table.sku),
+      index('catalog_items_name_idx').on(
+        table.businessId,
+        table.nameKey,
+        table.id,
+      ),
+      foreignKey({
+        name: 'catalog_items_category_fk',
+        columns: [table.businessId, table.categoryId],
+        foreignColumns: [categories.businessId, categories.id],
+      }),
+      foreignKey({
+        name: 'catalog_items_brand_fk',
+        columns: [table.businessId, table.brandId],
+        foreignColumns: [brands.businessId, brands.id],
+      }),
+      foreignKey({
+        name: 'catalog_items_model_fk',
+        columns: [table.businessId, table.modelId],
+        foreignColumns: [models.businessId, models.id],
+      }),
+      check('catalog_items_kind', sql`${table.kind} in ('goods', 'service')`),
+      check(
+        'catalog_items_serial',
+        sql`${table.serial} is null or (${table.serial} in ('IMEI', 'SERIAL_NUMBER', 'BARCODE') and ${table.kind} = 'goods' and ${table.tracksStock})`,
+      ),
+      check(
+        'catalog_items_service_unstocked',
+        sql`${table.kind} = 'goods' or not ${table.tracksStock}`,
+      ),
+      check('catalog_items_sku', sql`${table.sku} ~ '^[A-Z0-9_-]{1,40}$'`),
+      check('catalog_items_price', sql.raw(`price ~ ${AMOUNT}`)),
+      check('catalog_items_cost', sql.raw(`cost is null or cost ~ ${AMOUNT}`)),
+      check(
+        'catalog_items_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_items_name',
+        sql`char_length(${table.name}) between 1 and 200 and ${table.nameKey} <> ''`,
+      ),
+      check(
+        'catalog_items_packagings',
+        sql`jsonb_typeof(${table.packagings}) = 'array'`,
+      ),
+      ...tenantIsolation('catalog_items', table),
+    ],
+  );
+
+  /**
+   * Every barcode an item carries, its own and its packagings': one row
+   * each, so the database keeps a barcode to one item in the business.
+   * Written with the item, in the same transaction.
+   */
+  const barcodes = schema.table(
+    'catalog_barcodes',
+    {
+      ...tenantColumns,
+      barcode: text('barcode').notNull(),
+      itemId: uuid('item_id').notNull(),
+      /** The packaging that carries it, or null for the item's own. */
+      packaging: text('packaging'),
+    },
+    (table) => [
+      uniqueIndex('catalog_barcodes_uq').on(table.businessId, table.barcode),
+      index('catalog_barcodes_item_idx').on(table.businessId, table.itemId),
+      foreignKey({
+        name: 'catalog_barcodes_item_fk',
+        columns: [table.businessId, table.itemId],
+        foreignColumns: [items.businessId, items.id],
+      }).onDelete('cascade'),
+      check(
+        'catalog_barcodes_barcode',
+        sql`char_length(${table.barcode}) between 1 and 100`,
+      ),
+      ...tenantIsolation('catalog_barcodes', table),
+    ],
+  );
+
+  return {
+    units,
+    categories,
+    brands,
+    models,
+    attributes,
+    values,
+    links,
+    items,
+    barcodes,
+  };
 };
 
 export type CatalogTables = ReturnType<typeof catalogTables>;
