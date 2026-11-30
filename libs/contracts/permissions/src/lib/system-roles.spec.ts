@@ -114,9 +114,11 @@ describe('system roles', () => {
     expect(has('cashier', 'pos_sessions:open')).toBe(true);
   });
 
-  it('lets the storekeeper move and count stock, not adjust it, and see who supplies it', () => {
+  it('lets the storekeeper move and count stock, not adjust it, see who supplies it, and organise the catalog', () => {
     expect(defaultPermissionsOf('storekeeper')).toEqual([
       'contacts:view',
+      'catalog:view',
+      'catalog:configure',
       'stock:view',
       'stock:transfer',
       'stock:count',

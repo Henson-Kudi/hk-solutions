@@ -57,6 +57,11 @@ export const RESOURCES = {
       'opening_balance',
     ],
   },
+  /**
+   * The items the business deals in, and how they are organised: units of
+   * measure and categories. `configure` is changing those.
+   */
+  catalog: { product: CORE, actions: ['view', 'configure'] },
   invoices: {
     product: 'sales',
     actions: ['view', 'create', 'update', 'issue', 'void', 'export'],
