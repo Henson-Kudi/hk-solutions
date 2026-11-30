@@ -9,7 +9,9 @@ import type {
   BusinessGate,
   BusinessScope,
   CatalogAudit,
+  CatalogRepository,
   CatalogUnitOfWork,
+  CatalogUsage,
 } from './ports';
 
 /** What every catalog use case shares: who may act, the audit trail, checks on input. */
@@ -18,6 +20,10 @@ import type {
 export const CATALOG_PERMISSIONS = {
   view: 'catalog:view',
   configure: 'catalog:configure',
+  /** Items: create, change, archive or delete them. */
+  create: 'catalog:create',
+  update: 'catalog:update',
+  archive: 'catalog:archive',
 } as const;
 
 export type CatalogPermission =
@@ -126,3 +132,25 @@ export const createCatalogKit = (options: {
     },
   };
 };
+
+/**
+ * Whether a part of the catalog is in use: by the catalog's own items, or
+ * by what other modules hold (`usage`).
+ */
+export const usageWithItems = (
+  catalog: CatalogRepository,
+  usage: CatalogUsage,
+): CatalogUsage => ({
+  unitInUse: async (unitId) =>
+    (await catalog.itemsUsing({ unitId })) || usage.unitInUse(unitId),
+  categoryInUse: async (categoryId) =>
+    (await catalog.itemsUsing({ categoryId })) ||
+    usage.categoryInUse(categoryId),
+  brandInUse: async (brandId) =>
+    (await catalog.itemsUsing({ brandId })) || usage.brandInUse(brandId),
+  modelInUse: async (modelId) =>
+    (await catalog.itemsUsing({ modelId })) || usage.modelInUse(modelId),
+  attributeInUse: (attributeId) => usage.attributeInUse(attributeId),
+  valueInUse: (valueId) => usage.valueInUse(valueId),
+  itemInUse: (itemId) => usage.itemInUse(itemId),
+});

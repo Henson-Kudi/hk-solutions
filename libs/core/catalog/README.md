@@ -1,10 +1,11 @@
 # core/catalog
 
 What a business sells and buys, and how it is organised (plan row 3.8). Decisions and their
-reasons: `docs/adr/0036` (units, categories) and `docs/adr/0037` (brands, attributes).
+reasons: `docs/adr/0036` (units, categories), `docs/adr/0037` (brands, attributes) and `docs/adr/0038`
+(items).
 
-It holds units of measure, categories, brands and models, attributes and their values. Items,
-packagings, variants, bundles and the serial flag follow.
+It holds units of measure, categories, brands and models, attributes and their values, and items
+with their codes, barcodes, prices and packagings. Variants and kits follow.
 
 ## What is here
 
@@ -40,9 +41,22 @@ packagings, variants, bundles and the serial flag follow.
 - `seedAttributes` gives a business with no attributes those that fit what it sells, in its
   language.
 
+## Items
+
+- **Goods or a service**, fixed once created, as is the serial kind. Goods are stocked and counted
+  in their base unit; a service never is.
+- **A code (SKU)** in capitals, unique in the business, made up when blank, then fixed for good.
+  **Barcodes** are optional, may change, and belong to one item or packaging.
+- **A price, an optional cost, and a tax code from the country pack**, as exact decimals in the
+  business's currency.
+- **Packagings** (a carton of 24) hold a whole number of base units, with their own barcode and price
+  if any. Stock is always in the base unit.
+- `findItemByCode` finds an item by a scanned barcode (saying which packaging) or by its code.
+
 ## Using it
 
-- Lists (`listUnits`, `listCategories`, `listBrands`, `listAttributes`) work offline. Every change needs the server and
+- Lists and lookups (`listUnits`, `listCategories`, `listBrands`, `listAttributes`, `listItems`,
+  `getItem`, `findItemByCode`) work offline. Every change needs the server and
   `catalog:configure`.
 - A change passes the `version` the person saw.
 - Every storage passes `catalogRepositoryConformance`, and gives `CATALOG_PARITY_TRANSCRIPT` when

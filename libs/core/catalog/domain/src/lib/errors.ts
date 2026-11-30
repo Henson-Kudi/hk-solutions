@@ -67,6 +67,22 @@ export const CATALOG_ERRORS = {
   VALUE_IN_USE: 'CATALOG_VALUE_IN_USE',
   /** An archived value is not edited. Restore it first. */
   VALUE_ARCHIVED: 'CATALOG_VALUE_ARCHIVED',
+
+  ITEM_NOT_FOUND: 'CATALOG_ITEM_NOT_FOUND',
+  /** Another item of the business has this code. */
+  SKU_TAKEN: 'CATALOG_SKU_TAKEN',
+  /** Another item or packaging of the business has this barcode. */
+  BARCODE_TAKEN: 'CATALOG_BARCODE_TAKEN',
+  /** What an item is, its serial kind and its code do not change. Details name the field. */
+  ITEM_FIXED: 'CATALOG_ITEM_FIXED',
+  /** The item is in use: its unit and stock keeping stay, and it is not deleted. */
+  ITEM_IN_USE: 'CATALOG_ITEM_IN_USE',
+  /** An archived item is not edited. Restore it first. */
+  ITEM_ARCHIVED: 'CATALOG_ITEM_ARCHIVED',
+  /** A unit, category, brand or model the item names cannot be used. Details say which and why. */
+  ITEM_REFERENCE_INVALID: 'CATALOG_ITEM_REFERENCE_INVALID',
+  /** No new code could be made that is not already taken. */
+  SKU_NOT_GENERATED: 'CATALOG_SKU_NOT_GENERATED',
 } as const;
 
 export type CatalogErrorCode =

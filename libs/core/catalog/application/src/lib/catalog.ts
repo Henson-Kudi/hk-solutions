@@ -19,6 +19,7 @@ import {
   type CatalogStatus,
   type SystemUnit,
 } from '@hk/core/catalog/domain';
+import { createItemUseCases, type ItemService } from './items';
 import {
   createBrandAttributeUseCases,
   type BrandAttributeService,
@@ -28,6 +29,7 @@ import {
   byNameKey,
   changedMeanwhile,
   createCatalogKit,
+  usageWithItems,
   failure,
   idOf,
   valueOf,
@@ -36,6 +38,7 @@ import {
 import type {
   BusinessGate,
   CatalogAudit,
+  CatalogProfiles,
   CatalogRepository,
   CatalogUnitOfWork,
   CatalogUsage,
@@ -72,6 +75,10 @@ export interface CatalogOptions {
   audit?: CatalogAudit;
   /** Makes ids for seeded attributes and values: a UUID v7 generator in production. */
   newId?: () => string;
+  /** The currency and tax codes items may use. Without it, items are refused. */
+  profiles?: CatalogProfiles;
+  /** A whole number from 0 to n - 1, for the made-up part of a code: random in production. */
+  pick?: (n: number) => number;
 }
 
 /** A unit as a person sees it: a system one, named in every language, or the business's own. */
@@ -79,7 +86,7 @@ export type UnitView =
   | (SystemUnit & { system: true; status: 'ACTIVE' })
   | (BusinessUnit & { system: false });
 
-export interface CatalogService extends BrandAttributeService {
+export interface CatalogService extends BrandAttributeService, ItemService {
   /** The system units, then the business's, by name. Archived ones only when asked. */
   listUnits(
     input: InBusiness & { includeArchived?: boolean },
@@ -131,7 +138,8 @@ export interface CatalogService extends BrandAttributeService {
 }
 
 export const createCatalog = (options: CatalogOptions): CatalogService => {
-  const { catalog, usage } = options;
+  const { catalog } = options;
+  const usage = usageWithItems(catalog, options.usage);
 
   const kit = createCatalogKit(options);
   const { within, record } = kit;
@@ -204,7 +212,8 @@ export const createCatalog = (options: CatalogOptions): CatalogService => {
   };
 
   return {
-    ...createBrandAttributeUseCases(options, kit),
+    ...createBrandAttributeUseCases({ ...options, usage }, kit),
+    ...createItemUseCases({ ...options, usage }, kit),
     listUnits: (input) =>
       within(input, CATALOG_PERMISSIONS.view, async () => [
         ...SYSTEM_UNITS.map(
