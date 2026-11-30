@@ -5,3 +5,4 @@ export * from './lib/in-memory';
 export * from './lib/items';
 export * from './lib/kit';
 export * from './lib/ports';
+export * from './lib/variants';

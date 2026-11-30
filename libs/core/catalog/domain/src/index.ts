@@ -7,3 +7,4 @@ export * from './lib/fields';
 export * from './lib/items';
 export * from './lib/seeds';
 export * from './lib/units';
+export * from './lib/variants';

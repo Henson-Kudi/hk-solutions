@@ -7,6 +7,7 @@ import {
   type Category,
   type Item,
   type Model,
+  type Variant,
 } from '@hk/core/catalog/domain';
 import {
   expectDomainError,
@@ -142,6 +143,25 @@ const item = (n: number, overrides: Partial<Item> = {}): Item => ({
   taxCode: 'VAT_STD',
   tracksStock: true,
   packagings: [],
+  parts: [],
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const variant = (
+  n: number,
+  itemId: string,
+  overrides: Partial<Variant> = {},
+): Variant => ({
+  id: id(0x9500 + n),
+  itemId,
+  code: `ITEM-1/${n}`,
+  name: `Variant ${n}`,
+  values: [],
+  barcode: null,
+  price: null,
+  cost: null,
   status: 'ACTIVE',
   version: 1,
   ...overrides,
@@ -785,9 +805,264 @@ export const catalogRepositoryConformance: readonly CatalogCase[] = [
       });
     },
   },
+  {
+    name: 'stores variants and reads them back by number, every field, by id, code and barcode',
+    run: async (subject) => {
+      const size = attribute(1);
+      const colour = attribute(2);
+      const phone = item(1, { barcode: '6001' });
+      const black = variant(2, phone.id, {
+        name: 'Noir «128»',
+        values: [
+          { attributeId: size.id, valueId: value(1, size.id).id },
+          { attributeId: colour.id, valueId: value(2, colour.id).id },
+        ],
+        barcode: '8802',
+        price: '99000',
+        cost: '80000',
+      });
+      const plain = variant(1, phone.id, { status: 'ARCHIVED' });
+      await inA(subject, async () => {
+        await subject.catalog.insertItem(phone);
+        await subject.catalog.insertVariant(black);
+        await subject.catalog.insertVariant(plain);
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.findVariant(black.id),
+          black,
+          'by id',
+        );
+        expectEqual(
+          await subject.catalog.listVariants(phone.id),
+          [plain, black],
+          'by number',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByCode('ITEM-1/2'),
+          black,
+          'by code',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByBarcode('8802'),
+          black,
+          'by barcode',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByBarcode('6001'),
+          null,
+          'an item’s barcode is not a variant’s',
+        );
+        expectEqual(
+          await subject.catalog.findItemByBarcode('8802'),
+          null,
+          'nor a variant’s an item’s',
+        );
+        expectEqual(
+          await subject.catalog.variantsUsing({ attributeId: size.id }),
+          true,
+          'its attribute',
+        );
+        expectEqual(
+          await subject.catalog.variantsUsing({
+            valueId: value(2, colour.id).id,
+          }),
+          true,
+          'its value',
+        );
+        expectEqual(
+          await subject.catalog.variantsUsing({
+            valueId: value(9, colour.id).id,
+          }),
+          false,
+          'another value',
+        );
+      });
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.insertVariant(
+              variant(3, phone.id, { barcode: '6001' }),
+            ),
+          ),
+        CATALOG_ERRORS.BARCODE_TAKEN,
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.insertItem(item(2, { barcode: '8802' })),
+          ),
+        CATALOG_ERRORS.BARCODE_TAKEN,
+      );
+      expectEqual(
+        await inA(subject, () =>
+          subject.catalog.updateVariant({
+            ...black,
+            barcode: '8803',
+            price: null,
+          }),
+        ),
+        { ...black, barcode: '8803', price: null, version: 2 },
+        'saved',
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateVariant({ ...black, name: 'Late' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.findVariantByBarcode('8802'),
+          null,
+          'the old barcode freed',
+        );
+        await subject.catalog.deleteVariant(plain.id);
+        expectEqual(
+          (await subject.catalog.listVariants(phone.id)).length,
+          1,
+          'one deleted',
+        );
+        await subject.catalog.deleteItem(phone.id);
+        expectEqual(
+          await subject.catalog.listVariants(phone.id),
+          [],
+          'the rest go with their item',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByBarcode('8803'),
+          null,
+          'and their barcodes',
+        );
+      });
+    },
+  },
+  {
+    name: 'stores a kit’s parts in order and says which items and variants kits use',
+    run: async (subject) => {
+      const phone = item(1);
+      const bag = item(2);
+      const black = variant(1, phone.id);
+      const kit = item(3, {
+        kind: 'kit',
+        tracksStock: false,
+        parts: [
+          { itemId: bag.id, variantId: null, quantity: '2' },
+          { itemId: phone.id, variantId: black.id, quantity: '1' },
+          { itemId: item(4).id, variantId: null, quantity: '0.5' },
+        ],
+      });
+      await inA(subject, async () => {
+        await subject.catalog.insertItem(phone);
+        await subject.catalog.insertItem(bag);
+        await subject.catalog.insertItem(item(4));
+        await subject.catalog.insertVariant(black);
+        await subject.catalog.insertItem(kit);
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.findItem(kit.id),
+          kit,
+          'parts in order',
+        );
+        expectEqual(
+          await subject.catalog.kitsUsing({ itemId: bag.id }),
+          true,
+          'a part',
+        );
+        expectEqual(
+          await subject.catalog.kitsUsing({ variantId: black.id }),
+          true,
+          'a variant part',
+        );
+        expectEqual(
+          await subject.catalog.kitsUsing({ itemId: kit.id }),
+          false,
+          'not a part',
+        );
+      });
+      const changed = {
+        ...kit,
+        parts: [{ itemId: phone.id, variantId: black.id, quantity: '3' }],
+      };
+      expectEqual(
+        await inA(subject, () => subject.catalog.updateItem(changed)),
+        { ...changed, version: 2 },
+        'new parts saved',
+      );
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.kitsUsing({ itemId: bag.id }),
+          false,
+          'a part removed',
+        );
+        await subject.catalog.deleteItem(kit.id);
+        expectEqual(
+          await subject.catalog.kitsUsing({ variantId: black.id }),
+          false,
+          'parts go with the kit',
+        );
+      });
+    },
+  },
 ];
 
 export const catalogRepositoryFailureConformance: readonly CatalogCase[] = [
+  {
+    name: 'one business never sees another’s variants or kit parts',
+    run: async (subject) => {
+      const phone = item(1);
+      await inA(subject, async () => {
+        await subject.catalog.insertItem(phone);
+        await subject.catalog.insertVariant(
+          variant(1, phone.id, { barcode: '8801' }),
+        );
+        await subject.catalog.insertItem(
+          item(2, {
+            kind: 'kit',
+            tracksStock: false,
+            parts: [{ itemId: phone.id, variantId: null, quantity: '1' }],
+          }),
+        );
+      });
+      await subject.unitOfWork.tenant(B, async () => {
+        expectEqual(
+          await subject.catalog.listVariants(phone.id),
+          [],
+          'variants',
+        );
+        expectEqual(
+          await subject.catalog.findVariant(variant(1, phone.id).id),
+          null,
+          'by id',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByCode('ITEM-1/1'),
+          null,
+          'by code',
+        );
+        expectEqual(
+          await subject.catalog.findVariantByBarcode('8801'),
+          null,
+          'by barcode',
+        );
+        expectEqual(
+          await subject.catalog.kitsUsing({ itemId: phone.id }),
+          false,
+          'kits',
+        );
+        await subject.catalog.deleteVariant(variant(1, phone.id).id);
+      });
+      await inA(subject, async () =>
+        expectEqual(
+          (await subject.catalog.listVariants(phone.id)).length,
+          1,
+          'still there',
+        ),
+      );
+    },
+  },
   {
     name: 'one business never sees another’s items, and may use the same codes and barcodes',
     run: async (subject) => {
@@ -1204,6 +1479,34 @@ export const runCatalogParityScenario = async (
     );
   }
   transcript.push(`water's code: ${water.sku}`);
+  const pack = await service.addVariant({
+    ...on,
+    itemId: water.id,
+    variantId: id(0x9201),
+    fields: { name: 'Pétillante', barcode: '6100', price: '350' },
+  });
+  const basket = await service.createItem({
+    ...on,
+    itemId: id(0x9103),
+    fields: {
+      kind: 'kit',
+      name: 'Panier',
+      price: '2500',
+      parts: [{ itemId: water.id, variantId: pack.id, quantity: '6' }],
+    },
+  });
+  const scannedVariant = await service.findItemByCode({ ...on, code: '6100' });
+  transcript.push(
+    `scanned 6100: ${scannedVariant?.item.name} | ${scannedVariant?.variant?.code} ${scannedVariant?.variant?.name} at ${scannedVariant?.variant?.price}`,
+  );
+  transcript.push(
+    `kit: ${basket.name} | ${basket.sku} | stock ${basket.tracksStock} | ${basket.parts
+      .map(
+        (part) =>
+          `${part.quantity} × ${part.variantId === pack.id ? pack.code : part.itemId}`,
+      )
+      .join(', ')}`,
+  );
   return transcript;
 };
 
@@ -1227,4 +1530,7 @@ export const CATALOG_PARITY_TRANSCRIPT: readonly string[] = [
   'item: Installation | SVC-1 | service | system:service | 2000 VAT_STD | stock false | v1',
   // Made up from "Vivres".
   "water's code: VIV-ABCDEF",
+  // A variant's barcode says which variant; its code is the item's and a number.
+  'scanned 6100: Eau minérale | VIV-ABCDEF/1 Pétillante at 350',
+  'kit: Panier | GEN-GABCDE | stock false | 6 × VIV-ABCDEF/1',
 ];

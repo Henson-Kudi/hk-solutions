@@ -20,6 +20,7 @@ import {
   type SystemUnit,
 } from '@hk/core/catalog/domain';
 import { createItemUseCases, type ItemService } from './items';
+import { createVariantUseCases, type VariantService } from './variants';
 import {
   createBrandAttributeUseCases,
   type BrandAttributeService,
@@ -86,7 +87,10 @@ export type UnitView =
   | (SystemUnit & { system: true; status: 'ACTIVE' })
   | (BusinessUnit & { system: false });
 
-export interface CatalogService extends BrandAttributeService, ItemService {
+export interface CatalogService
+  extends BrandAttributeService,
+    ItemService,
+    VariantService {
   /** The system units, then the business's, by name. Archived ones only when asked. */
   listUnits(
     input: InBusiness & { includeArchived?: boolean },
@@ -214,6 +218,7 @@ export const createCatalog = (options: CatalogOptions): CatalogService => {
   return {
     ...createBrandAttributeUseCases({ ...options, usage }, kit),
     ...createItemUseCases({ ...options, usage }, kit),
+    ...createVariantUseCases({ ...options, usage }, kit),
     listUnits: (input) =>
       within(input, CATALOG_PERMISSIONS.view, async () => [
         ...SYSTEM_UNITS.map(

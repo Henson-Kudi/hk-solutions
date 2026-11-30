@@ -1,11 +1,11 @@
 # core/catalog
 
 What a business sells and buys, and how it is organised (plan row 3.8). Decisions and their
-reasons: `docs/adr/0036` (units, categories), `docs/adr/0037` (brands, attributes) and `docs/adr/0038`
-(items).
+reasons: `docs/adr/0036` (units, categories), `docs/adr/0037` (brands, attributes) `docs/adr/0038`
+(items) and `docs/adr/0039` (variants and kits).
 
 It holds units of measure, categories, brands and models, attributes and their values, and items
-with their codes, barcodes, prices and packagings. Variants and kits follow.
+with their codes, barcodes, prices and packagings, variants and kits.
 
 ## What is here
 
@@ -53,10 +53,18 @@ with their codes, barcodes, prices and packagings. Variants and kits follow.
   if any. Stock is always in the base unit.
 - `findItemByCode` finds an item by a scanned barcode (saying which packaging) or by its code.
 
+## Variants and kits
+
+- **Variants** belong to goods: one value per attribute, or a name of their own, with their own
+  barcode and price if any. Their code is the item's and a number: `TEL-K3J9QX/2`.
+  `createVariants` makes every combination of the values picked; `previewVariants` shows them first.
+- **A kit** is an item made of other items (or their variants) in quantities, sold as one, holding
+  no stock. Its parts change until it is sold. Promotions are not kits: they come with sales.
+
 ## Using it
 
 - Lists and lookups (`listUnits`, `listCategories`, `listBrands`, `listAttributes`, `listItems`,
-  `getItem`, `findItemByCode`) work offline. Every change needs the server and
+  `getItem`, `findItemByCode`, `listVariants`, `previewVariants`) work offline. Every change needs the server and
   `catalog:configure`.
 - A change passes the `version` the person saw.
 - Every storage passes `catalogRepositoryConformance`, and gives `CATALOG_PARITY_TRANSCRIPT` when
