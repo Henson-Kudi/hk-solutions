@@ -22,7 +22,7 @@ import {
   postgresTestUrl,
   type TestSchema,
 } from '@hk/platform/testing';
-import { isDomainError } from '@hk/platform/universal';
+import { createUuidV7Generator, isDomainError } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
 import { PgCatalogRepository, createPgCatalogUnitOfWork } from './pg-catalog';
 import { catalogTables, type CatalogTables } from './schema';
@@ -40,7 +40,15 @@ const id = (n: number): string =>
 const SHOP: BusinessScope = { tenantId: id(0xf001), businessId: id(0xb001) };
 const DEPOT: BusinessScope = { tenantId: id(0xf001), businessId: id(0xb002) };
 
-const TABLES = ['catalog_units', 'catalog_categories'];
+const TABLES = [
+  'catalog_units',
+  'catalog_categories',
+  'catalog_brands',
+  'catalog_models',
+  'catalog_attributes',
+  'catalog_attribute_values',
+  'catalog_attribute_links',
+];
 
 describe('test setup', () => {
   it('has a PostgreSQL to test against when running in CI', () => {
@@ -126,7 +134,7 @@ describeWithPostgres('the catalog on PostgreSQL', () => {
       maxConnections: 8,
     });
     storage = {
-      catalog: new PgCatalogRepository(schema.tables),
+      catalog: new PgCatalogRepository(schema.tables, createUuidV7Generator()),
       unitOfWork: createPgCatalogUnitOfWork(database),
     };
   });
@@ -294,6 +302,125 @@ describeWithPostgres('the catalog on PostgreSQL', () => {
           ),
         ),
       ).toContain('catalog_categories_not_own_parent');
+    });
+
+    const inShop = <T>(action: () => Promise<T>) =>
+      storage.unitOfWork.tenant(SHOP, action);
+    const brandRow = (n: number, name: string) => ({
+      id: id(0x7000 + n),
+      name,
+      description: null,
+      status: 'ACTIVE' as const,
+      version: 1,
+    });
+    const attributeRow = (n: number, name: string) => ({
+      id: id(0x8000 + n),
+      name,
+      display: 'CHIPS' as const,
+      position: n,
+      status: 'ACTIVE' as const,
+      version: 1,
+    });
+
+    it('refuse two brands with the same name key, and two models of one brand with the same name', async () => {
+      await inShop(async () => {
+        await storage.catalog.insertBrand(brandRow(1, 'Samsung'));
+        await storage.catalog.insertModel({
+          id: id(0x7101),
+          brandId: id(0x7001),
+          name: 'A15',
+          status: 'ACTIVE',
+          version: 1,
+        });
+      });
+      expect(
+        await errorOf(() =>
+          inShop(() => storage.catalog.insertBrand(brandRow(2, 'SAMSUNG'))),
+        ),
+      ).toBe(CATALOG_ERRORS.BRAND_NAME_TAKEN);
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertModel({
+              id: id(0x7102),
+              brandId: id(0x7001),
+              name: 'a15',
+              status: 'ACTIVE',
+              version: 1,
+            }),
+          ),
+        ),
+      ).toBe(CATALOG_ERRORS.MODEL_NAME_TAKEN);
+    });
+
+    it('refuse a model of another business’s brand', async () => {
+      await inShop(() => storage.catalog.insertBrand(brandRow(1, 'Samsung')));
+      expect(
+        await errorOf(() =>
+          storage.unitOfWork.tenant(DEPOT, () =>
+            storage.catalog.insertModel({
+              id: id(0x7101),
+              brandId: id(0x7001),
+              name: 'A15',
+              status: 'ACTIVE',
+              version: 1,
+            }),
+          ),
+        ),
+      ).toBe(CATALOG_ERRORS.BRAND_NOT_FOUND);
+    });
+
+    it('refuse a value with a colour that is not #RRGGBB, and an attribute shown in an unknown way', async () => {
+      await inShop(() =>
+        storage.catalog.insertAttribute(attributeRow(1, 'Couleur')),
+      );
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertValue({
+              id: id(0x8101),
+              attributeId: id(0x8001),
+              value: 'Rouge',
+              colour: 'red',
+              position: 0,
+              status: 'ACTIVE',
+              version: 1,
+            }),
+          ),
+        ),
+      ).toContain('catalog_attribute_values_colour');
+      expect(
+        await errorOf(() =>
+          inShop(() =>
+            storage.catalog.insertAttribute({
+              ...attributeRow(2, 'Taille'),
+              display: 'WHEEL' as 'CHIPS',
+            }),
+          ),
+        ),
+      ).toContain('catalog_attributes_display');
+    });
+
+    it('refuse to delete an attribute or a category a link still names', async () => {
+      await inShop(async () => {
+        await storage.catalog.insertCategory(category(1));
+        await storage.catalog.insertAttribute(attributeRow(1, 'Taille'));
+        await storage.catalog.saveLink({
+          categoryId: id(0x6001),
+          attributeId: id(0x8001),
+          required: true,
+        });
+      });
+      expect(
+        await errorOf(() =>
+          inShop(() => storage.catalog.deleteAttribute(id(0x8001))),
+        ),
+      ).toBe(CATALOG_ERRORS.ATTRIBUTE_IN_USE);
+      expect(
+        await errorOf(() =>
+          inShop(() => storage.catalog.deleteCategory(id(0x6001))),
+        ),
+      ).toBe(CATALOG_ERRORS.CATEGORY_IN_USE);
     });
   });
 });

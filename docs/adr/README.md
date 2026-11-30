@@ -41,6 +41,7 @@ these before proposing a change to how the repo is structured.
 | [0034](./0034-third-party-accounts-in-the-ledger.md)               | Customers' and suppliers' accounts in the ledger                   | Accepted                  |
 | [0035](./0035-opening-balances.md)                                 | Opening balances                                                   | Accepted                  |
 | [0036](./0036-catalog-units-and-categories.md)                     | The catalog: units of measure and categories                       | Accepted                  |
+| [0037](./0037-catalog-brands-and-attributes.md)                    | The catalog: brands, models and attributes                         | Accepted                  |
 
 ## Adding one
 

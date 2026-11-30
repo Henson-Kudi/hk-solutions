@@ -1,11 +1,16 @@
 import {
   CATALOG_ERRORS,
+  type Attribute,
+  type AttributeValue,
+  type Brand,
   type BusinessUnit,
   type Category,
+  type Model,
 } from '@hk/core/catalog/domain';
 import {
   expectDomainError,
   expectEqual,
+  sequentialIds,
   type ConformanceCase,
 } from '@hk/platform/test-kit';
 import { createCatalog, type UnitView } from './catalog';
@@ -59,6 +64,56 @@ const category = (n: number, overrides: Partial<Category> = {}): Category => ({
   name: `Category ${n}`,
   description: null,
   parentId: null,
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const brand = (n: number, overrides: Partial<Brand> = {}): Brand => ({
+  id: id(0x7000 + n),
+  name: `Brand ${n}`,
+  description: null,
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const model = (
+  n: number,
+  brandId: string,
+  overrides: Partial<Model> = {},
+): Model => ({
+  id: id(0x7100 + n),
+  brandId,
+  name: `Model ${n}`,
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const attribute = (
+  n: number,
+  overrides: Partial<Attribute> = {},
+): Attribute => ({
+  id: id(0x8000 + n),
+  name: `Attribute ${n}`,
+  display: 'CHIPS',
+  position: n,
+  status: 'ACTIVE',
+  version: 1,
+  ...overrides,
+});
+
+const value = (
+  n: number,
+  attributeId: string,
+  overrides: Partial<AttributeValue> = {},
+): AttributeValue => ({
+  id: id(0x8100 + n),
+  attributeId,
+  value: `Value ${n}`,
+  colour: null,
+  position: n,
   status: 'ACTIVE',
   version: 1,
   ...overrides,
@@ -187,9 +242,346 @@ export const catalogRepositoryConformance: readonly CatalogCase[] = [
       );
     },
   },
+  {
+    name: 'stores brands and their models, reads them back by name, and deletes a brand with its models',
+    run: async (subject) => {
+      const samsung = brand(1, {
+        name: 'Samsung',
+        description: 'Téléphones «Galaxy»',
+      });
+      const apple = brand(2, { name: 'apple', status: 'ARCHIVED' });
+      await inA(subject, async () => {
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertBrand(apple);
+        await subject.catalog.insertModel(
+          model(1, samsung.id, { name: 'Galaxy A15' }),
+        );
+        await subject.catalog.insertModel(
+          model(2, samsung.id, { name: 'A05' }),
+        );
+        await subject.catalog.insertModel(
+          model(3, apple.id, { name: 'iPhone 15' }),
+        );
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.findBrand(samsung.id),
+          samsung,
+          'brand',
+        );
+        expectEqual(
+          (await subject.catalog.listBrands()).map((each) => each.name),
+          ['apple', 'Samsung'],
+          'brands by name',
+        );
+        expectEqual(
+          (await subject.catalog.listModels()).map((each) => each.name),
+          ['A05', 'Galaxy A15', 'iPhone 15'],
+          'models by name',
+        );
+        expectEqual(
+          await subject.catalog.findModel(model(1, samsung.id).id),
+          model(1, samsung.id, { name: 'Galaxy A15' }),
+          'model',
+        );
+      });
+      await inA(subject, () => subject.catalog.deleteBrand(samsung.id));
+      await inA(subject, async () => {
+        expectEqual(
+          (await subject.catalog.listModels()).map((each) => each.name),
+          ['iPhone 15'],
+          'models left',
+        );
+        expectEqual(
+          await subject.catalog.findBrand(samsung.id),
+          null,
+          'brand gone',
+        );
+      });
+    },
+  },
+  {
+    name: 'saves brands and models at their next version, and refuses a change made from an older one',
+    run: async (subject) => {
+      const first = brand(1);
+      const one = model(1, first.id);
+      await inA(subject, async () => {
+        await subject.catalog.insertBrand(first);
+        await subject.catalog.insertModel(one);
+      });
+      expectEqual(
+        await inA(subject, () =>
+          subject.catalog.updateBrand({ ...first, name: 'Tecno' }),
+        ),
+        { ...first, name: 'Tecno', version: 2 },
+        'brand saved',
+      );
+      expectEqual(
+        await inA(subject, () =>
+          subject.catalog.updateModel({ ...one, name: 'Spark' }),
+        ),
+        { ...one, name: 'Spark', version: 2 },
+        'model saved',
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateBrand({ ...first, name: 'Late' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateModel({ ...one, name: 'Late' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await inA(subject, () => subject.catalog.deleteModel(one.id));
+      await inA(subject, async () =>
+        expectEqual(await subject.catalog.listModels(), [], 'model deleted'),
+      );
+    },
+  },
+  {
+    name: 'stores attributes and values in their order, every field, and deletes an attribute with its values',
+    run: async (subject) => {
+      const colour = attribute(2, { name: 'Couleur', display: 'SWATCHES' });
+      const size = attribute(1, { name: 'Taille' });
+      const red = value(1, colour.id, { value: 'Rouge', colour: '#D32F2F' });
+      const black = value(2, colour.id, {
+        position: 0,
+        value: 'Noir',
+        colour: '#000000',
+      });
+      const small = value(3, size.id, {
+        position: 0,
+        value: 'S',
+        status: 'ARCHIVED',
+      });
+      await inA(subject, async () => {
+        for (const each of [colour, size])
+          await subject.catalog.insertAttribute(each);
+        for (const each of [red, black, small])
+          await subject.catalog.insertValue(each);
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.catalog.listAttributes(),
+          [size, colour],
+          'by position',
+        );
+        expectEqual(
+          await subject.catalog.findAttribute(colour.id),
+          colour,
+          'attribute',
+        );
+        expectEqual(await subject.catalog.findValue(red.id), red, 'value');
+        expectEqual(
+          (await subject.catalog.listValues()).map((each) => each.value),
+          // Taille's id sorts before Couleur's.
+          ['S', 'Noir', 'Rouge'],
+          'by attribute, then position',
+        );
+      });
+      await inA(subject, () => subject.catalog.deleteAttribute(colour.id));
+      await inA(subject, async () => {
+        expectEqual(
+          (await subject.catalog.listValues()).map((each) => each.value),
+          ['S'],
+          'values left',
+        );
+        expectEqual(
+          (await subject.catalog.listAttributes()).map((each) => each.name),
+          ['Taille'],
+          'attributes left',
+        );
+      });
+    },
+  },
+  {
+    name: 'saves attributes and values at their next version, and refuses a change made from an older one',
+    run: async (subject) => {
+      const size = attribute(1);
+      const small = value(1, size.id);
+      await inA(subject, async () => {
+        await subject.catalog.insertAttribute(size);
+        await subject.catalog.insertValue(small);
+      });
+      expectEqual(
+        await inA(subject, () =>
+          subject.catalog.updateAttribute({ ...size, position: 4 }),
+        ),
+        { ...size, position: 4, version: 2 },
+        'attribute saved',
+      );
+      expectEqual(
+        await inA(subject, () =>
+          subject.catalog.updateValue({ ...small, colour: '#FFFFFF' }),
+        ),
+        { ...small, colour: '#FFFFFF', version: 2 },
+        'value saved',
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateAttribute({ ...size, name: 'Late' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.catalog.updateValue({ ...small, value: 'Late' }),
+          ),
+        CATALOG_ERRORS.CHANGED_MEANWHILE,
+      );
+      await inA(subject, () => subject.catalog.deleteValue(small.id));
+      await inA(subject, async () =>
+        expectEqual(await subject.catalog.listValues(), [], 'value deleted'),
+      );
+    },
+  },
+  {
+    name: 'keeps one link per category and attribute, changes whether it is required, and removes it',
+    run: async (subject) => {
+      const top = category(1);
+      const size = attribute(1);
+      const colour = attribute(2);
+      await inA(subject, async () => {
+        await subject.catalog.insertCategory(top);
+        await subject.catalog.insertAttribute(size);
+        await subject.catalog.insertAttribute(colour);
+        await subject.catalog.saveLink({
+          categoryId: top.id,
+          attributeId: colour.id,
+          required: true,
+        });
+        await subject.catalog.saveLink({
+          categoryId: top.id,
+          attributeId: size.id,
+          required: true,
+        });
+        await subject.catalog.saveLink({
+          categoryId: top.id,
+          attributeId: size.id,
+          required: false,
+        });
+      });
+      await inA(subject, async () =>
+        expectEqual(
+          await subject.catalog.listLinks(),
+          [
+            { categoryId: top.id, attributeId: size.id, required: false },
+            { categoryId: top.id, attributeId: colour.id, required: true },
+          ],
+          'one each, by category then attribute',
+        ),
+      );
+      await inA(subject, () => subject.catalog.deleteLink(top.id, size.id));
+      await inA(subject, async () =>
+        expectEqual(
+          await subject.catalog.listLinks(),
+          [{ categoryId: top.id, attributeId: colour.id, required: true }],
+          'removed',
+        ),
+      );
+    },
+  },
 ];
 
 export const catalogRepositoryFailureConformance: readonly CatalogCase[] = [
+  {
+    name: 'one business never sees or changes another’s brands, models, attributes, values or links',
+    run: async (subject) => {
+      const top = category(1);
+      const samsung = brand(1);
+      const size = attribute(1);
+      await inA(subject, async () => {
+        await subject.catalog.insertCategory(top);
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertModel(model(1, samsung.id));
+        await subject.catalog.insertAttribute(size);
+        await subject.catalog.insertValue(value(1, size.id));
+        await subject.catalog.saveLink({
+          categoryId: top.id,
+          attributeId: size.id,
+          required: true,
+        });
+      });
+      for (const other of [B, C]) {
+        await subject.unitOfWork.tenant(other, async () => {
+          expectEqual(await subject.catalog.listBrands(), [], 'brands');
+          expectEqual(await subject.catalog.listModels(), [], 'models');
+          expectEqual(await subject.catalog.listAttributes(), [], 'attributes');
+          expectEqual(await subject.catalog.listValues(), [], 'values');
+          expectEqual(await subject.catalog.listLinks(), [], 'links');
+          expectEqual(
+            await subject.catalog.findBrand(samsung.id),
+            null,
+            'brand',
+          );
+          expectEqual(
+            await subject.catalog.findModel(model(1, samsung.id).id),
+            null,
+            'model',
+          );
+          expectEqual(
+            await subject.catalog.findAttribute(size.id),
+            null,
+            'attribute',
+          );
+          expectEqual(
+            await subject.catalog.findValue(value(1, size.id).id),
+            null,
+            'value',
+          );
+          await subject.catalog.deleteBrand(samsung.id);
+          await subject.catalog.deleteAttribute(size.id);
+          await subject.catalog.deleteLink(top.id, size.id);
+        });
+      }
+      await inA(subject, async () => {
+        expectEqual(
+          (await subject.catalog.listModels()).length,
+          1,
+          'model kept',
+        );
+        expectEqual(
+          (await subject.catalog.listValues()).length,
+          1,
+          'value kept',
+        );
+        expectEqual((await subject.catalog.listLinks()).length, 1, 'link kept');
+      });
+    },
+  },
+  {
+    name: 'refuses a brand, model, attribute or value id already in use, by this business or another',
+    run: async (subject) => {
+      const samsung = brand(1);
+      const size = attribute(1);
+      await inA(subject, async () => {
+        await subject.catalog.insertBrand(samsung);
+        await subject.catalog.insertModel(model(1, samsung.id));
+        await subject.catalog.insertAttribute(size);
+        await subject.catalog.insertValue(value(1, size.id));
+      });
+      for (const scope of [A, B]) {
+        for (const insert of [
+          () => subject.catalog.insertBrand(samsung),
+          () => subject.catalog.insertModel(model(1, samsung.id)),
+          () => subject.catalog.insertAttribute(size),
+          () => subject.catalog.insertValue(value(1, size.id)),
+        ]) {
+          await expectDomainError(
+            () => subject.unitOfWork.tenant(scope, insert),
+            CATALOG_ERRORS.ID_TAKEN,
+          );
+        }
+      }
+    },
+  },
   {
     name: 'one business never sees or changes another’s units and categories',
     run: async (subject) => {
@@ -308,6 +700,8 @@ export const runCatalogParityScenario = async (
     ...subject,
     usage: createTestCatalogUsage(),
     gate: createFakeCatalogGate(),
+    // The same ids on every storage, so the answers are the same.
+    newId: sequentialIds(0x9),
   });
   const on = { scope: A, actor: OWNER };
   const transcript: string[] = [];
@@ -373,6 +767,55 @@ export const runCatalogParityScenario = async (
       } | ${each.status} | v${each.version}`,
     );
   }
+  const samsung = await service.createBrand({
+    ...on,
+    brandId: id(0x7101),
+    fields: { name: 'Samsung' },
+  });
+  await service.createModel({
+    ...on,
+    modelId: id(0x7201),
+    brandId: samsung.id,
+    name: 'Galaxy A15',
+  });
+  await service.createModel({
+    ...on,
+    modelId: id(0x7202),
+    brandId: samsung.id,
+    name: 'A05',
+  });
+  const itel = await service.createBrand({
+    ...on,
+    brandId: id(0x7102),
+    fields: { name: 'itel' },
+  });
+  await service.archiveBrand({ ...on, brandId: itel.id });
+  for (const each of await service.listBrands(on)) {
+    transcript.push(
+      `brand: ${each.name} | ${each.models.map((one) => one.name).join(', ')}`,
+    );
+  }
+
+  await service.seedAttributes({ ...on, kind: 'clothing', language: 'fr' });
+  const attributes = await service.listAttributes(on);
+  const [size, colour] = attributes;
+  if (!size || !colour) throw new Error('the seed changed');
+  await service.reorderAttributes({ ...on, order: [colour.id, size.id] });
+  await service.linkAttribute({
+    ...on,
+    categoryId: rice.id,
+    attributeId: size.id,
+    required: false,
+  });
+  for (const each of await service.listAttributes(on)) {
+    transcript.push(
+      `attribute: ${each.name} (${each.display}) | ${each.values
+        .map((one) =>
+          one.colour === null ? one.value : `${one.value} ${one.colour}`,
+        )
+        .join(', ')} | links ${each.links.length}`,
+    );
+  }
   return transcript;
 };
 
@@ -384,4 +827,9 @@ export const CATALOG_PARITY_TRANSCRIPT: readonly string[] = [
   'category: Céréales under Vivres | ACTIVE | v1',
   'category: Riz under Vivres | ACTIVE | v2',
   'category: Vivres under top | ACTIVE | v1',
+  // An archived brand is left out.
+  'brand: Samsung | A05, Galaxy A15',
+  // A clothes shop starts with Taille and Couleur, in French; put Couleur first.
+  'attribute: Couleur (SWATCHES) | Noir #000000, Blanc #FFFFFF, Gris #808080, Rouge #D32F2F, Bleu #1976D2, Vert #388E3C, Or #C9A227, Rose #E91E63 | links 0',
+  'attribute: Taille (CHIPS) | XS, S, M, L, XL, XXL | links 1',
 ];

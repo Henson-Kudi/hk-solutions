@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  integer,
   foreignKey,
   index,
   text,
@@ -13,7 +14,8 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /**
- * The catalog tables: units of measure and categories (ADR 0036).
+ * The catalog tables: units of measure and categories (ADR 0036); brands,
+ * models, attributes, their values and links (ADR 0037).
  *
  *   export const catalog = catalogTables(core);
  *
@@ -111,7 +113,179 @@ export const catalogTables = (schema: PgSchema) => {
     ],
   );
 
-  return { units, categories };
+  const brands = schema.table(
+    'catalog_brands',
+    {
+      ...tenantColumns,
+      name: text('name').notNull(),
+      /** The name without case, accents or punctuation: unique per business. */
+      nameKey: text('name_key').notNull(),
+      description: text('description'),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_brands_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('catalog_brands_name_uq').on(table.businessId, table.nameKey),
+      check(
+        'catalog_brands_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_brands_name',
+        sql`char_length(${table.name}) between 1 and 120 and ${table.nameKey} <> ''`,
+      ),
+      ...tenantIsolation('catalog_brands', table),
+    ],
+  );
+
+  const models = schema.table(
+    'catalog_models',
+    {
+      ...tenantColumns,
+      brandId: uuid('brand_id').notNull(),
+      name: text('name').notNull(),
+      /** Unique within the brand. */
+      nameKey: text('name_key').notNull(),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_models_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('catalog_models_name_uq').on(
+        table.businessId,
+        table.brandId,
+        table.nameKey,
+      ),
+      // A model's brand is of the same business; deleting a brand deletes its models.
+      foreignKey({
+        name: 'catalog_models_brand_fk',
+        columns: [table.businessId, table.brandId],
+        foreignColumns: [brands.businessId, brands.id],
+      }).onDelete('cascade'),
+      check(
+        'catalog_models_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_models_name',
+        sql`char_length(${table.name}) between 1 and 120 and ${table.nameKey} <> ''`,
+      ),
+      ...tenantIsolation('catalog_models', table),
+    ],
+  );
+
+  const attributes = schema.table(
+    'catalog_attributes',
+    {
+      ...tenantColumns,
+      name: text('name').notNull(),
+      /** Unique per business. */
+      nameKey: text('name_key').notNull(),
+      display: text('display').notNull(),
+      /** Its place among the attributes, from 0. */
+      position: integer('position').notNull(),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_attributes_business_id_uq').on(
+        table.businessId,
+        table.id,
+      ),
+      uniqueIndex('catalog_attributes_name_uq').on(
+        table.businessId,
+        table.nameKey,
+      ),
+      check(
+        'catalog_attributes_display',
+        sql`${table.display} in ('CHIPS', 'SWATCHES', 'DROPDOWN')`,
+      ),
+      check('catalog_attributes_position', sql`${table.position} >= 0`),
+      check(
+        'catalog_attributes_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_attributes_name',
+        sql`char_length(${table.name}) between 1 and 100 and ${table.nameKey} <> ''`,
+      ),
+      ...tenantIsolation('catalog_attributes', table),
+    ],
+  );
+
+  const values = schema.table(
+    'catalog_attribute_values',
+    {
+      ...tenantColumns,
+      attributeId: uuid('attribute_id').notNull(),
+      value: text('value').notNull(),
+      /** Unique within the attribute. */
+      valueKey: text('value_key').notNull(),
+      colour: text('colour'),
+      position: integer('position').notNull(),
+      status: text('status').notNull(),
+    },
+    (table) => [
+      unique('catalog_attribute_values_business_id_uq').on(
+        table.businessId,
+        table.id,
+      ),
+      uniqueIndex('catalog_attribute_values_value_uq').on(
+        table.businessId,
+        table.attributeId,
+        table.valueKey,
+      ),
+      // Deleting an attribute deletes its values.
+      foreignKey({
+        name: 'catalog_attribute_values_attribute_fk',
+        columns: [table.businessId, table.attributeId],
+        foreignColumns: [attributes.businessId, attributes.id],
+      }).onDelete('cascade'),
+      check(
+        'catalog_attribute_values_colour',
+        sql`${table.colour} is null or ${table.colour} ~ '^#[0-9A-F]{6}$'`,
+      ),
+      check('catalog_attribute_values_position', sql`${table.position} >= 0`),
+      check(
+        'catalog_attribute_values_status',
+        sql`${table.status} in ('ACTIVE', 'ARCHIVED')`,
+      ),
+      check(
+        'catalog_attribute_values_value',
+        sql`char_length(${table.value}) between 1 and 100 and ${table.valueKey} <> ''`,
+      ),
+      ...tenantIsolation('catalog_attribute_values', table),
+    ],
+  );
+
+  const links = schema.table(
+    'catalog_attribute_links',
+    {
+      ...tenantColumns,
+      categoryId: uuid('category_id').notNull(),
+      attributeId: uuid('attribute_id').notNull(),
+      required: boolean('required').notNull(),
+    },
+    (table) => [
+      uniqueIndex('catalog_attribute_links_pair_uq').on(
+        table.businessId,
+        table.categoryId,
+        table.attributeId,
+      ),
+      // An attribute is not deleted while a category is linked to it.
+      foreignKey({
+        name: 'catalog_attribute_links_attribute_fk',
+        columns: [table.businessId, table.attributeId],
+        foreignColumns: [attributes.businessId, attributes.id],
+      }),
+      foreignKey({
+        name: 'catalog_attribute_links_category_fk',
+        columns: [table.businessId, table.categoryId],
+        foreignColumns: [categories.businessId, categories.id],
+      }),
+      ...tenantIsolation('catalog_attribute_links', table),
+    ],
+  );
+
+  return { units, categories, brands, models, attributes, values, links };
 };
 
 export type CatalogTables = ReturnType<typeof catalogTables>;

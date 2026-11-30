@@ -1,4 +1,12 @@
-import type { BusinessUnit, Category } from '@hk/core/catalog/domain';
+import type {
+  Attribute,
+  AttributeLink,
+  AttributeValue,
+  Brand,
+  BusinessUnit,
+  Category,
+  Model,
+} from '@hk/core/catalog/domain';
 
 /** One business of one account. */
 export interface BusinessScope {
@@ -50,16 +58,58 @@ export interface CatalogRepository {
   /** As updateUnit. */
   updateCategory(category: Category): Promise<Category>;
   deleteCategory(categoryId: string): Promise<void>;
+
+  findBrand(brandId: string): Promise<Brand | null>;
+  /** Every brand, archived ones included, by name key then id. */
+  listBrands(): Promise<Brand[]>;
+  insertBrand(brand: Brand): Promise<void>;
+  updateBrand(brand: Brand): Promise<Brand>;
+  /** Deletes the brand and its models. */
+  deleteBrand(brandId: string): Promise<void>;
+
+  findModel(modelId: string): Promise<Model | null>;
+  /** Every model of every brand, archived ones included, by name key then id. */
+  listModels(): Promise<Model[]>;
+  insertModel(model: Model): Promise<void>;
+  updateModel(model: Model): Promise<Model>;
+  deleteModel(modelId: string): Promise<void>;
+
+  findAttribute(attributeId: string): Promise<Attribute | null>;
+  /** Every attribute, archived ones included, by position then id. */
+  listAttributes(): Promise<Attribute[]>;
+  insertAttribute(attribute: Attribute): Promise<void>;
+  updateAttribute(attribute: Attribute): Promise<Attribute>;
+  /** Deletes the attribute and its values. */
+  deleteAttribute(attributeId: string): Promise<void>;
+
+  findValue(valueId: string): Promise<AttributeValue | null>;
+  /** Every value of every attribute, archived ones included, by attribute id, position, then id. */
+  listValues(): Promise<AttributeValue[]>;
+  insertValue(value: AttributeValue): Promise<void>;
+  updateValue(value: AttributeValue): Promise<AttributeValue>;
+  deleteValue(valueId: string): Promise<void>;
+
+  /** Every link, by category id then attribute id. */
+  listLinks(): Promise<AttributeLink[]>;
+  /** Adds the link, or changes whether it is required. */
+  saveLink(link: AttributeLink): Promise<void>;
+  deleteLink(categoryId: string, attributeId: string): Promise<void>;
 }
 
 /**
- * What the rest of the catalog holds against a unit or a category: items
+ * What the rest of the catalog holds against its parts: items and variants
  * that use them, now or ever. Until items exist (row 3.8, next part),
  * nothing.
  */
 export interface CatalogUsage {
   unitInUse(unitId: string): Promise<boolean>;
   categoryInUse(categoryId: string): Promise<boolean>;
+  /** Whether items use the brand or any of its models. */
+  brandInUse(brandId: string): Promise<boolean>;
+  modelInUse(modelId: string): Promise<boolean>;
+  /** Whether variants use the attribute. */
+  attributeInUse(attributeId: string): Promise<boolean>;
+  valueInUse(valueId: string): Promise<boolean>;
 }
 
 /** The business the catalog belongs to. On the server this is core/tenancy. */
@@ -72,7 +122,7 @@ export interface BusinessGate {
 export interface CatalogAuditEvent {
   actorUserId: string;
   action: 'create' | 'update' | 'delete';
-  /** "core.unit" or "core.category". */
+  /** "core.unit", "core.category", "core.brand", "core.attribute"… */
   entityType: string;
   entityId: string;
   details: Record<string, string | number | boolean | null | string[]>;
