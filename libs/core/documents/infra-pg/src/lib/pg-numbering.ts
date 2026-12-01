@@ -1,0 +1,407 @@
+import type {
+  Device,
+  DocumentsUnitOfWork,
+  Lease,
+  NumberingRepository,
+} from '@hk/core/documents/application';
+import {
+  DOCUMENT_ERRORS,
+  type IssuedNumber,
+  type Reset,
+  type Series,
+} from '@hk/core/documents/domain';
+import {
+  ScopedRepository,
+  requireTenantContext,
+  runWithTenantContext,
+  withTenantTransaction,
+  type Database,
+  type Row,
+  type TenantTable,
+} from '@hk/platform/db';
+import { DomainError, isDomainError } from '@hk/platform/universal';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import type { DocumentsTables } from './schema';
+
+/**
+ * Document numbering on PostgreSQL (ADR 0040).
+ *
+ * Everything goes through ScopedRepository, inside a tenant transaction:
+ * every query is filtered by the business in the tenant context, and
+ * row-level security refuses anything else.
+ *
+ * A counter is one row, raised by `insert … on conflict do update`: the
+ * row stays locked until the transaction ends, so two documents of a
+ * series queue for their numbers, and a transaction that fails takes its
+ * number back with it. That is what keeps a legal sequence unbroken.
+ */
+
+const conflict = (code: string, message: string): DomainError =>
+  new DomainError(code, message, { kind: 'conflict' });
+
+const seriesExists = (): DomainError =>
+  new DomainError(DOCUMENT_ERRORS.FIELD_INVALID, 'The series exists.', {
+    kind: 'conflict',
+    details: { field: 'series', reason: 'exists' },
+  });
+
+const numberTaken = (): DomainError =>
+  conflict(DOCUMENT_ERRORS.NUMBER_TAKEN, 'Another document has this number.');
+
+const REFUSALS: Readonly<Record<string, () => DomainError>> = {
+  document_series_pkey: seriesExists,
+  document_series_business_id_uq: seriesExists,
+  document_series_business_type_uq: seriesExists,
+  document_series_branch_type_uq: seriesExists,
+  document_numbers_document_uq: numberTaken,
+  document_numbers_number_uq: numberTaken,
+  document_numbers_sequence_uq: numberTaken,
+  document_devices_pkey: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
+  document_devices_key_uq: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
+  document_devices_code_uq: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
+};
+
+const refusedBy = (error: unknown): string | null => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    const { code, constraint, cause } = current as {
+      code?: unknown;
+      constraint?: unknown;
+      cause?: unknown;
+    };
+    if (code === '23505' && typeof constraint === 'string') return constraint;
+    current = cause;
+  }
+  return null;
+};
+
+const writing = async <T>(action: () => Promise<T>): Promise<T> => {
+  try {
+    return await action();
+  } catch (error) {
+    if (
+      isDomainError(error) &&
+      (error.code === 'ROW_STALE_VERSION' || error.code === 'ROW_NOT_FOUND')
+    ) {
+      throw conflict(
+        DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+        'Someone else changed it first.',
+      );
+    }
+    const refusal = REFUSALS[refusedBy(error) ?? ''];
+    if (refusal) throw refusal();
+    throw error;
+  }
+};
+
+class Rows<Table extends TenantTable> extends ScopedRepository<Table> {
+  constructor(table: Table) {
+    super(table);
+  }
+  get tx() {
+    return this.transaction;
+  }
+  get it(): Table {
+    return this.table;
+  }
+  where(condition?: SQL): SQL {
+    return this.scope(condition);
+  }
+  all(condition?: SQL): Promise<Row<Table>[]> {
+    return this.find(condition);
+  }
+  change(
+    id: string,
+    version: number,
+    patch: Parameters<ScopedRepository<Table>['update']>[2],
+  ) {
+    return this.update(id, version, patch);
+  }
+  stamp() {
+    const context = requireTenantContext();
+    return {
+      tenantId: context.tenantId,
+      businessId: context.businessId,
+      createdBy: context.userId ?? null,
+    };
+  }
+}
+
+type SeriesRow = Row<DocumentsTables['documentSeries']>;
+type NumberRow = Row<DocumentsTables['documentNumbers']>;
+
+const seriesOf = (row: SeriesRow): Series => ({
+  id: row.id,
+  documentType: row.documentType,
+  branchId: row.branchId,
+  format: row.format,
+  resets: row.resets as Reset,
+  version: row.version,
+});
+
+const issuedOf = (row: NumberRow): IssuedNumber => ({
+  documentType: row.documentType,
+  documentId: row.documentId,
+  number: row.number,
+  seriesId: row.seriesId,
+  period: row.period,
+  sequence: row.sequence,
+  date: row.documentDate,
+  branchId: row.branchId,
+  status: row.status as IssuedNumber['status'],
+  cancelReason: row.cancelReason,
+});
+
+export class PgNumberingRepository implements NumberingRepository {
+  private readonly series: Rows<DocumentsTables['documentSeries']>;
+  private readonly counters: Rows<DocumentsTables['documentCounters']>;
+  private readonly numbers: Rows<DocumentsTables['documentNumbers']>;
+  private readonly devices: Rows<DocumentsTables['documentDevices']>;
+  private readonly deviceCounters: Rows<
+    DocumentsTables['documentDeviceCounters']
+  >;
+  private readonly leases: Rows<DocumentsTables['documentLeases']>;
+
+  /** `newId` makes row ids: a UUID v7 generator in production. */
+  constructor(
+    tables: DocumentsTables,
+    private readonly newId: () => string,
+  ) {
+    this.series = new Rows(tables.documentSeries);
+    this.counters = new Rows(tables.documentCounters);
+    this.numbers = new Rows(tables.documentNumbers);
+    this.devices = new Rows(tables.documentDevices);
+    this.deviceCounters = new Rows(tables.documentDeviceCounters);
+    this.leases = new Rows(tables.documentLeases);
+  }
+
+  async listSeries(): Promise<Series[]> {
+    const table = this.series.it;
+    const rows = await this.series.tx
+      .select()
+      .from(table)
+      .where(this.series.where())
+      .orderBy(
+        sql`${table.documentType} collate "C"`,
+        sql`${table.branchId} nulls first`,
+      );
+    return (rows as SeriesRow[]).map(seriesOf);
+  }
+
+  async findSeries(
+    documentType: string,
+    branchId: string | null,
+  ): Promise<Series | null> {
+    const table = this.series.it;
+    const [row] = await this.series.all(
+      and(
+        eq(table.documentType, documentType),
+        branchId === null
+          ? isNull(table.branchId)
+          : eq(table.branchId, branchId),
+      ),
+    );
+    return row ? seriesOf(row) : null;
+  }
+
+  insertSeries(series: Series): Promise<void> {
+    return writing(async () => {
+      await this.series.tx.insert(this.series.it).values({
+        ...this.series.stamp(),
+        id: series.id,
+        documentType: series.documentType,
+        branchId: series.branchId,
+        format: series.format,
+        resets: series.resets,
+      });
+    });
+  }
+
+  updateSeries(series: Series): Promise<Series> {
+    return writing(async () => {
+      const row = await this.series.change(series.id, series.version, {
+        format: series.format,
+        resets: series.resets,
+      });
+      return seriesOf(row as SeriesRow);
+    });
+  }
+
+  async seriesUsed(seriesId: string): Promise<boolean> {
+    const table = this.numbers.it;
+    const rows = await this.numbers.tx
+      .select({ id: table.id })
+      .from(table)
+      .where(this.numbers.where(eq(table.seriesId, seriesId)))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async nextSequence(seriesId: string, period: string): Promise<number> {
+    const table = this.counters.it;
+    const [row] = await this.counters.tx
+      .insert(table)
+      .values({
+        ...this.counters.stamp(),
+        id: this.newId(),
+        seriesId,
+        period,
+        lastSequence: 1,
+      })
+      .onConflictDoUpdate({
+        target: [table.businessId, table.seriesId, table.period],
+        set: {
+          lastSequence: sql`${table.lastSequence} + 1`,
+          updatedAt: sql`now()`,
+        },
+      })
+      .returning({ lastSequence: table.lastSequence });
+    return row?.lastSequence ?? 1;
+  }
+
+  async findNumber(
+    documentType: string,
+    documentId: string,
+  ): Promise<IssuedNumber | null> {
+    const table = this.numbers.it;
+    const [row] = await this.numbers.all(
+      and(
+        eq(table.documentType, documentType),
+        eq(table.documentId, documentId),
+      ),
+    );
+    return row ? issuedOf(row) : null;
+  }
+
+  insertNumber(issued: IssuedNumber): Promise<void> {
+    return writing(async () => {
+      await this.numbers.tx.insert(this.numbers.it).values({
+        ...this.numbers.stamp(),
+        id: this.newId(),
+        documentType: issued.documentType,
+        documentId: issued.documentId,
+        number: issued.number,
+        seriesId: issued.seriesId,
+        period: issued.period,
+        sequence: issued.sequence,
+        documentDate: issued.date,
+        branchId: issued.branchId,
+        status: issued.status,
+        cancelReason: issued.cancelReason,
+      });
+    });
+  }
+
+  async updateNumber(issued: IssuedNumber): Promise<void> {
+    const table = this.numbers.it;
+    // Only whether it was used changes: the number itself never does.
+    await this.numbers.tx
+      .update(table)
+      .set({
+        status: issued.status,
+        cancelReason: issued.cancelReason,
+        updatedAt: sql`now()`,
+        version: sql`${table.version} + 1`,
+      })
+      .where(
+        this.numbers.where(
+          and(
+            eq(table.documentType, issued.documentType),
+            eq(table.documentId, issued.documentId),
+          ),
+        ),
+      );
+  }
+
+  async findDevice(deviceKey: string): Promise<Device | null> {
+    const [row] = await this.devices.all(
+      eq(this.devices.it.deviceKey, deviceKey),
+    );
+    return row
+      ? { id: row.id, deviceKey: row.deviceKey, code: row.code }
+      : null;
+  }
+
+  async listDevices(): Promise<Device[]> {
+    return (await this.devices.all()).map((row) => ({
+      id: row.id,
+      deviceKey: row.deviceKey,
+      code: row.code,
+    }));
+  }
+
+  insertDevice(device: Device): Promise<void> {
+    return writing(async () => {
+      await this.devices.tx.insert(this.devices.it).values({
+        ...this.devices.stamp(),
+        id: device.id,
+        deviceKey: device.deviceKey,
+        code: device.code,
+      });
+    });
+  }
+
+  async takeDeviceBlock(
+    deviceId: string,
+    documentType: string,
+    size: number,
+  ): Promise<number> {
+    const table = this.deviceCounters.it;
+    const [row] = await this.deviceCounters.tx
+      .insert(table)
+      .values({
+        ...this.deviceCounters.stamp(),
+        id: this.newId(),
+        deviceId,
+        documentType,
+        lastSequence: size,
+      })
+      .onConflictDoUpdate({
+        target: [table.businessId, table.deviceId, table.documentType],
+        set: {
+          lastSequence: sql`${table.lastSequence} + ${size}`,
+          updatedAt: sql`now()`,
+        },
+      })
+      .returning({ lastSequence: table.lastSequence });
+    return (row?.lastSequence ?? size) - size + 1;
+  }
+
+  async findLease(leaseId: string): Promise<Lease | null> {
+    const [row] = await this.leases.all(eq(this.leases.it.leaseKey, leaseId));
+    return row
+      ? {
+          id: row.leaseKey,
+          deviceId: row.deviceId,
+          documentType: row.documentType,
+          from: row.fromSequence,
+          to: row.toSequence,
+        }
+      : null;
+  }
+
+  async insertLease(lease: Lease): Promise<void> {
+    await this.leases.tx.insert(this.leases.it).values({
+      ...this.leases.stamp(),
+      id: this.newId(),
+      leaseKey: lease.id,
+      deviceId: lease.deviceId,
+      documentType: lease.documentType,
+      fromSequence: lease.from,
+      toSequence: lease.to,
+    });
+  }
+}
+
+export const createPgDocumentsUnitOfWork = (
+  database: Database,
+): DocumentsUnitOfWork => ({
+  tenant: (scope, action) =>
+    runWithTenantContext(
+      { tenantId: scope.tenantId, businessId: scope.businessId },
+      () => withTenantTransaction(database, action),
+    ),
+});

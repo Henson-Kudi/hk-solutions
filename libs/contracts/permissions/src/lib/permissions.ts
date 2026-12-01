@@ -66,6 +66,13 @@ export const RESOURCES = {
     product: CORE,
     actions: ['view', 'configure', 'create', 'update', 'archive'],
   },
+  /**
+   * How the business's documents are numbered: the series of each
+   * document type. `configure` is setting a series. Products number their
+   * documents themselves, through internal calls, with no person's
+   * permission.
+   */
+  documents: { product: CORE, actions: ['view', 'configure'] },
   invoices: {
     product: 'sales',
     actions: ['view', 'create', 'update', 'issue', 'void', 'export'],

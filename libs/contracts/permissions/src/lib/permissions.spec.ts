@@ -93,6 +93,8 @@ describe('productOf and permissionsOf', () => {
       'catalog:create',
       'catalog:update',
       'catalog:archive',
+      'documents:view',
+      'documents:configure',
       'members:view',
       'members:invite',
       'members:update',

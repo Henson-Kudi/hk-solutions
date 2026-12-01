@@ -1,0 +1,239 @@
+import { tenantColumns, tenantIsolation } from '@hk/platform/db';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  date,
+  foreignKey,
+  integer,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+  type PgSchema,
+} from 'drizzle-orm/pg-core';
+
+/**
+ * The document numbering tables (ADR 0040).
+ *
+ *   export const documents = documentsTables(core);
+ *
+ * Needs Henson's line-by-line review, like every table definition that
+ * becomes a migration.
+ *
+ * Every table is tenant-scoped: it has the tenant columns and the
+ * row-level security policy, and is reached through ScopedRepository.
+ *
+ * The database itself keeps a number from being given twice: one per
+ * document, one document per number, and one per sequence of a counter.
+ */
+export const documentsTables = (schema: PgSchema) => {
+  const documentSeries = schema.table(
+    'document_series',
+    {
+      ...tenantColumns,
+      /** "sales.invoice". */
+      documentType: text('document_type').notNull(),
+      /** Null for the business-wide series. Not a foreign key: branches are core/tenancy's. */
+      branchId: uuid('branch_id'),
+      /** "INV-{BR}-{YYYY}-{#####}". */
+      format: text('format').notNull(),
+      /** "never" or "yearly". */
+      resets: text('resets').notNull(),
+    },
+    (table) => [
+      unique('document_series_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('document_series_business_type_uq')
+        .on(table.businessId, table.documentType)
+        .where(sql`${table.branchId} is null`),
+      uniqueIndex('document_series_branch_type_uq')
+        .on(table.businessId, table.branchId, table.documentType)
+        .where(sql`${table.branchId} is not null`),
+      check(
+        'document_series_type',
+        sql`${table.documentType} ~ '^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$'`,
+      ),
+      check(
+        'document_series_format',
+        sql`char_length(${table.format}) between 1 and 40 and ${table.format} ~ '\\{#{3,10}\\}'`,
+      ),
+      check(
+        'document_series_resets',
+        sql`${table.resets} in ('never', 'yearly')`,
+      ),
+      ...tenantIsolation('document_series', table),
+    ],
+  );
+
+  const documentCounters = schema.table(
+    'document_counters',
+    {
+      ...tenantColumns,
+      seriesId: uuid('series_id').notNull(),
+      /** "" for a series that never restarts, else the year. */
+      period: text('period').notNull(),
+      /** The last sequence given. */
+      lastSequence: integer('last_sequence').notNull(),
+    },
+    (table) => [
+      uniqueIndex('document_counters_series_period_uq').on(
+        table.businessId,
+        table.seriesId,
+        table.period,
+      ),
+      foreignKey({
+        name: 'document_counters_series_fk',
+        columns: [table.businessId, table.seriesId],
+        foreignColumns: [documentSeries.businessId, documentSeries.id],
+      }),
+      check(
+        'document_counters_period',
+        sql`${table.period} = '' or ${table.period} ~ '^[0-9]{4}$'`,
+      ),
+      check('document_counters_last', sql`${table.lastSequence} >= 1`),
+      ...tenantIsolation('document_counters', table),
+    ],
+  );
+
+  const documentNumbers = schema.table(
+    'document_numbers',
+    {
+      ...tenantColumns,
+      documentType: text('document_type').notNull(),
+      /** The product's document id. */
+      documentId: text('document_id').notNull(),
+      number: text('number').notNull(),
+      seriesId: uuid('series_id').notNull(),
+      period: text('period').notNull(),
+      sequence: integer('sequence').notNull(),
+      /** The document's date it was given for. */
+      documentDate: date('document_date', { mode: 'string' }).notNull(),
+      branchId: uuid('branch_id'),
+      /** "ASSIGNED" or "CANCELLED": a number is never deleted. */
+      status: text('status').notNull(),
+      cancelReason: text('cancel_reason'),
+    },
+    (table) => [
+      uniqueIndex('document_numbers_document_uq').on(
+        table.businessId,
+        table.documentType,
+        table.documentId,
+      ),
+      uniqueIndex('document_numbers_number_uq').on(
+        table.businessId,
+        table.documentType,
+        table.number,
+      ),
+      uniqueIndex('document_numbers_sequence_uq').on(
+        table.businessId,
+        table.seriesId,
+        table.period,
+        table.sequence,
+      ),
+      foreignKey({
+        name: 'document_numbers_series_fk',
+        columns: [table.businessId, table.seriesId],
+        foreignColumns: [documentSeries.businessId, documentSeries.id],
+      }),
+      check(
+        'document_numbers_document',
+        sql`char_length(${table.documentId}) between 1 and 64`,
+      ),
+      check('document_numbers_sequence', sql`${table.sequence} >= 1`),
+      check(
+        'document_numbers_status',
+        sql`(${table.status} = 'ASSIGNED' and ${table.cancelReason} is null) or (${table.status} = 'CANCELLED' and ${table.cancelReason} is not null and char_length(${table.cancelReason}) between 1 and 200)`,
+      ),
+      ...tenantIsolation('document_numbers', table),
+    ],
+  );
+
+  const documentDevices = schema.table(
+    'document_devices',
+    {
+      ...tenantColumns,
+      /** What the device calls itself: its install id. */
+      deviceKey: text('device_key').notNull(),
+      /** D01, D02 …. */
+      code: text('code').notNull(),
+    },
+    (table) => [
+      unique('document_devices_business_id_uq').on(table.businessId, table.id),
+      uniqueIndex('document_devices_key_uq').on(
+        table.businessId,
+        table.deviceKey,
+      ),
+      uniqueIndex('document_devices_code_uq').on(table.businessId, table.code),
+      check('document_devices_code', sql`${table.code} ~ '^D[0-9]{2,}$'`),
+      check(
+        'document_devices_key',
+        sql`char_length(${table.deviceKey}) between 1 and 100`,
+      ),
+      ...tenantIsolation('document_devices', table),
+    ],
+  );
+
+  const documentDeviceCounters = schema.table(
+    'document_device_counters',
+    {
+      ...tenantColumns,
+      deviceId: uuid('device_id').notNull(),
+      documentType: text('document_type').notNull(),
+      /** The last sequence leased. */
+      lastSequence: integer('last_sequence').notNull(),
+    },
+    (table) => [
+      uniqueIndex('document_device_counters_device_type_uq').on(
+        table.businessId,
+        table.deviceId,
+        table.documentType,
+      ),
+      foreignKey({
+        name: 'document_device_counters_device_fk',
+        columns: [table.businessId, table.deviceId],
+        foreignColumns: [documentDevices.businessId, documentDevices.id],
+      }),
+      check('document_device_counters_last', sql`${table.lastSequence} >= 1`),
+      ...tenantIsolation('document_device_counters', table),
+    ],
+  );
+
+  const documentLeases = schema.table(
+    'document_leases',
+    {
+      ...tenantColumns,
+      /** The lease id the device made: asked again, the same block. */
+      leaseKey: text('lease_key').notNull(),
+      deviceId: uuid('device_id').notNull(),
+      documentType: text('document_type').notNull(),
+      fromSequence: integer('from_sequence').notNull(),
+      toSequence: integer('to_sequence').notNull(),
+    },
+    (table) => [
+      uniqueIndex('document_leases_key_uq').on(
+        table.businessId,
+        table.leaseKey,
+      ),
+      foreignKey({
+        name: 'document_leases_device_fk',
+        columns: [table.businessId, table.deviceId],
+        foreignColumns: [documentDevices.businessId, documentDevices.id],
+      }),
+      check(
+        'document_leases_block',
+        sql`${table.fromSequence} >= 1 and ${table.toSequence} >= ${table.fromSequence}`,
+      ),
+      ...tenantIsolation('document_leases', table),
+    ],
+  );
+
+  return {
+    documentSeries,
+    documentCounters,
+    documentNumbers,
+    documentDevices,
+    documentDeviceCounters,
+    documentLeases,
+  };
+};
+
+export type DocumentsTables = ReturnType<typeof documentsTables>;

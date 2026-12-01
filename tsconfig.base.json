@@ -103,6 +103,15 @@
         "./libs/core/catalog/infra-pg/src/index.ts"
       ],
       "@hk/core/contacts/domain": ["./libs/core/contacts/domain/src/index.ts"],
+      "@hk/core/documents/application": [
+        "./libs/core/documents/application/src/index.ts"
+      ],
+      "@hk/core/documents/domain": [
+        "./libs/core/documents/domain/src/index.ts"
+      ],
+      "@hk/core/documents/infra-pg": [
+        "./libs/core/documents/infra-pg/src/index.ts"
+      ],
       "@hk/core/contacts/application": [
         "./libs/core/contacts/application/src/index.ts"
       ],
