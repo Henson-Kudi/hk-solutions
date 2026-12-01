@@ -112,7 +112,9 @@ export type ResourceKey = keyof typeof RESOURCES;
 
 /** Every valid permission, as a type: "invoices:issue" compiles, "invoices:delete" does not. */
 export type Permission = {
-  [Resource in ResourceKey]: `${Resource}:${(typeof RESOURCES)[Resource]['actions'][number]}`;
+  [
+    Resource in ResourceKey
+  ]: `${Resource}:${(typeof RESOURCES)[Resource]['actions'][number]}`;
 }[ResourceKey];
 
 export const ALL_PERMISSIONS: readonly Permission[] = (

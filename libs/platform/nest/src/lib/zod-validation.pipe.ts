@@ -13,9 +13,9 @@ import type { z } from 'zod';
  * The handler receives the schema's output, so defaults and transforms have
  * been applied and unknown keys are gone (unless the schema keeps them).
  */
-export class ZodValidationPipe<Schema extends z.ZodType>
-  implements PipeTransform<unknown, z.output<Schema>>
-{
+export class ZodValidationPipe<
+  Schema extends z.ZodType,
+> implements PipeTransform<unknown, z.output<Schema>> {
   constructor(private readonly schema: Schema) {}
 
   transform(value: unknown): z.output<Schema> {

@@ -96,9 +96,7 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
   };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
-    | { kind: 'tenant'; scope: BusinessScope }
-    | { kind: 'system' }
-    | null = null;
+    { kind: 'tenant'; scope: BusinessScope } | { kind: 'system' } | null = null;
 
   const scopeKey = (what: string): string => {
     if (place?.kind !== 'tenant') throw outside(what);

@@ -3,11 +3,7 @@
  * status on the server; clients use it to pick a message style.
  */
 export type DomainErrorKind =
-  | 'validation'
-  | 'not-found'
-  | 'conflict'
-  | 'forbidden'
-  | 'invariant';
+  'validation' | 'not-found' | 'conflict' | 'forbidden' | 'invariant';
 
 /** Small, flat and serialisable. Never put tokens, OTPs, ID numbers or phone numbers here. */
 export type DomainErrorDetails = Readonly<

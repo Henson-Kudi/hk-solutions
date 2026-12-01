@@ -43,8 +43,7 @@ export const isProductKey = (value: unknown): value is ProductKey =>
  * group. Tax, for example, needs "sales or purchases".
  */
 export type ProductRequirement =
-  | ProductKey
-  | { readonly anyOf: readonly ProductKey[] };
+  ProductKey | { readonly anyOf: readonly ProductKey[] };
 
 export type ProductDependencies = Readonly<
   Record<ProductKey, readonly ProductRequirement[]>

@@ -412,9 +412,7 @@ export class InMemorySessionRepository implements SessionRepository {
   }
 }
 
-export class InMemoryPasswordAttemptsRepository
-  implements PasswordAttemptsRepository
-{
+export class InMemoryPasswordAttemptsRepository implements PasswordAttemptsRepository {
   private rows = new Map<string, PasswordAttempts>();
 
   async read(userId: string): Promise<PasswordAttempts> {
@@ -522,9 +520,7 @@ export class InMemoryPasskeyRepository implements PasskeyRepository {
   }
 }
 
-export class InMemoryPasskeyChallengeRepository
-  implements PasskeyChallengeRepository
-{
+export class InMemoryPasskeyChallengeRepository implements PasskeyChallengeRepository {
   private rows = new Map<string, PasskeyChallenge>();
 
   async create(challenge: PasskeyChallenge): Promise<void> {
