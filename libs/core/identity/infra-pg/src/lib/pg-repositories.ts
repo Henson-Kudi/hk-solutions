@@ -579,9 +579,7 @@ export class PgSessionRepository implements SessionRepository {
   }
 }
 
-export class PgPasswordAttemptsRepository
-  implements PasswordAttemptsRepository
-{
+export class PgPasswordAttemptsRepository implements PasswordAttemptsRepository {
   constructor(private readonly tables: IdentityTables) {}
 
   async read(userId: string): Promise<PasswordAttempts> {
@@ -745,9 +743,7 @@ export class PgPasskeyRepository implements PasskeyRepository {
   }
 }
 
-export class PgPasskeyChallengeRepository
-  implements PasskeyChallengeRepository
-{
+export class PgPasskeyChallengeRepository implements PasskeyChallengeRepository {
   constructor(private readonly tables: IdentityTables) {}
 
   async create(challenge: PasskeyChallenge): Promise<void> {

@@ -85,12 +85,7 @@ export const parseBarcode = (
 };
 
 export type BarcodeKind =
-  | 'EAN13'
-  | 'INTERNAL'
-  | 'EAN8'
-  | 'UPCA'
-  | 'QR'
-  | 'CODE128';
+  'EAN13' | 'INTERNAL' | 'EAN8' | 'UPCA' | 'QR' | 'CODE128';
 
 /**
  * How a barcode is printed on a label: never a reason to refuse one. 13

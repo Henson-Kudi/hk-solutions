@@ -22,9 +22,9 @@ import type { MessageSender, SendReceipt } from './ports';
 /** A failure the next send should have. */
 export type InducedFailure = 'rejected' | 'unavailable' | 'timeout';
 
-export class FakeSender<Message extends OutgoingMessage>
-  implements MessageSender<Message>
-{
+export class FakeSender<
+  Message extends OutgoingMessage,
+> implements MessageSender<Message> {
   /** Every message the fake provider accepted, oldest first. */
   readonly sent: Message[] = [];
   private readonly queued: InducedFailure[] = [];

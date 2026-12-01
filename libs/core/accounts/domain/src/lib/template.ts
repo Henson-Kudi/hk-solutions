@@ -133,8 +133,9 @@ export type RoleProposal =
   | {
       role: SystemRole;
       action: 'choose';
-      reason: /** The template has no account for this role. */
-      | 'not_in_template'
+      reason:
+        /** The template has no account for this role. */
+        | 'not_in_template'
         /** The account with the template's code is in use for something else. */
         | 'code_in_use';
     };

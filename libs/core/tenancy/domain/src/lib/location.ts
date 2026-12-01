@@ -126,8 +126,7 @@ export const mayWorkInBranch = (
   branchIds === null || branchIds === undefined || branchIds.includes(branchId);
 
 export type BranchArchiveVerdict =
-  | { allowed: true }
-  | { allowed: false; reason: 'main' | 'has_warehouses' };
+  { allowed: true } | { allowed: false; reason: 'main' | 'has_warehouses' };
 
 /**
  * Whether a branch may be archived. The main branch never: a business

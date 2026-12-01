@@ -166,10 +166,7 @@ export const planPeriodStatus = (
 
 /** Why a date cannot be posted to, or null when it can. */
 export type DateBlock =
-  | 'period_missing'
-  | 'period_closed'
-  | 'period_soft_closed'
-  | 'date_locked';
+  'period_missing' | 'period_closed' | 'period_soft_closed' | 'date_locked';
 
 export interface PostingDates {
   periods: readonly Period[];

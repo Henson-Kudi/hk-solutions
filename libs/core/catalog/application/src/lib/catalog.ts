@@ -88,9 +88,7 @@ export type UnitView =
   | (BusinessUnit & { system: false });
 
 export interface CatalogService
-  extends BrandAttributeService,
-    ItemService,
-    VariantService {
+  extends BrandAttributeService, ItemService, VariantService {
   /** The system units, then the business's, by name. Archived ones only when asked. */
   listUnits(
     input: InBusiness & { includeArchived?: boolean },
@@ -221,9 +219,11 @@ export const createCatalog = (options: CatalogOptions): CatalogService => {
     ...createVariantUseCases({ ...options, usage }, kit),
     listUnits: (input) =>
       within(input, CATALOG_PERMISSIONS.view, async () => [
-        ...SYSTEM_UNITS.map(
-          (unit): UnitView => ({ ...unit, system: true, status: 'ACTIVE' }),
-        ),
+        ...SYSTEM_UNITS.map((unit): UnitView => ({
+          ...unit,
+          system: true,
+          status: 'ACTIVE',
+        })),
         ...(await catalog.listUnits())
           .filter(
             (unit) =>

@@ -25,8 +25,9 @@ export interface MetricDefinition<Label extends string> {
   labels?: readonly Label[];
 }
 
-export interface HistogramDefinition<Label extends string>
-  extends MetricDefinition<Label> {
+export interface HistogramDefinition<
+  Label extends string,
+> extends MetricDefinition<Label> {
   /** Upper bounds in the metric's unit. Defaults suit request durations in seconds. */
   buckets?: number[];
 }

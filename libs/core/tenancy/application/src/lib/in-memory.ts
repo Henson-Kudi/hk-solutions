@@ -75,9 +75,7 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
   };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
-    | { kind: 'tenant'; scope: BusinessScope }
-    | { kind: 'system' }
-    | null = null;
+    { kind: 'tenant'; scope: BusinessScope } | { kind: 'system' } | null = null;
 
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
   const inTenant = (what: string): BusinessScope => {

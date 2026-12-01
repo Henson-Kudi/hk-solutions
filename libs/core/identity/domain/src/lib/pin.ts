@@ -155,5 +155,4 @@ export const pinAttemptsLeft = (state: Attempts): number =>
 
 /** Two counts are kept for each attempt: one for the device, one for the approver. */
 export type StepUpSubject =
-  | { kind: 'device'; id: string }
-  | { kind: 'member'; id: string };
+  { kind: 'device'; id: string } | { kind: 'member'; id: string };

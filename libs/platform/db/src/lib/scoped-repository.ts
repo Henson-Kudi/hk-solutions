@@ -160,8 +160,7 @@ export abstract class ScopedRepository<Table extends TenantTable> {
       return updated;
     }
     const current = (await this.findById(id)) as
-      | { version: number }
-      | undefined;
+      { version: number } | undefined;
     if (!current) {
       throw new DomainError('ROW_NOT_FOUND', 'The record was not found.', {
         kind: 'not-found',

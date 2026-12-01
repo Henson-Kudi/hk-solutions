@@ -245,8 +245,7 @@ export const findUncoveredRoutes = (
         }
         // Set by @Get(), @Post() and friends. Absent on a plain method.
         const verb = Reflect.getMetadata(METHOD_METADATA, member) as
-          | RequestMethod
-          | undefined;
+          RequestMethod | undefined;
         if (verb === undefined) {
           continue;
         }
