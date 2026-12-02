@@ -116,6 +116,13 @@ const GRANTS: {
     storekeeper: ['view', 'configure', 'create', 'update', 'archive'],
     viewer: ['view'],
   },
+  // How documents are numbered is a legal matter: the manager and the
+  // accountant set it.
+  documents: {
+    manager: 'all',
+    accountant: 'all',
+    viewer: ['view'],
+  },
   // Whoever may see the books may see what they add up to.
   reports: {
     manager: ['view'],

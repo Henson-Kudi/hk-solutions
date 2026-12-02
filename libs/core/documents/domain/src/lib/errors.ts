@@ -1,0 +1,27 @@
+/**
+ * Error codes of documents. Each is a stable identifier clients branch on
+ * and translate.
+ */
+export const DOCUMENT_ERRORS = {
+  /** The person may not do this to documents. */
+  ACCESS_DENIED: 'DOCUMENTS_ACCESS_DENIED',
+  /** A field is not valid. Details name the field and the reason. */
+  FIELD_INVALID: 'DOCUMENTS_FIELD_INVALID',
+  /** Someone else changed it first. Read it again and retry. */
+  CHANGED_MEANWHILE: 'DOCUMENTS_CHANGED_MEANWHILE',
+  SERIES_NOT_FOUND: 'DOCUMENTS_SERIES_NOT_FOUND',
+  /** What the law requires of this series cannot change. Details say what. */
+  SERIES_LEGAL: 'DOCUMENTS_SERIES_LEGAL',
+  /** Once a series has numbered a document, whether it restarts each year stays. */
+  SERIES_IN_USE: 'DOCUMENTS_SERIES_IN_USE',
+  /** The number would be another document's: the format must change. */
+  NUMBER_TAKEN: 'DOCUMENTS_NUMBER_TAKEN',
+  NUMBER_NOT_FOUND: 'DOCUMENTS_NUMBER_NOT_FOUND',
+  /** The number was cancelled: it is not given again. */
+  NUMBER_CANCELLED: 'DOCUMENTS_NUMBER_CANCELLED',
+  /** The lease id is another device's or another document type's. */
+  LEASE_MISMATCH: 'DOCUMENTS_LEASE_MISMATCH',
+} as const;
+
+export type DocumentErrorCode =
+  (typeof DOCUMENT_ERRORS)[keyof typeof DOCUMENT_ERRORS];

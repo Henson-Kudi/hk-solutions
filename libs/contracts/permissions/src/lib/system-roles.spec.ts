@@ -128,6 +128,15 @@ describe('system roles', () => {
     ]);
   });
 
+  it('lets the manager and the accountant, and nobody else but the owner, set how documents are numbered', () => {
+    const configuring = SYSTEM_ROLE_KEYS.filter((role) =>
+      has(role, 'documents:configure'),
+    );
+    expect(configuring).toEqual(['owner', 'manager', 'accountant']);
+    expect(has('viewer', 'documents:view')).toBe(true);
+    expect(has('cashier', 'documents:view')).toBe(false);
+  });
+
   it('lets the HR officer prepare payroll, not approve or pay it', () => {
     expect(has('hr_officer', 'payroll_runs:prepare')).toBe(true);
     expect(has('hr_officer', 'payroll_runs:approve')).toBe(false);

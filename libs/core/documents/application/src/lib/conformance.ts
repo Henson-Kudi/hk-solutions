@@ -1,0 +1,444 @@
+import {
+  DOCUMENT_ERRORS,
+  type IssuedNumber,
+  type Series,
+} from '@hk/core/documents/domain';
+import { DomainError } from '@hk/platform/universal';
+import {
+  expectDomainError,
+  expectEqual,
+  sequentialIds,
+  type ConformanceCase,
+} from '@hk/platform/test-kit';
+import {
+  createFakeDocumentsGate,
+  createFixedNumberingProfiles,
+} from './in-memory';
+import { createNumbering } from './numbering';
+import type {
+  Actor,
+  BusinessScope,
+  DocumentsUnitOfWork,
+  NumberingRepository,
+} from './ports';
+
+/**
+ * What every storage of numbering must do, including keeping businesses
+ * apart. Each adapter's test file runs these against itself. Every case
+ * starts with empty storage.
+ *
+ * Every id here is invented.
+ */
+export interface DocumentsStorageSubject {
+  numbering: NumberingRepository;
+  unitOfWork: DocumentsUnitOfWork;
+}
+
+type DocumentsCase = ConformanceCase<DocumentsStorageSubject>;
+
+const id = (n: number): string =>
+  `018f0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+const A: BusinessScope = { tenantId: id(0xf001), businessId: id(0xb001) };
+const B: BusinessScope = { tenantId: id(0xf001), businessId: id(0xb002) };
+const C: BusinessScope = { tenantId: id(0xf002), businessId: id(0xb003) };
+const OWNER: Actor = { userId: id(0xa1), isOwner: true, permissions: [] };
+const BRANCH = id(0xbb01);
+
+const series = (n: number, overrides: Partial<Series> = {}): Series => ({
+  id: id(0x5000 + n),
+  documentType: 'sales.invoice',
+  branchId: null,
+  format: 'INV-{######}',
+  resets: 'never',
+  version: 1,
+  ...overrides,
+});
+
+const issued = (
+  n: number,
+  overrides: Partial<IssuedNumber> = {},
+): IssuedNumber => ({
+  documentType: 'sales.invoice',
+  documentId: id(0xd000 + n),
+  number: `INV-${String(n).padStart(6, '0')}`,
+  seriesId: series(1).id,
+  period: '',
+  sequence: n,
+  date: '2026-03-15',
+  branchId: null,
+  status: 'ASSIGNED',
+  cancelReason: null,
+  ...overrides,
+});
+
+const inA = <T>(subject: DocumentsStorageSubject, action: () => Promise<T>) =>
+  subject.unitOfWork.tenant(A, action);
+
+export const numberingRepositoryConformance: readonly DocumentsCase[] = [
+  {
+    name: 'stores series and reads them back by type then branch, one per type and branch',
+    run: async (subject) => {
+      const invoices = series(1);
+      const branchInvoices = series(2, {
+        branchId: BRANCH,
+        format: 'INV-{BR}-{######}',
+      });
+      const receipts = series(3, {
+        documentType: 'sales.receipt',
+        format: 'REC-{YYYY}-{#####}',
+        resets: 'yearly',
+      });
+      await inA(subject, async () => {
+        for (const each of [receipts, branchInvoices, invoices])
+          await subject.numbering.insertSeries(each);
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.numbering.listSeries(),
+          [invoices, branchInvoices, receipts],
+          'listed',
+        );
+        expectEqual(
+          await subject.numbering.findSeries('sales.invoice', BRANCH),
+          branchInvoices,
+          'a branch’s',
+        );
+        expectEqual(
+          await subject.numbering.findSeries('sales.invoice', null),
+          invoices,
+          'the business’s',
+        );
+        expectEqual(
+          await subject.numbering.findSeries('sales.quote', null),
+          null,
+          'none',
+        );
+      });
+      await expectDomainError(
+        () => inA(subject, () => subject.numbering.insertSeries(series(4))),
+        DOCUMENT_ERRORS.FIELD_INVALID,
+      );
+    },
+  },
+  {
+    name: 'saves a series at its next version, and refuses a change made from an older one',
+    run: async (subject) => {
+      await inA(subject, () => subject.numbering.insertSeries(series(1)));
+      expectEqual(
+        await inA(subject, () =>
+          subject.numbering.updateSeries({
+            ...series(1),
+            format: 'F-{######}',
+          }),
+        ),
+        { ...series(1), format: 'F-{######}', version: 2 },
+        'saved',
+      );
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.numbering.updateSeries({
+              ...series(1),
+              format: 'LATE-{###}',
+            }),
+          ),
+        DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+      );
+    },
+  },
+  {
+    name: 'counts each series and period from 1, apart, and gives back what a failed unit of work took',
+    run: async (subject) => {
+      await inA(subject, async () => {
+        await subject.numbering.insertSeries(series(1));
+        await subject.numbering.insertSeries(
+          series(2, { documentType: 'sales.receipt' }),
+        );
+      });
+      const next = (seriesId: string, period: string) =>
+        inA(subject, () => subject.numbering.nextSequence(seriesId, period));
+      expectEqual(await next(series(1).id, ''), 1, 'first');
+      expectEqual(await next(series(1).id, ''), 2, 'second');
+      expectEqual(await next(series(2).id, '2026'), 1, 'another series');
+      expectEqual(await next(series(2).id, '2027'), 1, 'another year');
+      await expectDomainError(
+        () =>
+          inA(subject, async () => {
+            await subject.numbering.nextSequence(series(1).id, '');
+            // The document's own work fails after its number was taken.
+            throw new DomainError('TEST_FAILED_AFTER', 'The rest failed.', {
+              kind: 'invariant',
+            });
+          }),
+        'TEST_FAILED_AFTER',
+      );
+      expectEqual(await next(series(1).id, ''), 3, 'given back, no gap');
+    },
+  },
+  {
+    name: 'keeps one number per document, one document per number within a type and one per step of a counter, and keeps a cancelled one',
+    run: async (subject) => {
+      await inA(subject, async () => {
+        await subject.numbering.insertSeries(series(1));
+        await subject.numbering.insertSeries(
+          series(2, { documentType: 'sales.credit_note' }),
+        );
+        await subject.numbering.insertNumber(issued(1));
+      });
+      for (const clash of [
+        issued(2, { number: 'INV-000001' }),
+        issued(1, { number: 'INV-000099', sequence: 99 }),
+        issued(2, { sequence: 1 }),
+      ]) {
+        await expectDomainError(
+          () => inA(subject, () => subject.numbering.insertNumber(clash)),
+          DOCUMENT_ERRORS.NUMBER_TAKEN,
+        );
+      }
+      // Another type, from its own series, may use the same number text.
+      await inA(subject, () =>
+        subject.numbering.insertNumber(
+          issued(1, {
+            documentType: 'sales.credit_note',
+            seriesId: series(2).id,
+          }),
+        ),
+      );
+      await inA(subject, () => subject.numbering.insertNumber(issued(2)));
+      await inA(subject, () =>
+        subject.numbering.updateNumber({
+          ...issued(1),
+          status: 'CANCELLED',
+          cancelReason: 'Brouillon abandonné',
+        }),
+      );
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.numbering.findNumber(
+            'sales.invoice',
+            issued(1).documentId,
+          ),
+          {
+            ...issued(1),
+            status: 'CANCELLED',
+            cancelReason: 'Brouillon abandonné',
+          },
+          'kept, cancelled',
+        );
+        expectEqual(
+          await subject.numbering.findNumber(
+            'sales.invoice',
+            issued(2).documentId,
+          ),
+          issued(2),
+          'the other untouched',
+        );
+        expectEqual(
+          await subject.numbering.seriesUsed(series(1).id),
+          true,
+          'used',
+        );
+        expectEqual(
+          await subject.numbering.seriesUsed(id(0x5999)),
+          false,
+          'unused',
+        );
+      });
+    },
+  },
+  {
+    name: 'gives each device its own code, and each device and type its own blocks, end to end',
+    run: async (subject) => {
+      await inA(subject, async () => {
+        await subject.numbering.insertDevice({
+          id: id(0xe1),
+          deviceKey: 'till-1',
+          code: 'D01',
+        });
+        await subject.numbering.insertDevice({
+          id: id(0xe2),
+          deviceKey: 'till-2',
+          code: 'D02',
+        });
+      });
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.numbering.insertDevice({
+              id: id(0xe3),
+              deviceKey: 'till-3',
+              code: 'D01',
+            }),
+          ),
+        DOCUMENT_ERRORS.FIELD_INVALID,
+      );
+      const take = (device: string, type: string, size: number) =>
+        inA(subject, () =>
+          subject.numbering.takeDeviceBlock(device, type, size),
+        );
+      expectEqual(await take(id(0xe1), 'sales.receipt', 50), 1, 'first block');
+      expectEqual(await take(id(0xe1), 'sales.receipt', 50), 51, 'next block');
+      expectEqual(
+        await take(id(0xe2), 'sales.receipt', 10),
+        1,
+        'another device',
+      );
+      expectEqual(await take(id(0xe1), 'sales.quote', 5), 1, 'another type');
+      await inA(subject, async () => {
+        await subject.numbering.insertLease({
+          id: id(0x1e1),
+          deviceId: id(0xe1),
+          documentType: 'sales.receipt',
+          from: 1,
+          to: 50,
+        });
+        expectEqual(
+          await subject.numbering.findLease(id(0x1e1)),
+          {
+            id: id(0x1e1),
+            deviceId: id(0xe1),
+            documentType: 'sales.receipt',
+            from: 1,
+            to: 50,
+          },
+          'lease',
+        );
+        expectEqual(
+          await subject.numbering.findDevice('till-2'),
+          { id: id(0xe2), deviceKey: 'till-2', code: 'D02' },
+          'device',
+        );
+        expectEqual(
+          (await subject.numbering.listDevices())
+            .map((each) => each.code)
+            .sort(),
+          ['D01', 'D02'],
+          'devices',
+        );
+      });
+    },
+  },
+];
+
+export const numberingRepositoryFailureConformance: readonly DocumentsCase[] = [
+  {
+    name: 'one business never sees or changes another’s series, numbers, devices or leases',
+    run: async (subject) => {
+      await inA(subject, async () => {
+        await subject.numbering.insertSeries(series(1));
+        await subject.numbering.insertNumber(issued(1));
+        await subject.numbering.insertDevice({
+          id: id(0xe1),
+          deviceKey: 'till-1',
+          code: 'D01',
+        });
+        await subject.numbering.insertLease({
+          id: id(0x1e1),
+          deviceId: id(0xe1),
+          documentType: 'sales.receipt',
+          from: 1,
+          to: 5,
+        });
+      });
+      for (const other of [B, C]) {
+        await subject.unitOfWork.tenant(other, async () => {
+          expectEqual(await subject.numbering.listSeries(), [], 'series');
+          expectEqual(
+            await subject.numbering.findNumber(
+              'sales.invoice',
+              issued(1).documentId,
+            ),
+            null,
+            'number',
+          );
+          expectEqual(
+            await subject.numbering.findDevice('till-1'),
+            null,
+            'device',
+          );
+          expectEqual(
+            await subject.numbering.findLease(id(0x1e1)),
+            null,
+            'lease',
+          );
+          // Their own series and numbers may share everything but ids.
+          await subject.numbering.insertSeries(
+            series(1, { id: other === B ? id(0x5101) : id(0x5201) }),
+          );
+          await subject.numbering.insertNumber(
+            issued(1, { seriesId: other === B ? id(0x5101) : id(0x5201) }),
+          );
+          await subject.numbering.insertDevice({
+            id: other === B ? id(0xe11) : id(0xe21),
+            deviceKey: 'till-1',
+            code: 'D01',
+          });
+        });
+      }
+      await inA(subject, async () => {
+        expectEqual(
+          (await subject.numbering.listSeries()).length,
+          1,
+          'still one',
+        );
+        expectEqual(
+          await subject.numbering.nextSequence(series(1).id, ''),
+          1,
+          'its own counter',
+        );
+      });
+    },
+  },
+];
+
+/**
+ * What a till asks of numbering offline, after the server set it. Run on
+ * every storage, it must give NUMBERING_PARITY_TRANSCRIPT.
+ */
+export const runNumberingParityScenario = async (
+  subject: DocumentsStorageSubject,
+): Promise<string[]> => {
+  const service = createNumbering({
+    ...subject,
+    profiles: createFixedNumberingProfiles({ [BRANCH]: 'AKWA' }),
+    gate: createFakeDocumentsGate(),
+    newId: sequentialIds(0x9),
+  });
+  const on = { scope: A, actor: OWNER };
+  await service.setSeries({
+    ...on,
+    documentType: 'sales.receipt',
+    branchId: BRANCH,
+    format: 'rec-{br}-{yy}-{#####}',
+    resets: 'yearly',
+  });
+  await service.setSeries({
+    ...on,
+    documentType: 'sales.invoice',
+    branchId: null,
+    format: 'FAC-{#######}',
+    resets: 'never',
+  });
+  const assigned = await service.assignNumber({
+    scope: A,
+    documentType: 'sales.receipt',
+    documentId: id(0xd001),
+    date: '2026-03-15',
+    branchId: BRANCH,
+  });
+  return [
+    ...(await service.listSeries(on)).map(
+      (each) =>
+        `series: ${each.documentType} | ${each.branchId === null ? 'business' : 'branch'} | ${each.format} | ${each.resets} | v${each.version}`,
+    ),
+    `assigned: ${assigned.number}`,
+  ];
+};
+
+export const NUMBERING_PARITY_TRANSCRIPT: readonly string[] = [
+  'series: sales.invoice | business | FAC-{#######} | never | v1',
+  // Kept in capitals as typed.
+  'series: sales.receipt | branch | REC-{BR}-{YY}-{#####} | yearly | v1',
+  'assigned: REC-AKWA-26-00001',
+];
