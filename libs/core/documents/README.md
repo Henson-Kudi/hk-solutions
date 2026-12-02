@@ -1,6 +1,6 @@
 # core/documents
 
-Numbering documents and laying them out. ADR 0040 covers numbering and ADR 0041 covers layouts.
+Numbering documents, laying them out, and sharing them. ADR 0040 covers numbering, ADR 0041 layouts, and ADR 0042 share links.
 
 | Lib                              | Runs on    | Holds                                                                                |
 | -------------------------------- | ---------- | ------------------------------------------------------------------------------------ |
@@ -42,3 +42,24 @@ const html = await layouts.renderDocument({
   the country pack's `documents.rules`. It can't be turned off.
 - **A business sets its colour, logo, footer, payment instructions and till paper**, with
   `setStyle`.
+
+## Sharing
+
+```ts
+const { url } = await sharing.shareDocument({
+  scope,
+  actorUserId, // the product has checked this person may see the document
+  documentType: 'sales.invoice',
+  documentId: invoice.id,
+});
+// url: https://app.example/d/hkd_… : shown once, only its hash is kept
+
+const html = await sharing.openShared({ token }); // public: no business, no sign-in
+```
+
+- **A link works until it is revoked.** Each share makes a new link.
+- **Opening shows the document as it is now**, so a voided one is stamped.
+- **Every failure answers `DOCUMENTS_SHARE_NOT_FOUND`**: unknown, malformed or revoked links, and
+  documents that are gone or back to a draft.
+- **`document_share_tokens` is the one documents table outside row-level security.** It holds only
+  the token's hash, the business and the link.

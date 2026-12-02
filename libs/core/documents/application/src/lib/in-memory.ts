@@ -5,20 +5,28 @@ import {
   type LegalRule,
   type PrintRule,
   type Series,
+  type ShareLink,
+  type SharePointer,
 } from '@hk/core/documents/domain';
 import { DomainError } from '@hk/platform/universal';
 import type {
   BusinessGate,
   BusinessScope,
   Device,
+  DocumentSource,
   DocumentStyleRepository,
   DocumentsAudit,
+  DocumentsClock,
   DocumentsAuditEvent,
   DocumentsUnitOfWork,
   LayoutProfiles,
   Lease,
   NumberingProfiles,
   NumberingRepository,
+  SharePointers,
+  ShareRepository,
+  ShareTokens,
+  SourcedDocument,
 } from './ports';
 
 /**
@@ -37,11 +45,14 @@ interface Book {
   deviceCounters: Record<string, number>;
   leases: Lease[];
   style: DocumentStyle | null;
+  links: ShareLink[];
 }
 
 export interface InMemoryDocumentsStore {
   numbering: NumberingRepository;
   styles: DocumentStyleRepository;
+  shares: ShareRepository;
+  pointers: SharePointers;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -53,6 +64,9 @@ const bySeriesKey = (a: Series, b: Series): number => {
 
 export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
   let books: Record<string, Book> = {};
+  // Across every business, like the server's pointer table.
+  let directory: SharePointer[] = [];
+  let inSystem = false;
   let place: BusinessScope | null = null;
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -75,6 +89,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
       deviceCounters: {},
       leases: [],
       style: null,
+      links: [],
     });
   };
 
@@ -222,7 +237,108 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
+  const linkIn = (book: Book, linkId: string): ShareLink | undefined =>
+    book.links.find((link) => link.id === linkId);
+
+  const shares: ShareRepository = {
+    insertLink: async (link) => {
+      const book = here('insertLink');
+      if (linkIn(book, link.id)) {
+        throw fail(DOCUMENT_ERRORS.FIELD_INVALID, 'The link exists.');
+      }
+      book.links.push(copy(link));
+    },
+    findLink: async (linkId) => copy(linkIn(here('findLink'), linkId) ?? null),
+    listLinks: async (documentType, documentId) =>
+      copy(
+        here('listLinks')
+          .links.filter(
+            (link) =>
+              link.documentType === documentType &&
+              link.documentId === documentId,
+          )
+          // Oldest first, as the server lists them.
+          .sort((a, b) =>
+            a.createdAt === b.createdAt
+              ? a.id < b.id
+                ? -1
+                : 1
+              : a.createdAt < b.createdAt
+                ? -1
+                : 1,
+          ),
+      ),
+    countActive: async (documentType, documentId) =>
+      here('countActive').links.filter(
+        (link) =>
+          link.documentType === documentType &&
+          link.documentId === documentId &&
+          link.revokedAt === null,
+      ).length,
+    revoke: async (linkId, at, by) => {
+      const link = linkIn(here('revoke'), linkId);
+      if (link && link.revokedAt === null) {
+        link.revokedAt = at;
+        link.revokedBy = by;
+      }
+    },
+    recordOpen: async (linkId, at) => {
+      const link = linkIn(here('recordOpen'), linkId);
+      if (link) {
+        link.opens += 1;
+        link.lastOpenedAt = at;
+      }
+    },
+  };
+
+  const pointers: SharePointers = {
+    put: async (pointer) => {
+      if (
+        !place ||
+        pointer.tenantId !== place.tenantId ||
+        pointer.businessId !== place.businessId
+      ) {
+        throw new DomainError(
+          'DIRECTORY_SCOPE_MISMATCH',
+          'A link pointer can only be written for the business this work is running for.',
+          { kind: 'invariant' },
+        );
+      }
+      if (directory.some((other) => other.tokenHash === pointer.tokenHash)) {
+        throw fail(DOCUMENT_ERRORS.FIELD_INVALID, 'The token exists.');
+      }
+      directory.push(copy(pointer));
+    },
+    find: async (tokenHash) => {
+      if (!inSystem) {
+        throw new DomainError(
+          'TRANSACTION_MISSING',
+          'Link pointers are read in a system unit of work.',
+          { kind: 'invariant' },
+        );
+      }
+      return copy(
+        directory.find((pointer) => pointer.tokenHash === tokenHash) ?? null,
+      );
+    },
+  };
+
   const unitOfWork: DocumentsUnitOfWork = {
+    system: async (action) => {
+      if (place || inSystem) {
+        throw new DomainError(
+          'TRANSACTION_KIND_MISMATCH',
+          'A system unit of work cannot run inside another.',
+          { kind: 'invariant' },
+        );
+      }
+      inSystem = true;
+      try {
+        return await action();
+      } finally {
+        inSystem = false;
+      }
+    },
     tenant: async (scope, action) => {
       if (place) {
         if (keyOf(place) !== keyOf(scope)) {
@@ -237,11 +353,13 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
         return action();
       }
       const before = copy(books);
+      const pointed = copy(directory);
       place = scope;
       try {
         return await action();
       } catch (error) {
         books = before;
+        directory = pointed;
         throw error;
       } finally {
         place = null;
@@ -249,7 +367,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
-  return { numbering, styles, unitOfWork };
+  return { numbering, styles, shares, pointers, unitOfWork };
 };
 
 /** The made-up pack's legal numbering, FOR TESTS: invoices and credit notes unbroken, never restarting. */
@@ -288,6 +406,56 @@ export const createRecordingDocumentsAudit = (): DocumentsAudit & {
     events,
     record: async (scope, event) => {
       events.push({ ...event, scope });
+    },
+  };
+};
+
+/**
+ * Link tokens FOR TESTS: predictable, of the real shape. Their "hash" is
+ * not a hash; it only has to differ from the token.
+ */
+export const createTestShareTokens = (): ShareTokens & { issued: string[] } => {
+  const issued: string[] = [];
+  return {
+    issued,
+    generate: () => {
+      const token = `hkd_${String(issued.length + 1).padStart(43, 'A')}`;
+      issued.push(token);
+      return token;
+    },
+    hash: (token) => `test-hash:${token}`,
+  };
+};
+
+/** The products' documents FOR TESTS: set and change them by type and id. */
+export const createFakeDocumentSource = (): DocumentSource & {
+  set(
+    documentType: string,
+    documentId: string,
+    document: SourcedDocument | null,
+  ): void;
+} => {
+  const documents = new Map<string, SourcedDocument | null>();
+  const keyOf = (documentType: string, documentId: string) =>
+    `${documentType}/${documentId}`;
+  return {
+    set: (documentType, documentId, document) => {
+      documents.set(keyOf(documentType, documentId), document);
+    },
+    contentOf: async (documentType, documentId) =>
+      documents.get(keyOf(documentType, documentId)) ?? null,
+  };
+};
+
+/** A clock FOR TESTS that moves only when told. */
+export const createFixedClock = (
+  start = '2026-03-15T09:00:00.000Z',
+): DocumentsClock & { set(now: string): void } => {
+  let current = start;
+  return {
+    now: () => current,
+    set: (now) => {
+      current = now;
     },
   };
 };

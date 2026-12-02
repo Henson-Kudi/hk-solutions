@@ -46,6 +46,7 @@ these before proposing a change to how the repo is structured.
 | [0039](./0039-catalog-variants-and-kits.md)                        | The catalog: variants and kits                                     | Accepted                  |
 | [0040](./0040-document-numbering.md)                               | Document numbering                                                 | Accepted                  |
 | [0041](./0041-document-layouts.md)                                 | Document layouts                                                   | Accepted                  |
+| [0042](./0042-document-share-links.md)                             | Sharing documents by link                                          | Accepted                  |
 
 ## Adding one
 

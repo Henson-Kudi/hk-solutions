@@ -1,10 +1,14 @@
 import type {
+  DocumentContent,
   DocumentStyle,
   IssuedNumber,
   LegalRule,
   PrintRule,
   Series,
+  ShareLink,
+  SharePointer,
 } from '@hk/core/documents/domain';
+import type { Locale } from '@hk/platform/universal';
 
 /** One business of one account. */
 export interface BusinessScope {
@@ -26,6 +30,11 @@ export interface Actor {
  */
 export interface DocumentsUnitOfWork {
   tenant<T>(scope: BusinessScope, action: () => Promise<T>): Promise<T>;
+  /**
+   * Runs work that belongs to no business yet: finding where a shared
+   * link leads, before anyone knows which business it is.
+   */
+  system<T>(action: () => Promise<T>): Promise<T>;
 }
 
 /** A device of the business that numbers documents offline. */
@@ -130,6 +139,69 @@ export interface LayoutProfiles {
   printRules(): Promise<readonly PrintRule[]>;
   /** Whether the business has a stored image with this id. */
   imageExists(fileId: string): Promise<boolean>;
+}
+
+/**
+ * The links of the current business. Every implementation passes
+ * shareRepositoryConformance. Calls run inside DocumentsUnitOfWork.tenant.
+ */
+export interface ShareRepository {
+  insertLink(link: ShareLink): Promise<void>;
+  findLink(linkId: string): Promise<ShareLink | null>;
+  /** A document's links, oldest first. */
+  listLinks(documentType: string, documentId: string): Promise<ShareLink[]>;
+  /** How many of a document's links are not revoked. */
+  countActive(documentType: string, documentId: string): Promise<number>;
+  revoke(linkId: string, at: string, by: string | null): Promise<void>;
+  /** Counts one more opening, at this time. */
+  recordOpen(linkId: string, at: string): Promise<void>;
+}
+
+/**
+ * Where each link's token leads, across every business: the least that
+ * answers it, and nothing to read a document with. Outside row-level
+ * security on purpose, like core/identity's invite tokens.
+ */
+export interface SharePointers {
+  /** Inside the tenant unit of work of the pointer's own business, and only for it. */
+  put(pointer: SharePointer): Promise<void>;
+  /** Inside DocumentsUnitOfWork.system. */
+  find(tokenHash: string): Promise<SharePointer | null>;
+}
+
+/** Makes link tokens and their stored form. On the server, Node's crypto. */
+export interface ShareTokens {
+  /** A new token: `hkd_` and 256 random bits in URL-safe base64. */
+  generate(): string;
+  /** The stored form: SHA-256, in hex. */
+  hash(token: string): string;
+}
+
+/** A document as its product shows it now. */
+export interface SourcedDocument {
+  content: DocumentContent;
+  /** The language to show it in: the customer's, else the business's. */
+  locale: Locale;
+  /** The business's logo as an image data URL, or null. */
+  logoSrc: string | null;
+}
+
+/**
+ * The products' documents, asked by type and id. On the server, each
+ * product answers for its own types through its internal API. Called
+ * inside DocumentsUnitOfWork.tenant.
+ */
+export interface DocumentSource {
+  /** Null when there is no such document. */
+  contentOf(
+    documentType: string,
+    documentId: string,
+  ): Promise<SourcedDocument | null>;
+}
+
+export interface DocumentsClock {
+  /** The time now, ISO 8601. */
+  now(): string;
 }
 
 /** The business the documents belong to. On the server this is core/tenancy. */

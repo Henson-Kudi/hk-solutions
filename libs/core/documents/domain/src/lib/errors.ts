@@ -21,6 +21,14 @@ export const DOCUMENT_ERRORS = {
   NUMBER_CANCELLED: 'DOCUMENTS_NUMBER_CANCELLED',
   /** The lease id is another device's or another document type's. */
   LEASE_MISMATCH: 'DOCUMENTS_LEASE_MISMATCH',
+  /** The link is unknown or revoked, or its document is gone: the answer is the same. */
+  SHARE_NOT_FOUND: 'DOCUMENTS_SHARE_NOT_FOUND',
+  /** No product has a document of this type and id. */
+  DOCUMENT_NOT_FOUND: 'DOCUMENTS_DOCUMENT_NOT_FOUND',
+  /** A draft is not shared: it has no number and may still change. */
+  NOT_SHAREABLE: 'DOCUMENTS_NOT_SHAREABLE',
+  /** The document has as many open links as it may: revoke one first. */
+  TOO_MANY_SHARES: 'DOCUMENTS_TOO_MANY_SHARES',
 } as const;
 
 export type DocumentErrorCode =
