@@ -292,6 +292,68 @@ export const documentsTables = (schema: PgSchema) => {
     ],
   );
 
+  const documentSends = schema.table(
+    'document_sends',
+    {
+      ...tenantColumns,
+      /** The caller's id for the sending: asked again, the same sending. */
+      requestId: text('request_id').notNull(),
+      documentType: text('document_type').notNull(),
+      documentId: text('document_id').notNull(),
+      /** The link made for it. Not a foreign key: a sending outlives nothing, and a link is never deleted. */
+      linkId: uuid('link_id').notNull(),
+      /** "own_whatsapp", "own_email", "whatsapp" or "email". */
+      channel: text('channel').notNull(),
+      /**
+       * The address MASKED ("+237•••••001"), never the address: it is
+       * shown to staff, and a full phone number or email address is not
+       * needed to say what was sent where.
+       */
+      recipient: text('recipient'),
+      /** "PREPARED", "PENDING", "ACCEPTED", "FAILED" or "UNKNOWN". */
+      status: text('status').notNull(),
+      errorCode: text('error_code'),
+      providerMessageId: text('provider_message_id'),
+      sentBy: uuid('sent_by'),
+      settledAt: timestamp('settled_at', { withTimezone: true }),
+    },
+    (table) => [
+      uniqueIndex('document_sends_request_uq').on(
+        table.businessId,
+        table.requestId,
+      ),
+      index('document_sends_document_idx').on(
+        table.businessId,
+        table.documentType,
+        table.documentId,
+      ),
+      check(
+        'document_sends_channel',
+        sql`${table.channel} in ('own_whatsapp', 'own_email', 'whatsapp', 'email')`,
+      ),
+      check(
+        'document_sends_status',
+        sql`${table.status} in ('PREPARED', 'PENDING', 'ACCEPTED', 'FAILED', 'UNKNOWN')`,
+      ),
+      // Not yet answered means not yet settled, and the reverse.
+      check(
+        'document_sends_settled',
+        sql`(${table.status} = 'PENDING') = (${table.settledAt} is null)`,
+      ),
+      check(
+        'document_sends_request',
+        sql`char_length(${table.requestId}) between 1 and 64 and char_length(${table.documentId}) between 1 and 64`,
+      ),
+      // A masked address has no run of digits long enough to be a phone
+      // number, and never a full mailbox name.
+      check(
+        'document_sends_recipient',
+        sql`${table.recipient} is null or (${table.recipient} like '%•%' and char_length(${table.recipient}) <= 320)`,
+      ),
+      ...tenantIsolation('document_sends', table),
+    ],
+  );
+
   /**
    * Where each link's token leads. NOT tenant-scoped, on purpose, like
    * core/identity's invite_tokens: it answers "which business does this
@@ -321,6 +383,7 @@ export const documentsTables = (schema: PgSchema) => {
     documentStyles,
     documentShares,
     documentShareTokens,
+    documentSends,
   };
 };
 

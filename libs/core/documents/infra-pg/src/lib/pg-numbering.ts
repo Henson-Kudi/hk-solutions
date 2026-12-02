@@ -2,6 +2,7 @@ import type {
   Device,
   DocumentStyleRepository,
   DocumentsUnitOfWork,
+  SendRepository,
   SharePointers,
   ShareRepository,
   ShareTokens,
@@ -10,6 +11,7 @@ import type {
 } from '@hk/core/documents/application';
 import {
   DOCUMENT_ERRORS,
+  type DocumentSend,
   type DocumentStyle,
   type IssuedNumber,
   type ShareLink,
@@ -67,6 +69,10 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
   document_numbers_document_uq: numberTaken,
   document_numbers_number_uq: numberTaken,
   document_numbers_sequence_uq: numberTaken,
+  document_sends_pkey: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The sending exists.'),
+  document_sends_request_uq: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The sending exists.'),
   document_shares_pkey: () =>
     conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The link exists.'),
   document_share_tokens_pkey: () =>
@@ -588,6 +594,95 @@ export class PgShareRepository implements ShareRepository {
       .update(table)
       .set({ opens: sql`${table.opens} + 1`, lastOpenedAt: new Date(at) })
       .where(this.shares.where(eq(table.id, linkId)));
+  }
+}
+
+type SendRow = Row<DocumentsTables['documentSends']>;
+
+const sendOf = (row: SendRow): DocumentSend => ({
+  id: row.id,
+  requestId: row.requestId,
+  documentType: row.documentType,
+  documentId: row.documentId,
+  linkId: row.linkId,
+  channel: row.channel as DocumentSend['channel'],
+  to: row.recipient,
+  status: row.status as DocumentSend['status'],
+  errorCode: row.errorCode,
+  providerMessageId: row.providerMessageId,
+  createdBy: row.sentBy,
+  createdAt: iso(row.createdAt) ?? '',
+  settledAt: iso(row.settledAt),
+});
+
+/** A business's sendings, on PostgreSQL. */
+export class PgSendRepository implements SendRepository {
+  private readonly sends: Rows<DocumentsTables['documentSends']>;
+
+  constructor(tables: DocumentsTables) {
+    this.sends = new Rows(tables.documentSends);
+  }
+
+  insertSend(send: DocumentSend): Promise<void> {
+    return writing(async () => {
+      await this.sends.tx.insert(this.sends.it).values({
+        ...this.sends.stamp(),
+        id: send.id,
+        requestId: send.requestId,
+        documentType: send.documentType,
+        documentId: send.documentId,
+        linkId: send.linkId,
+        channel: send.channel,
+        recipient: send.to,
+        status: send.status,
+        errorCode: send.errorCode,
+        providerMessageId: send.providerMessageId,
+        sentBy: send.createdBy,
+        createdAt: new Date(send.createdAt),
+        settledAt: send.settledAt === null ? null : new Date(send.settledAt),
+      });
+    });
+  }
+
+  async findSendByRequest(requestId: string): Promise<DocumentSend | null> {
+    const [row] = await this.sends.all(eq(this.sends.it.requestId, requestId));
+    return row ? sendOf(row) : null;
+  }
+
+  async settleSend(send: DocumentSend): Promise<void> {
+    const table = this.sends.it;
+    // Only how it ended: a sending's document and address never change.
+    await this.sends.tx
+      .update(table)
+      .set({
+        status: send.status,
+        errorCode: send.errorCode,
+        providerMessageId: send.providerMessageId,
+        settledAt: send.settledAt === null ? null : new Date(send.settledAt),
+        updatedAt: sql`now()`,
+        version: sql`${table.version} + 1`,
+      })
+      .where(this.sends.where(eq(table.id, send.id)));
+  }
+
+  async listSends(
+    documentType: string,
+    documentId: string,
+  ): Promise<DocumentSend[]> {
+    const table = this.sends.it;
+    const rows = await this.sends.tx
+      .select()
+      .from(table)
+      .where(
+        this.sends.where(
+          and(
+            eq(table.documentType, documentType),
+            eq(table.documentId, documentId),
+          ),
+        ),
+      )
+      .orderBy(asc(table.createdAt), asc(table.id));
+    return (rows as SendRow[]).map(sendOf);
   }
 }
 

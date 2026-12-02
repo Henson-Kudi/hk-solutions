@@ -2,6 +2,7 @@ import {
   DEFAULT_STYLE,
   DOCUMENT_ERRORS,
   type DocumentContent,
+  type DocumentSend,
   type DocumentStyle,
   type IssuedNumber,
   type Series,
@@ -26,6 +27,7 @@ import type {
   BusinessScope,
   DocumentStyleRepository,
   DocumentsUnitOfWork,
+  SendRepository,
   SharePointers,
   ShareRepository,
   NumberingRepository,
@@ -43,6 +45,7 @@ export interface DocumentsStorageSubject {
   styles: DocumentStyleRepository;
   shares: ShareRepository;
   pointers: SharePointers;
+  sends: SendRepository;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -806,6 +809,148 @@ export const sharePointerConformance: readonly DocumentsCase[] = [
         await subject.unitOfWork.system(() => subject.pointers.find('hash-1')),
         null,
         'gone',
+      );
+    },
+  },
+];
+
+const sending = (
+  n: number,
+  overrides: Partial<DocumentSend> = {},
+): DocumentSend => ({
+  id: id(0x2200 + n),
+  requestId: `request-${n}`,
+  documentType: 'sales.invoice',
+  documentId: id(0xd001),
+  linkId: id(0x1100 + n),
+  channel: 'whatsapp',
+  to: '+237•••••001',
+  status: 'PENDING',
+  errorCode: null,
+  providerMessageId: null,
+  createdBy: id(0xa1),
+  createdAt: `2026-03-15T09:00:0${n}.000Z`,
+  settledAt: null,
+  ...overrides,
+});
+
+export const sendRepositoryConformance: readonly DocumentsCase[] = [
+  {
+    name: 'stores sendings, finds one by its request, and lists a document’s oldest first',
+    run: async (subject) => {
+      const early = sending(2, {
+        createdAt: '2026-03-15T08:00:00.000Z',
+        channel: 'own_email',
+        to: null,
+        status: 'PREPARED',
+        settledAt: '2026-03-15T08:00:00.000Z',
+      });
+      await inA(subject, async () => {
+        await subject.sends.insertSend(sending(1));
+        await subject.sends.insertSend(early);
+        await subject.sends.insertSend(sending(3, { documentId: id(0xd002) }));
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.sends.listSends('sales.invoice', id(0xd001)),
+          [early, sending(1)],
+          'listed',
+        );
+        expectEqual(
+          await subject.sends.findSendByRequest('request-1'),
+          sending(1),
+          'found',
+        );
+        expectEqual(
+          await subject.sends.findSendByRequest('request-9'),
+          null,
+          'none',
+        );
+      });
+    },
+  },
+  {
+    name: 'takes a request id once in a business',
+    run: async (subject) => {
+      await inA(subject, () => subject.sends.insertSend(sending(1)));
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.sends.insertSend(sending(2, { requestId: 'request-1' })),
+          ),
+        DOCUMENT_ERRORS.FIELD_INVALID,
+      );
+      // Another business may use the same request id.
+      await subject.unitOfWork.tenant(B, () =>
+        subject.sends.insertSend(sending(1, { id: id(0x2299) })),
+      );
+    },
+  },
+  {
+    name: 'saves how a sending ended, and nothing else about it',
+    run: async (subject) => {
+      await inA(subject, () => subject.sends.insertSend(sending(1)));
+      const ended = sending(1, {
+        status: 'ACCEPTED',
+        providerMessageId: 'provider-1',
+        settledAt: '2026-03-15T09:00:05.000Z',
+        // Not saved: a sending's document and address never change.
+        to: 'changed',
+        documentId: id(0xd009),
+      });
+      await inA(subject, () => subject.sends.settleSend(ended));
+      expectEqual(
+        await inA(subject, () => subject.sends.findSendByRequest('request-1')),
+        sending(1, {
+          status: 'ACCEPTED',
+          providerMessageId: 'provider-1',
+          settledAt: '2026-03-15T09:00:05.000Z',
+        }),
+        'settled',
+      );
+      await inA(subject, () =>
+        subject.sends.settleSend(
+          sending(1, {
+            status: 'FAILED',
+            errorCode: 'COMMS_PROVIDER_REJECTED',
+            settledAt: '2026-03-15T09:00:06.000Z',
+          }),
+        ),
+      );
+      expectEqual(
+        (await inA(subject, () => subject.sends.findSendByRequest('request-1')))
+          ?.errorCode,
+        'COMMS_PROVIDER_REJECTED',
+        'failed',
+      );
+    },
+  },
+  {
+    name: 'one business never sees or settles another’s sendings',
+    run: async (subject) => {
+      await inA(subject, () => subject.sends.insertSend(sending(1)));
+      await subject.unitOfWork.tenant(B, async () => {
+        expectEqual(
+          await subject.sends.findSendByRequest('request-1'),
+          null,
+          'hidden',
+        );
+        expectEqual(
+          await subject.sends.listSends('sales.invoice', id(0xd001)),
+          [],
+          'none',
+        );
+        await subject.sends.settleSend(
+          sending(1, {
+            status: 'FAILED',
+            settledAt: '2026-03-15T10:00:00.000Z',
+          }),
+        );
+      });
+      expectEqual(
+        await inA(subject, () => subject.sends.findSendByRequest('request-1')),
+        sending(1),
+        'untouched',
       );
     },
   },

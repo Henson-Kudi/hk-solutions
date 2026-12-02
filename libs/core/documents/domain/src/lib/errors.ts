@@ -25,6 +25,8 @@ export const DOCUMENT_ERRORS = {
   LEASE_MISMATCH: 'DOCUMENTS_LEASE_MISMATCH',
   /** The link is unknown or revoked, or its document is gone: the answer is the same. */
   SHARE_NOT_FOUND: 'DOCUMENTS_SHARE_NOT_FOUND',
+  /** The sending's request id was used for another document, channel or address. */
+  SEND_MISMATCH: 'DOCUMENTS_SEND_MISMATCH',
   /** No product has a document of this type and id. */
   DOCUMENT_NOT_FOUND: 'DOCUMENTS_DOCUMENT_NOT_FOUND',
   /** A draft is not shared: it has no number and may still change. */

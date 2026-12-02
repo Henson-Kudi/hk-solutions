@@ -1,5 +1,6 @@
 import type {
   DocumentContent,
+  DocumentSend,
   DocumentStyle,
   IssuedNumber,
   LegalRule,
@@ -198,6 +199,20 @@ export interface DocumentSource {
     documentType: string,
     documentId: string,
   ): Promise<SourcedDocument | null>;
+}
+
+/**
+ * The sendings of the current business. Every implementation passes
+ * sendRepositoryConformance. Calls run inside DocumentsUnitOfWork.tenant.
+ */
+export interface SendRepository {
+  /** Rejects with DOCUMENTS_FIELD_INVALID when the request id was used. */
+  insertSend(send: DocumentSend): Promise<void>;
+  findSendByRequest(requestId: string): Promise<DocumentSend | null>;
+  /** Saves how a sending ended: its status, error, provider id and time. */
+  settleSend(send: DocumentSend): Promise<void>;
+  /** A document's sendings, oldest first. */
+  listSends(documentType: string, documentId: string): Promise<DocumentSend[]>;
 }
 
 /**
