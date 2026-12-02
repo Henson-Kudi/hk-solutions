@@ -15,9 +15,8 @@ import {
 
 /**
  * ⚑ Money path: rules that hold for EVERY date and usage (ADR 0047),
- * checked on generated cases. Written before the code; each is
- * `it.failing` until the implementation PR turns it into `it` and changes
- * nothing else here.
+ * checked on generated cases. Written before the code (PR #77) and not
+ * changed when it was built: only `it.failing` became `it`.
  */
 
 const RUNS = { numRuns: 300 };
@@ -35,101 +34,92 @@ const dateIn = (instant: string, timeZone: string) =>
   localDateParts(toLocalDate(new Date(instant), timeZone));
 
 describe('every period', () => {
-  it.failing(
-    'ends on its anchor day, or the month’s last, in the business’s time zone, a whole number of days later',
-    () => {
-      fc.assert(
-        fc.property(
-          instants,
-          fc.integer({ min: 1, max: 31 }),
-          fc.constantFrom('monthly' as const, 'yearly' as const),
-          ZONES,
-          (startsAt, anchorDay, cycle, timeZone) => {
-            const endsAt = valueOf(
-              periodEndOf({ startsAt, cycle, anchorDay, timeZone }),
-            );
-            const start = dateIn(startsAt, timeZone);
-            const end = dateIn(endsAt, timeZone);
-            expect((end.year - start.year) * 12 + end.month - start.month).toBe(
-              cycle === 'monthly' ? 1 : 12,
-            );
-            expect(end.day).toBe(
-              Math.min(anchorDay, daysInMonth(end.year, end.month)),
-            );
-            const elapsed =
-              new Date(endsAt).getTime() - new Date(startsAt).getTime();
-            expect(elapsed % DAY).toBe(0);
-            expect(elapsed).toBeGreaterThan(0);
-          },
-        ),
-        RUNS,
-      );
-    },
-  );
-
-  it.failing(
-    'makes twelve months the same as one year, whatever the day and the time zone',
-    () => {
-      fc.assert(
-        fc.property(instants, ZONES, (startsAt, timeZone) => {
-          const anchorDay = dateIn(startsAt, timeZone).day;
-          let end = startsAt;
-          for (let month = 0; month < 12; month += 1) {
-            const next = valueOf(
-              periodEndOf({
-                startsAt: end,
-                cycle: 'monthly',
-                anchorDay,
-                timeZone,
-              }),
-            );
-            expect(new Date(next).getTime()).toBeGreaterThan(
-              new Date(end).getTime(),
-            );
-            end = next;
-          }
-          expect(end).toBe(
-            valueOf(
-              periodEndOf({ startsAt, cycle: 'yearly', anchorDay, timeZone }),
-            ),
+  it('ends on its anchor day, or the month’s last, in the business’s time zone, a whole number of days later', () => {
+    fc.assert(
+      fc.property(
+        instants,
+        fc.integer({ min: 1, max: 31 }),
+        fc.constantFrom('monthly' as const, 'yearly' as const),
+        ZONES,
+        (startsAt, anchorDay, cycle, timeZone) => {
+          const endsAt = valueOf(
+            periodEndOf({ startsAt, cycle, anchorDay, timeZone }),
           );
-        }),
-        RUNS,
-      );
-    },
-  );
+          const start = dateIn(startsAt, timeZone);
+          const end = dateIn(endsAt, timeZone);
+          expect((end.year - start.year) * 12 + end.month - start.month).toBe(
+            cycle === 'monthly' ? 1 : 12,
+          );
+          expect(end.day).toBe(
+            Math.min(anchorDay, daysInMonth(end.year, end.month)),
+          );
+          const elapsed =
+            new Date(endsAt).getTime() - new Date(startsAt).getTime();
+          expect(elapsed % DAY).toBe(0);
+          expect(elapsed).toBeGreaterThan(0);
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('makes twelve months the same as one year, whatever the day and the time zone', () => {
+    fc.assert(
+      fc.property(instants, ZONES, (startsAt, timeZone) => {
+        const anchorDay = dateIn(startsAt, timeZone).day;
+        let end = startsAt;
+        for (let month = 0; month < 12; month += 1) {
+          const next = valueOf(
+            periodEndOf({
+              startsAt: end,
+              cycle: 'monthly',
+              anchorDay,
+              timeZone,
+            }),
+          );
+          expect(new Date(next).getTime()).toBeGreaterThan(
+            new Date(end).getTime(),
+          );
+          end = next;
+        }
+        expect(end).toBe(
+          valueOf(
+            periodEndOf({ startsAt, cycle: 'yearly', anchorDay, timeZone }),
+          ),
+        );
+      }),
+      RUNS,
+    );
+  });
 });
 
 describe('every payment', () => {
-  it.failing(
-    'renews from the old end before the grace is over, and restarts from the payment after',
-    () => {
-      fc.assert(
-        fc.property(
-          instants,
-          fc.integer({ min: -60 * DAY, max: 60 * DAY }),
-          fc.integer({ min: 0, max: 30 }),
-          (previousEndsAt, offset, graceDays) => {
-            const paidAt = new Date(
-              new Date(previousEndsAt).getTime() + offset,
-            ).toISOString();
-            const timing = valueOf(
-              timingOf({ previousEndsAt, paidAt, graceDays }),
-            );
-            if (offset < graceDays * DAY) {
-              expect(timing).toEqual({
-                kind: 'renewal',
-                startsAt: previousEndsAt,
-              });
-            } else {
-              expect(timing).toEqual({ kind: 'restart', startsAt: paidAt });
-            }
-          },
-        ),
-        RUNS,
-      );
-    },
-  );
+  it('renews from the old end before the grace is over, and restarts from the payment after', () => {
+    fc.assert(
+      fc.property(
+        instants,
+        fc.integer({ min: -60 * DAY, max: 60 * DAY }),
+        fc.integer({ min: 0, max: 30 }),
+        (previousEndsAt, offset, graceDays) => {
+          const paidAt = new Date(
+            new Date(previousEndsAt).getTime() + offset,
+          ).toISOString();
+          const timing = valueOf(
+            timingOf({ previousEndsAt, paidAt, graceDays }),
+          );
+          if (offset < graceDays * DAY) {
+            expect(timing).toEqual({
+              kind: 'renewal',
+              startsAt: previousEndsAt,
+            });
+          } else {
+            expect(timing).toEqual({ kind: 'restart', startsAt: paidAt });
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
 });
 
 describe('every addition', () => {
@@ -175,34 +165,29 @@ describe('every addition', () => {
       }),
     );
 
-  it.failing(
-    'costs between nothing and the whole difference, in whole francs, and never refunds',
-    () => {
-      fc.assert(
-        fc.property(additions, (drawn) => {
-          const plan = planAt(drawn.elapsed, drawn);
-          const charge = xaf(plan.charge);
-          const difference = xaf(plan.after.total).minus(
-            xaf(plan.before.total),
-          );
-          expect(charge.isNegative()).toBe(false);
-          expect(charge.isInMinorUnits()).toBe(true);
-          if (difference.isPositive()) {
-            expect(charge.compare(difference)).toBeLessThanOrEqual(0);
-          } else {
-            expect(charge.isZero()).toBe(true);
-          }
-          expect(plan.daysInPeriod).toBe(31);
-          expect(plan.daysLeft).toBe(
-            Math.floor((31 * DAY - drawn.elapsed) / DAY),
-          );
-        }),
-        RUNS,
-      );
-    },
-  );
+  it('costs between nothing and the whole difference, in whole francs, and never refunds', () => {
+    fc.assert(
+      fc.property(additions, (drawn) => {
+        const plan = planAt(drawn.elapsed, drawn);
+        const charge = xaf(plan.charge);
+        const difference = xaf(plan.after.total).minus(xaf(plan.before.total));
+        expect(charge.isNegative()).toBe(false);
+        expect(charge.isInMinorUnits()).toBe(true);
+        if (difference.isPositive()) {
+          expect(charge.compare(difference)).toBeLessThanOrEqual(0);
+        } else {
+          expect(charge.isZero()).toBe(true);
+        }
+        expect(plan.daysInPeriod).toBe(31);
+        expect(plan.daysLeft).toBe(
+          Math.floor((31 * DAY - drawn.elapsed) / DAY),
+        );
+      }),
+      RUNS,
+    );
+  });
 
-  it.failing('never costs more for being added later', () => {
+  it('never costs more for being added later', () => {
     fc.assert(
       fc.property(
         additions,

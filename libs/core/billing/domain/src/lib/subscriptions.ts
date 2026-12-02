@@ -1,15 +1,37 @@
-import type { ProductKey } from '@hk/contracts/product-manifest';
-import { DomainError, err, type Result } from '@hk/platform/universal';
-import type { BillingCycle, PriceBook, Quote, UsageCounts } from './pricing';
+import {
+  PRODUCT_KEYS,
+  findMissingRequirements,
+  type ProductKey,
+} from '@hk/contracts/product-manifest';
+import {
+  Decimal,
+  DomainError,
+  daysBetween,
+  daysInMonth,
+  err,
+  localDateOf,
+  localDateParts,
+  ok,
+  toLocalDate,
+  type LocalDate,
+  type Result,
+} from '@hk/platform/universal';
+import {
+  BILLING_CYCLES,
+  priceQuote,
+  prorate,
+  type BillingCycle,
+  type PriceBook,
+  type Quote,
+  type UsageCounts,
+} from './pricing';
 
 /**
  * What a business chose, and what each change to it costs (ADR 0047).
  * ⚑ Money path.
  *
- * THIS FILE IS THE CONTRACT ONLY. Every function answers
- * BILLING_NOT_IMPLEMENTED until the implementation PR, which makes the
- * tests in subscriptions.failure.spec.ts and subscriptions.property.spec.ts
- * pass without changing them.
+ * The rules were fixed, with their tests, before this code: see
+ * subscriptions.failure.spec.ts and subscriptions.property.spec.ts.
  *
  * A SUBSCRIPTION is what one business chose: its products, its cycle, the
  * price book version it is on, and the period it has paid for. These
@@ -26,7 +48,6 @@ import type { BillingCycle, PriceBook, Quote, UsageCounts } from './pricing';
  */
 
 export const SUBSCRIPTION_ERRORS = {
-  NOT_IMPLEMENTED: 'BILLING_NOT_IMPLEMENTED',
   FIELD_INVALID: 'BILLING_FIELD_INVALID',
   /** The business already has the product, or does not have the one to remove. */
   PRODUCT_CONFLICT: 'BILLING_PRODUCT_CONFLICT',
@@ -84,12 +105,56 @@ export interface BillingPolicy {
   priceMoveNoticeDays: number;
 }
 
-const notImplemented = <T>(): Result<T> =>
+const DAY_MS = 86_400_000;
+
+const invalid = <T>(field: string, reason: string): Result<T> =>
   err(
-    new DomainError(SUBSCRIPTION_ERRORS.NOT_IMPLEMENTED, 'Not built yet.', {
-      kind: 'invariant',
-    }),
+    new DomainError(
+      SUBSCRIPTION_ERRORS.FIELD_INVALID,
+      'A field is not valid.',
+      {
+        kind: 'validation',
+        details: { field, reason },
+      },
+    ),
   );
+
+const refusal = <T>(
+  code: string,
+  message: string,
+  details: Record<string, string> = {},
+): Result<T> =>
+  err(new DomainError(code, message, { kind: 'conflict', details }));
+
+/** The time of an ISO instant, or null. */
+const timeOf = (value: unknown): number | null => {
+  if (typeof value !== 'string') return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+};
+
+const iso = (time: number): string => new Date(time).toISOString();
+
+const isCycle = (value: unknown): value is BillingCycle =>
+  (BILLING_CYCLES as readonly unknown[]).includes(value);
+
+const inCatalogOrder = (products: Iterable<ProductKey>): ProductKey[] => {
+  const chosen = new Set(products);
+  return PRODUCT_KEYS.filter((product) => chosen.has(product));
+};
+
+const sameBook = (subscription: Subscription, book: PriceBook): boolean =>
+  book.id === subscription.priceBookId &&
+  book.version === subscription.priceBookVersion;
+
+/** The date of an instant in a time zone, or null when the zone is not one. */
+const dateIn = (time: number, timeZone: string): LocalDate | null => {
+  try {
+    return toLocalDate(new Date(time), timeZone);
+  } catch {
+    return null;
+  }
+};
 
 /**
  * When a period that starts at `startsAt` ends: the same day of the next
@@ -108,12 +173,40 @@ const notImplemented = <T>(): Result<T> =>
  *   offers, `anchorDay` is not a whole number from 1 to 31, or `timeZone`
  *   is not an IANA time zone.
  */
-export const periodEndOf: (input: {
+export const periodEndOf = (input: {
   startsAt: string;
   cycle: BillingCycle;
   anchorDay: number;
   timeZone: string;
-}) => Result<string> = () => notImplemented();
+}): Result<string> => {
+  const start = timeOf(input.startsAt);
+  if (start === null) return invalid('startsAt', 'invalid');
+  if (!isCycle(input.cycle)) return invalid('cycle', 'invalid');
+  if (
+    !Number.isInteger(input.anchorDay) ||
+    input.anchorDay < 1 ||
+    input.anchorDay > 31
+  ) {
+    return invalid('anchorDay', 'invalid');
+  }
+  const from =
+    typeof input.timeZone === 'string' && input.timeZone !== ''
+      ? dateIn(start, input.timeZone)
+      : null;
+  if (from === null) return invalid('timeZone', 'invalid');
+  const parts = localDateParts(from);
+  const months =
+    parts.year * 12 + (parts.month - 1) + (input.cycle === 'yearly' ? 12 : 1);
+  const year = Math.floor(months / 12);
+  const month = (months % 12) + 1;
+  const to = localDateOf(
+    year,
+    month,
+    Math.min(input.anchorDay, daysInMonth(year, month)),
+  );
+  // The same time of day, as many whole days later as the dates are apart.
+  return ok(iso(start + daysBetween(from, to) * DAY_MS));
+};
 
 /** What a payment is: the next period of the same subscription, or a new start. */
 export interface PaymentTiming {
@@ -142,11 +235,24 @@ export interface PaymentTiming {
  * - Refused when an instant is not one, or graceDays is not a whole number
  *   from 0.
  */
-export const timingOf: (input: {
+export const timingOf = (input: {
   previousEndsAt: string | null;
   paidAt: string;
   graceDays: number;
-}) => Result<PaymentTiming> = () => notImplemented();
+}): Result<PaymentTiming> => {
+  const paid = timeOf(input.paidAt);
+  if (paid === null) return invalid('paidAt', 'invalid');
+  if (!Number.isInteger(input.graceDays) || input.graceDays < 0) {
+    return invalid('graceDays', 'invalid');
+  }
+  if (input.previousEndsAt === null)
+    return ok({ kind: 'restart', startsAt: iso(paid) });
+  const previous = timeOf(input.previousEndsAt);
+  if (previous === null) return invalid('previousEndsAt', 'invalid');
+  return paid < previous + input.graceDays * DAY_MS
+    ? ok({ kind: 'renewal', startsAt: iso(previous) })
+    : ok({ kind: 'restart', startsAt: iso(paid) });
+};
 
 /** What a payment for the next period gives and costs. */
 export interface RenewalPlan {
@@ -184,7 +290,7 @@ export interface RenewalPlan {
  * - Refused as `priceQuote` refuses: a product `current` no longer offers,
  *   a requirement missing after the removals.
  */
-export const planRenewal: (input: {
+export const planRenewal = (input: {
   subscription: Subscription;
   trialEndsAt: string | null;
   paidAt: string;
@@ -192,9 +298,86 @@ export const planRenewal: (input: {
   current: PriceBook;
   usage: UsageCounts;
   policy: BillingPolicy;
-  /** The business's time zone: "Africa/Douala". */
   timeZone: string;
-}) => Result<RenewalPlan> = () => notImplemented();
+}): Result<RenewalPlan> => {
+  const { subscription, held, current } = input;
+  if (
+    !sameBook(subscription, held) ||
+    current.country !== held.country ||
+    current.currency !== held.currency
+  ) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.PRICE_BOOK_MISMATCH,
+      'The price books are not the subscription’s.',
+    );
+  }
+  const previousEndsAt = subscription.period?.endsAt ?? input.trialEndsAt;
+  const timing = timingOf({
+    previousEndsAt,
+    paidAt: input.paidAt,
+    graceDays: input.policy.graceDays,
+  });
+  if (!timing.ok) return timing;
+  const restart = timing.value.kind === 'restart';
+  if (subscription.cancelled && !restart) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.CANCELLED,
+      'The subscription was cancelled: it is not renewed.',
+    );
+  }
+
+  const leaving = new Set(subscription.pending.removeProducts);
+  const products = subscription.products.filter(
+    (product) => !leaving.has(product),
+  );
+  const cycle = subscription.pending.cycle ?? subscription.cycle;
+  const move = subscription.pending.priceBook;
+  const moveDue =
+    move !== null &&
+    move.id === current.id &&
+    (timeOf(move.from) ?? Number.POSITIVE_INFINITY) <=
+      (timeOf(timing.value.startsAt) ?? 0);
+  const book = restart || moveDue ? current : held;
+
+  // A renewal keeps its day of the month. A restart, and a first period
+  // after a trial, take the day they start on.
+  const startDate = dateIn(timeOf(timing.value.startsAt) ?? 0, input.timeZone);
+  if (startDate === null) return invalid('timeZone', 'invalid');
+  const anchorDay =
+    subscription.period && !restart
+      ? subscription.anchorDay
+      : localDateParts(startDate).day;
+  const endsAt = periodEndOf({
+    startsAt: timing.value.startsAt,
+    cycle,
+    anchorDay,
+    timeZone: input.timeZone,
+  });
+  if (!endsAt.ok) return endsAt;
+  const quote = priceQuote(book, { products, cycle }, input.usage);
+  if (!quote.ok) return quote;
+
+  return ok({
+    timing: timing.value,
+    priceBook: { id: book.id, version: book.version },
+    quote: quote.value,
+    subscription: {
+      ...subscription,
+      priceBookId: book.id,
+      priceBookVersion: book.version,
+      products,
+      cycle,
+      anchorDay,
+      period: { startsAt: timing.value.startsAt, endsAt: endsAt.value },
+      pending: {
+        removeProducts: [],
+        cycle: null,
+        priceBook: book === current ? null : move,
+      },
+      cancelled: false,
+    },
+  });
+};
 
 /** What adding something mid-period costs now. */
 export interface AdditionPlan {
@@ -228,14 +411,105 @@ export interface AdditionPlan {
  *   (BILLING_SUBSCRIPTION_CANCELLED) for a cancelled subscription; and as
  *   `priceQuote` refuses (not offered, a requirement missing, bad usage).
  */
-export const planAddition: (input: {
+export const planAddition = (input: {
   subscription: Subscription;
   addProducts: readonly ProductKey[];
   usageBefore: UsageCounts;
   usageAfter: UsageCounts;
   at: string;
   book: PriceBook;
-}) => Result<AdditionPlan> = () => notImplemented();
+}): Result<AdditionPlan> => {
+  const { subscription, book } = input;
+  if (subscription.cancelled) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.CANCELLED,
+      'The subscription was cancelled.',
+    );
+  }
+  if (!sameBook(subscription, book)) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.PRICE_BOOK_MISMATCH,
+      'The price book is not the subscription’s.',
+    );
+  }
+  const at = timeOf(input.at);
+  if (at === null) return invalid('at', 'invalid');
+  const leaving = new Set(subscription.pending.removeProducts);
+  for (const product of input.addProducts) {
+    if (subscription.products.includes(product) && !leaving.has(product)) {
+      return refusal(
+        SUBSCRIPTION_ERRORS.PRODUCT_CONFLICT,
+        'The business already has this product.',
+        { product },
+      );
+    }
+  }
+  const products = inCatalogOrder([
+    ...subscription.products,
+    ...input.addProducts,
+  ]);
+  const before = priceQuote(
+    book,
+    { products: subscription.products, cycle: subscription.cycle },
+    input.usageBefore,
+  );
+  if (!before.ok) return before;
+  const after = priceQuote(
+    book,
+    { products, cycle: subscription.cycle },
+    input.usageAfter,
+  );
+  if (!after.ok) return after;
+
+  let daysLeft = 0;
+  let daysInPeriod = 0;
+  if (subscription.period) {
+    const start = timeOf(subscription.period.startsAt) ?? 0;
+    const end = timeOf(subscription.period.endsAt) ?? 0;
+    daysInPeriod = Math.round((end - start) / DAY_MS);
+    daysLeft = Math.min(
+      daysInPeriod,
+      Math.max(0, Math.floor((end - at) / DAY_MS)),
+    );
+  }
+  const difference = Decimal.from(after.value.total).minus(before.value.total);
+  const zero = prorate({
+    amount: '0',
+    currency: book.currency,
+    daysLeft: 0,
+    daysInPeriod: 1,
+  });
+  if (!zero.ok) return zero;
+  let charge = zero.value;
+  if (difference.isPositive() && daysInPeriod > 0) {
+    const owed = prorate({
+      amount: difference.toString(),
+      currency: book.currency,
+      daysLeft,
+      daysInPeriod,
+    });
+    if (!owed.ok) return owed;
+    charge = owed.value;
+  }
+  const added = new Set(input.addProducts);
+  return ok({
+    charge,
+    daysLeft,
+    daysInPeriod,
+    before: before.value,
+    after: after.value,
+    subscription: {
+      ...subscription,
+      products,
+      pending: {
+        ...subscription.pending,
+        removeProducts: subscription.pending.removeProducts.filter(
+          (product) => !added.has(product),
+        ),
+      },
+    },
+  });
+};
 
 /**
  * Dropping products: they stay until the period ends, with no refund
@@ -246,19 +520,61 @@ export const planAddition: (input: {
  *   when a product it keeps needs one removed; (BILLING_FIELD_INVALID)
  *   for none named.
  */
-export const planRemoval: (input: {
+export const planRemoval = (input: {
   subscription: Subscription;
   removeProducts: readonly ProductKey[];
-}) => Result<Subscription> = () => notImplemented();
+}): Result<Subscription> => {
+  const { subscription } = input;
+  if (input.removeProducts.length === 0)
+    return invalid('removeProducts', 'required');
+  const leaving = new Set(subscription.pending.removeProducts);
+  for (const product of input.removeProducts) {
+    if (!subscription.products.includes(product) || leaving.has(product)) {
+      return refusal(
+        SUBSCRIPTION_ERRORS.PRODUCT_CONFLICT,
+        'The business does not have this product to remove.',
+        { product },
+      );
+    }
+  }
+  for (const product of input.removeProducts) leaving.add(product);
+  const staying = subscription.products.filter(
+    (product) => !leaving.has(product),
+  );
+  const missing = findMissingRequirements(staying)[0];
+  if (missing) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.PRODUCT_REQUIRED,
+      'A product that stays needs one removed.',
+      { product: missing.product },
+    );
+  }
+  return ok({
+    ...subscription,
+    pending: {
+      ...subscription.pending,
+      removeProducts: inCatalogOrder(leaving),
+    },
+  });
+};
 
 /**
  * Switching between monthly and yearly, from the next renewal (decided by
  * Henson). Choosing the cycle it is on clears a pending switch.
  */
-export const planCycleSwitch: (input: {
+export const planCycleSwitch = (input: {
   subscription: Subscription;
   cycle: BillingCycle;
-}) => Result<Subscription> = () => notImplemented();
+}): Result<Subscription> => {
+  if (!isCycle(input.cycle)) return invalid('cycle', 'invalid');
+  return ok({
+    ...input.subscription,
+    pending: {
+      ...input.subscription.pending,
+      cycle: input.cycle === input.subscription.cycle ? null : input.cycle,
+    },
+  });
+};
 
 /**
  * HK moving a subscription to a new price book, from an instant it
@@ -272,21 +588,54 @@ export const planCycleSwitch: (input: {
  *   sooner than `now` plus the policy's notice days.
  * - A later move replaces a pending one.
  */
-export const planPriceMove: (input: {
+export const planPriceMove = (input: {
   subscription: Subscription;
   held: PriceBook;
   to: PriceBook;
   from: string;
   now: string;
   policy: BillingPolicy;
-}) => Result<Subscription> = () => notImplemented();
+}): Result<Subscription> => {
+  const { subscription, held, to } = input;
+  const later =
+    to.version > held.version || (to.tenantId !== null && to.id !== held.id);
+  if (
+    !sameBook(subscription, held) ||
+    to.country !== held.country ||
+    to.currency !== held.currency ||
+    !later
+  ) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.PRICE_BOOK_MISMATCH,
+      'The new price book is not a later one of the same country and currency.',
+    );
+  }
+  const from = timeOf(input.from);
+  if (from === null) return invalid('from', 'invalid');
+  const now = timeOf(input.now);
+  if (now === null) return invalid('now', 'invalid');
+  if (from < now + input.policy.priceMoveNoticeDays * DAY_MS) {
+    return refusal(
+      SUBSCRIPTION_ERRORS.NOTICE_TOO_SHORT,
+      'The move starts sooner than the notice owed.',
+    );
+  }
+  return ok({
+    ...subscription,
+    pending: {
+      ...subscription.pending,
+      priceBook: { id: to.id, version: to.version, from: iso(from) },
+    },
+  });
+};
 
 /**
  * Cancelling: the subscription keeps everything until its period ends,
  * with no refund, and is not renewed. Cancelling twice changes nothing.
  * `resume` undoes it while the period runs.
  */
-export const planCancel: (input: {
+export const planCancel = (input: {
   subscription: Subscription;
   resume?: boolean;
-}) => Result<Subscription> = () => notImplemented();
+}): Result<Subscription> =>
+  ok({ ...input.subscription, cancelled: input.resume !== true });
