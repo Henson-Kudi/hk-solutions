@@ -1,3 +1,4 @@
+export * from './lib/advisory-lock';
 export * from './lib/columns';
 export * from './lib/database';
 export * from './lib/schema-check';

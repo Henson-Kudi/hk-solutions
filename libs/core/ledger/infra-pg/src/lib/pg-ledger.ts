@@ -24,9 +24,10 @@ import {
   type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
 import {
-  ScopedRepository,
   requireTenantContext,
   runWithTenantContext,
+  ScopedRepository,
+  takeAdvisoryLock,
   withTenantTransaction,
   type Database,
   type Row,
@@ -280,10 +281,11 @@ export class PgLedgerRepository implements LedgerRepository {
     const name = `ledger:calendar:${context.businessId}`;
     // Shared for posting, exclusive for changing a year or a period. Held
     // until the transaction ends.
-    await this.periods.tx.execute(
-      mode === 'read'
-        ? sql`select pg_advisory_xact_lock_shared(hashtextextended(${name}, 0))`
-        : sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
+    await takeAdvisoryLock(
+      this.periods.tx,
+      this.periods.it,
+      name,
+      mode === 'read' ? 'shared' : 'exclusive',
     );
   }
 
@@ -292,9 +294,7 @@ export class PgLedgerRepository implements LedgerRepository {
   async lockEvent(eventId: string): Promise<void> {
     const context = requireTenantContext();
     const name = `ledger:event:${context.businessId}:${eventId}`;
-    await this.journals.tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
-    );
+    await takeAdvisoryLock(this.journals.tx, this.journals.it, name);
   }
 
   async findEvent(eventId: string): Promise<EventRecord | null> {
