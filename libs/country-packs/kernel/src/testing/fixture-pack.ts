@@ -256,6 +256,19 @@ export const createFixturePack = (): CountryPack => {
       ],
       taxIdValidator: fixtureTaxIdValidator,
     },
+    documents: {
+      rules: [
+        {
+          documentType: 'sales.invoice',
+          appliesWhen: { field: 'region', equals: 'north' },
+          title: text('Tax invoice'),
+          sellerFields: ['tax_id'],
+          buyerFields: ['tax_id'],
+          exemptWording: text('Exempt'),
+          source,
+        },
+      ],
+    },
     chart: {
       codePattern: /^[1-9]\d+$/,
       requiredRoles: {

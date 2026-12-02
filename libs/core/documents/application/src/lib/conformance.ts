@@ -1,5 +1,8 @@
 import {
+  DEFAULT_STYLE,
   DOCUMENT_ERRORS,
+  type DocumentContent,
+  type DocumentStyle,
   type IssuedNumber,
   type Series,
 } from '@hk/core/documents/domain';
@@ -12,12 +15,15 @@ import {
 } from '@hk/platform/test-kit';
 import {
   createFakeDocumentsGate,
+  createFixedLayoutProfiles,
   createFixedNumberingProfiles,
 } from './in-memory';
+import { createLayouts } from './layouts';
 import { createNumbering } from './numbering';
 import type {
   Actor,
   BusinessScope,
+  DocumentStyleRepository,
   DocumentsUnitOfWork,
   NumberingRepository,
 } from './ports';
@@ -31,6 +37,7 @@ import type {
  */
 export interface DocumentsStorageSubject {
   numbering: NumberingRepository;
+  styles: DocumentStyleRepository;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -441,4 +448,152 @@ export const NUMBERING_PARITY_TRANSCRIPT: readonly string[] = [
   // Kept in capitals as typed.
   'series: sales.receipt | branch | REC-{BR}-{YY}-{#####} | yearly | v1',
   'assigned: REC-AKWA-26-00001',
+];
+
+const style = (overrides: Partial<DocumentStyle> = {}): DocumentStyle => ({
+  accentColour: '#1F6FEB',
+  logoFileId: id(0xf11e),
+  footer: 'Merci de votre visite\nÀ bientôt',
+  paymentInstructions: null,
+  receiptPaper: '58mm',
+  version: 0,
+  ...overrides,
+});
+
+export const documentStyleConformance: readonly DocumentsCase[] = [
+  {
+    name: 'has no style until one is saved, then reads it back at version 1, then 2',
+    run: async (subject) => {
+      expectEqual(
+        await inA(subject, () => subject.styles.getStyle()),
+        null,
+        'none yet',
+      );
+      expectEqual(
+        await inA(subject, () => subject.styles.saveStyle(style())),
+        style({ version: 1 }),
+        'first',
+      );
+      expectEqual(
+        await inA(subject, () => subject.styles.getStyle()),
+        style({ version: 1 }),
+        'read',
+      );
+      expectEqual(
+        await inA(subject, () =>
+          subject.styles.saveStyle(
+            style({ logoFileId: null, footer: null, version: 1 }),
+          ),
+        ),
+        style({ logoFileId: null, footer: null, version: 2 }),
+        'second',
+      );
+    },
+  },
+  {
+    name: 'refuses a save from a version that is not the stored one',
+    run: async (subject) => {
+      await inA(subject, () => subject.styles.saveStyle(style()));
+      for (const version of [0, 2]) {
+        await expectDomainError(
+          () =>
+            inA(subject, () => subject.styles.saveStyle(style({ version }))),
+          DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+        );
+      }
+    },
+  },
+  {
+    name: 'one business never sees another’s style',
+    run: async (subject) => {
+      await inA(subject, () => subject.styles.saveStyle(style()));
+      for (const other of [B, C]) {
+        await subject.unitOfWork.tenant(other, async () => {
+          expectEqual(await subject.styles.getStyle(), null, 'none');
+          expectEqual(
+            await subject.styles.saveStyle(style({ accentColour: '#000000' })),
+            style({ accentColour: '#000000', version: 1 }),
+            'its own',
+          );
+        });
+      }
+      expectEqual(
+        await inA(subject, () => subject.styles.getStyle()),
+        style({ version: 1 }),
+        'kept',
+      );
+    },
+  },
+];
+
+const RECEIPT: DocumentContent = {
+  documentType: 'sales.receipt',
+  status: 'ISSUED',
+  number: null,
+  provisionalNumber: 'POS-D01-000001',
+  issuedOn: '2026-03-15',
+  dueOn: null,
+  suppliedOn: null,
+  currency: 'XAF',
+  minorUnits: 0,
+  seller: { name: 'Boutique Test', lines: ['Douala'], registration: {} },
+  buyer: null,
+  lines: [
+    {
+      description: 'Pain',
+      quantity: '2',
+      unit: null,
+      unitPrice: '250',
+      discount: null,
+      taxRate: null,
+      exempt: false,
+      amount: '500',
+    },
+  ],
+  taxes: [],
+  totals: { net: '500', tax: '0', gross: '500', paid: null, balance: null },
+  notes: null,
+};
+
+/**
+ * What a till asks of layouts offline, after the server set the style. Run
+ * on every storage, it must give LAYOUT_PARITY_TRANSCRIPT.
+ */
+export const runLayoutParityScenario = async (
+  subject: DocumentsStorageSubject,
+): Promise<string[]> => {
+  const layouts = createLayouts({
+    ...subject,
+    profiles: createFixedLayoutProfiles([], [id(0xf11e)]),
+    gate: createFakeDocumentsGate(),
+  });
+  const on = { scope: A, actor: OWNER };
+  const before = await layouts.getStyle(on);
+  const saved = style();
+  const wanted = {
+    accentColour: saved.accentColour,
+    logoFileId: saved.logoFileId,
+    footer: saved.footer,
+    paymentInstructions: saved.paymentInstructions,
+    receiptPaper: saved.receiptPaper,
+  };
+  await layouts.setStyle({ ...on, style: wanted, version: before.version });
+  const after = await layouts.getStyle(on);
+  const html = await layouts.renderDocument({
+    scope: A,
+    content: RECEIPT,
+    locale: 'fr',
+    logoSrc: null,
+  });
+  return [
+    `before: v${before.version} ${before.accentColour} ${before.receiptPaper}`,
+    `after: v${after.version} ${after.accentColour} ${after.receiptPaper} logo ${after.logoFileId === null ? 'none' : 'set'}`,
+    `rendered: ${html.includes('size: 58mm auto') ? '58mm' : 'other'} | ${html.includes('POS-D01-000001') ? 'provisional number' : 'no number'} | ${html.includes('Merci de votre visite<br>À bientôt') ? 'footer' : 'no footer'}`,
+  ];
+};
+
+export const LAYOUT_PARITY_TRANSCRIPT: readonly string[] = [
+  `before: v0 ${DEFAULT_STYLE.accentColour} ${DEFAULT_STYLE.receiptPaper}`,
+  'after: v1 #1F6FEB 58mm logo set',
+  'rendered: 58mm | provisional number | footer',
 ];

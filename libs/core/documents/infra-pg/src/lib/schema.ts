@@ -226,6 +226,37 @@ export const documentsTables = (schema: PgSchema) => {
     ],
   );
 
+  const documentStyles = schema.table(
+    'document_styles',
+    {
+      ...tenantColumns,
+      /** "#1F6FEB". */
+      accentColour: text('accent_colour').notNull(),
+      /** A stored image of core/files. Not a foreign key: files are core/files'. */
+      logoFileId: text('logo_file_id'),
+      footer: text('footer'),
+      paymentInstructions: text('payment_instructions'),
+      /** "80mm" or "58mm". */
+      receiptPaper: text('receipt_paper').notNull(),
+    },
+    (table) => [
+      uniqueIndex('document_styles_business_uq').on(table.businessId),
+      check(
+        'document_styles_colour',
+        sql`${table.accentColour} ~ '^#[0-9A-F]{6}$'`,
+      ),
+      check(
+        'document_styles_paper',
+        sql`${table.receiptPaper} in ('80mm', '58mm')`,
+      ),
+      check(
+        'document_styles_texts',
+        sql`(${table.footer} is null or char_length(${table.footer}) between 1 and 500) and (${table.paymentInstructions} is null or char_length(${table.paymentInstructions}) between 1 and 500) and (${table.logoFileId} is null or char_length(${table.logoFileId}) between 1 and 64)`,
+      ),
+      ...tenantIsolation('document_styles', table),
+    ],
+  );
+
   return {
     documentSeries,
     documentCounters,
@@ -233,6 +264,7 @@ export const documentsTables = (schema: PgSchema) => {
     documentDevices,
     documentDeviceCounters,
     documentLeases,
+    documentStyles,
   };
 };
 

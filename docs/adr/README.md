@@ -45,6 +45,7 @@ these before proposing a change to how the repo is structured.
 | [0038](./0038-catalog-items.md)                                    | The catalog: items, codes, prices and packagings                   | Accepted                  |
 | [0039](./0039-catalog-variants-and-kits.md)                        | The catalog: variants and kits                                     | Accepted                  |
 | [0040](./0040-document-numbering.md)                               | Document numbering                                                 | Accepted                  |
+| [0041](./0041-document-layouts.md)                                 | Document layouts                                                   | Accepted                  |
 
 ## Adding one
 

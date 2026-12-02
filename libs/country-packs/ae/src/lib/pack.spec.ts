@@ -34,6 +34,33 @@ describe('ae pack conformance', () => {
 });
 
 describe('ae pack', () => {
+  it('makes a VAT-registered business title its invoices "Tax Invoice" and show both TRNs (art. 59)', () => {
+    expect(
+      aePack.documents?.rules.map((rule) => [
+        rule.documentType,
+        rule.appliesWhen,
+        rule.title.en,
+        rule.sellerFields,
+        rule.buyerFields,
+      ]),
+    ).toEqual([
+      [
+        'sales.invoice',
+        { field: 'vat_status', equals: 'registered' },
+        'Tax Invoice',
+        ['trn'],
+        ['trn'],
+      ],
+      [
+        'sales.credit_note',
+        { field: 'vat_status', equals: 'registered' },
+        'Tax Credit Note',
+        ['trn'],
+        ['trn'],
+      ],
+    ]);
+  });
+
   it('is well formed', () => {
     expect(findPackIssues(aePack)).toEqual([]);
   });
@@ -116,6 +143,8 @@ describe('ae pack', () => {
     expect(findUnconfirmedValues(aePack).map((item) => item.where)).toEqual([
       'numbering sales.invoice',
       'numbering sales.credit_note',
+      'documents sales.invoice',
+      'documents sales.credit_note',
       'tax VAT_STD / vat from 2018-01-01',
       'tax VAT_ZERO / vat from 2018-01-01',
       'tax VAT_RC / vat from 2018-01-01',

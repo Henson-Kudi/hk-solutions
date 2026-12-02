@@ -42,6 +42,7 @@ export const PACK_AREAS = [
   'locales',
   'fiscal',
   'business',
+  'documents',
   'contacts',
   'chart',
   'postingRules',
@@ -275,6 +276,58 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
   }
   if (typeof pack.business?.taxIdValidator !== 'function') {
     report('business', 'taxIdValidator is missing');
+  }
+
+  // ── documents ──
+  const documentRules = pack.documents?.rules ?? [];
+  checkKeys(
+    'documents',
+    'document rule for',
+    documentRules.map((rule) => rule.documentType),
+    DOTTED,
+  );
+  const fieldKeys = fields.map((field) => field.key);
+  for (const rule of documentRules) {
+    const where = `document rule ${rule.documentType}`;
+    if (!isText(rule.title)) {
+      report('documents', `${where} needs "en" and "fr" titles`);
+    }
+    for (const key of rule.sellerFields ?? []) {
+      if (!fieldKeys.includes(key)) {
+        report(
+          'documents',
+          `${where} prints "${key}", which is not a registration field`,
+        );
+      }
+    }
+    checkKeys(
+      'documents',
+      `${where} buyer field`,
+      [...(rule.buyerFields ?? [])],
+      KEY,
+    );
+    if (rule.appliesWhen !== undefined) {
+      const field = fields.find((each) => each.key === rule.appliesWhen?.field);
+      if (field?.kind !== 'select') {
+        report(
+          'documents',
+          `${where} applies by "${String(rule.appliesWhen.field)}", which is not a select registration field`,
+        );
+      } else if (
+        !(field.options ?? []).some(
+          (option) => option.key === rule.appliesWhen?.equals,
+        )
+      ) {
+        report(
+          'documents',
+          `${where} applies when "${field.key}" is "${String(rule.appliesWhen.equals)}", which is not one of its options`,
+        );
+      }
+    }
+    if (rule.exemptWording !== undefined && !isText(rule.exemptWording)) {
+      report('documents', `${where} needs "en" and "fr" exempt wording`);
+    }
+    checkSource('documents', where, rule.source);
   }
 
   // ── chart ──
@@ -767,6 +820,9 @@ export const findUnconfirmedValues = (
   };
   for (const rule of pack.fiscal.legalNumbering) {
     check(`numbering ${rule.documentType}`, rule.source);
+  }
+  for (const rule of pack.documents?.rules ?? []) {
+    check(`documents ${rule.documentType}`, rule.source);
   }
   for (const code of pack.tax.codes) {
     for (const component of code.components) {

@@ -1,5 +1,8 @@
 import {
+  LAYOUT_PARITY_TRANSCRIPT,
   NUMBERING_PARITY_TRANSCRIPT,
+  documentStyleConformance,
+  runLayoutParityScenario,
   createFakeDocumentsGate,
   createFixedNumberingProfiles,
   createNumbering,
@@ -27,6 +30,7 @@ import {
 import { createUuidV7Generator, isDomainError } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
 import {
+  PgDocumentStyleRepository,
   PgNumberingRepository,
   createPgDocumentsUnitOfWork,
 } from './pg-numbering';
@@ -52,6 +56,7 @@ const TABLES = [
   'document_devices',
   'document_device_counters',
   'document_leases',
+  'document_styles',
 ];
 
 describe('test setup', () => {
@@ -149,6 +154,10 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
         schema.tables,
         createUuidV7Generator(),
       ),
+      styles: new PgDocumentStyleRepository(
+        schema.tables,
+        createUuidV7Generator(),
+      ),
       unitOfWork: createPgDocumentsUnitOfWork(database),
     };
   });
@@ -174,9 +183,21 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
     }
   });
 
+  describe('PgDocumentStyleRepository conformance', () => {
+    for (const testCase of documentStyleConformance) {
+      it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
   it('runs the offline use cases to the same result as every other storage', async () => {
     expect(await runNumberingParityScenario(storage)).toEqual(
       NUMBERING_PARITY_TRANSCRIPT,
+    );
+  });
+
+  it('runs the offline layout use cases to the same result as every other storage', async () => {
+    expect(await runLayoutParityScenario(storage)).toEqual(
+      LAYOUT_PARITY_TRANSCRIPT,
     );
   });
 
@@ -206,6 +227,63 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
         (_, n) => `INV-${String(n + 1).padStart(6, '0')}`,
       ),
     );
+  });
+
+  describe('the style table', () => {
+    const style = (overrides: Partial<Record<string, string | null>> = {}) => {
+      const row = {
+        accentColour: '#1F6FEB',
+        receiptPaper: '80mm',
+        footer: null,
+        logoFileId: null,
+        ...overrides,
+      };
+      return sql`insert into ${table('document_styles')}
+          (id, tenant_id, business_id, accent_colour, logo_file_id, footer, receipt_paper)
+        values (${id(0x5e1)}, ${SHOP.tenantId}, ${SHOP.businessId}, ${row.accentColour},
+                ${row.logoFileId}, ${row.footer}, ${row.receiptPaper})`;
+    };
+
+    it.each([
+      [
+        'a colour that is not #RRGGBB',
+        { accentColour: 'red' },
+        'document_styles_colour',
+      ],
+      [
+        'a colour in small letters',
+        { accentColour: '#1f6feb' },
+        'document_styles_colour',
+      ],
+      ['a paper no till uses', { receiptPaper: 'a4' }, 'document_styles_paper'],
+      ['an empty footer', { footer: '' }, 'document_styles_texts'],
+      [
+        'a footer too long',
+        { footer: 'x'.repeat(501) },
+        'document_styles_texts',
+      ],
+    ])(
+      'refuses %s, whatever code writes it',
+      async (_what, overrides, constraint) => {
+        expect(
+          await errorOf(() => inBusiness(SHOP, style(overrides))),
+        ).toContain(constraint);
+      },
+    );
+
+    it('keeps one style per business', async () => {
+      await inBusiness(SHOP, style());
+      expect(
+        await errorOf(() =>
+          inBusiness(
+            SHOP,
+            sql`insert into ${table('document_styles')}
+                (id, tenant_id, business_id, accent_colour, receipt_paper)
+              values (${id(0x5e2)}, ${SHOP.tenantId}, ${SHOP.businessId}, '#000000', '80mm')`,
+          ),
+        ),
+      ).toContain('document_styles_business_uq');
+    });
   });
 
   describe('the tables', () => {
