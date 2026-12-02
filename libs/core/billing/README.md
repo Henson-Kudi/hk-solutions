@@ -3,10 +3,10 @@
 What a business pays. ⚑ Money path: tests are written and merged before the code. ADR 0046 has the
 pricing decisions, ADR 0047 the subscription ones and ADR 0048 the charge ones.
 
-| Lib                            | Runs on    | Holds                                                                                   |
-| ------------------------------ | ---------- | --------------------------------------------------------------------------------------- |
-| `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                     |
-| `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; ports, in-memory storage |
+| Lib                            | Runs on    | Holds                                                                                                                           |
+| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                                                             |
+| `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; `createCharging`: charges and payments; ports, in-memory storage |
 
 ## A quote
 
@@ -70,7 +70,7 @@ const { stored, trialled } = await billing.startSubscription({ scope, actor, pro
 
 ADR 0049 has the decisions.
 
-## Charges and payments (the contract; the code follows)
+## Charges and payments
 
 ```ts
 const charging = createCharging({ ...storage, claims, profiles, usage, policy, clock, newId, audit });
@@ -88,10 +88,9 @@ const account = await charging.getAccount({ scope, actor }); // subscription, op
   payment's record are all written, or none is.
 - **Credit is a list of lines**, each with its reason. The balance is their sum.
 
-ADR 0050 has the decisions. Until the implementation PR, every use case rejects with
-`BILLING_NOT_IMPLEMENTED`.
+ADR 0050 has the decisions.
 
 ## Still to come
 
-The code for charges and payments, then changes to a subscription, then PostgreSQL storage. Then
-collecting the money through core/payments (plan row 7.1).
+Changes to a subscription, then PostgreSQL storage. Then collecting the money through core/payments
+(plan row 7.1).
