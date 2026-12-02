@@ -2,6 +2,9 @@ import type {
   Device,
   DocumentStyleRepository,
   DocumentsUnitOfWork,
+  SharePointers,
+  ShareRepository,
+  ShareTokens,
   Lease,
   NumberingRepository,
 } from '@hk/core/documents/application';
@@ -9,20 +12,26 @@ import {
   DOCUMENT_ERRORS,
   type DocumentStyle,
   type IssuedNumber,
+  type ShareLink,
+  type SharePointer,
   type Reset,
   type Series,
 } from '@hk/core/documents/domain';
 import {
   ScopedRepository,
+  requireSystemTransaction,
   requireTenantContext,
+  requireTenantTransaction,
   runWithTenantContext,
+  withSystemTransaction,
   withTenantTransaction,
   type Database,
   type Row,
   type TenantTable,
 } from '@hk/platform/db';
 import { DomainError, isDomainError } from '@hk/platform/universal';
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { createHash, randomBytes } from 'node:crypto';
 import type { DocumentsTables } from './schema';
 
 /**
@@ -58,6 +67,10 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
   document_numbers_document_uq: numberTaken,
   document_numbers_number_uq: numberTaken,
   document_numbers_sequence_uq: numberTaken,
+  document_shares_pkey: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The link exists.'),
+  document_share_tokens_pkey: () =>
+    conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The token exists.'),
   document_devices_pkey: () =>
     conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
   document_devices_key_uq: () =>
@@ -469,6 +482,178 @@ export class PgDocumentStyleRepository implements DocumentStyleRepository {
   }
 }
 
+type ShareRow = Row<DocumentsTables['documentShares']>;
+
+const iso = (value: Date | string | null): string | null =>
+  value === null ? null : new Date(value).toISOString();
+
+const linkOf = (row: ShareRow): ShareLink => ({
+  id: row.id,
+  documentType: row.documentType,
+  documentId: row.documentId,
+  createdBy: row.sharedBy,
+  createdAt: iso(row.createdAt) ?? '',
+  revokedAt: iso(row.revokedAt),
+  revokedBy: row.revokedBy,
+  opens: row.opens,
+  lastOpenedAt: iso(row.lastOpenedAt),
+});
+
+/** A business's links, on PostgreSQL. */
+export class PgShareRepository implements ShareRepository {
+  private readonly shares: Rows<DocumentsTables['documentShares']>;
+
+  constructor(tables: DocumentsTables) {
+    this.shares = new Rows(tables.documentShares);
+  }
+
+  insertLink(link: ShareLink): Promise<void> {
+    return writing(async () => {
+      await this.shares.tx.insert(this.shares.it).values({
+        ...this.shares.stamp(),
+        id: link.id,
+        documentType: link.documentType,
+        documentId: link.documentId,
+        sharedBy: link.createdBy,
+        createdAt: new Date(link.createdAt),
+        revokedAt: link.revokedAt === null ? null : new Date(link.revokedAt),
+        revokedBy: link.revokedBy,
+        opens: link.opens,
+        lastOpenedAt:
+          link.lastOpenedAt === null ? null : new Date(link.lastOpenedAt),
+      });
+    });
+  }
+
+  async findLink(linkId: string): Promise<ShareLink | null> {
+    const [row] = await this.shares.all(eq(this.shares.it.id, linkId));
+    return row ? linkOf(row) : null;
+  }
+
+  async listLinks(
+    documentType: string,
+    documentId: string,
+  ): Promise<ShareLink[]> {
+    const table = this.shares.it;
+    const rows = await this.shares.tx
+      .select()
+      .from(table)
+      .where(
+        this.shares.where(
+          and(
+            eq(table.documentType, documentType),
+            eq(table.documentId, documentId),
+          ),
+        ),
+      )
+      .orderBy(asc(table.createdAt), asc(table.id));
+    return (rows as ShareRow[]).map(linkOf);
+  }
+
+  async countActive(documentType: string, documentId: string): Promise<number> {
+    const table = this.shares.it;
+    const [row] = await this.shares.tx
+      .select({ active: count() })
+      .from(table)
+      .where(
+        this.shares.where(
+          and(
+            eq(table.documentType, documentType),
+            eq(table.documentId, documentId),
+            isNull(table.revokedAt),
+          ),
+        ),
+      );
+    return Number(row?.active ?? 0);
+  }
+
+  async revoke(linkId: string, at: string, by: string | null): Promise<void> {
+    const table = this.shares.it;
+    await this.shares.tx
+      .update(table)
+      .set({
+        revokedAt: new Date(at),
+        revokedBy: by,
+        updatedAt: sql`now()`,
+        version: sql`${table.version} + 1`,
+      })
+      .where(
+        this.shares.where(and(eq(table.id, linkId), isNull(table.revokedAt))),
+      );
+  }
+
+  async recordOpen(linkId: string, at: string): Promise<void> {
+    const table = this.shares.it;
+    await this.shares.tx
+      .update(table)
+      .set({ opens: sql`${table.opens} + 1`, lastOpenedAt: new Date(at) })
+      .where(this.shares.where(eq(table.id, linkId)));
+  }
+}
+
+/** Where links' tokens lead, on PostgreSQL: the one global documents table. */
+export class PgSharePointers implements SharePointers {
+  constructor(private readonly tables: DocumentsTables) {}
+
+  async put(pointer: SharePointer): Promise<void> {
+    const { documentShareTokens } = this.tables;
+    // Written in the tenant transaction that stores the link, and only for
+    // that business: a pointer can never lead into another one.
+    const transaction = requireTenantTransaction();
+    const context = requireTenantContext();
+    if (
+      pointer.tenantId !== context.tenantId ||
+      pointer.businessId !== context.businessId
+    ) {
+      throw new DomainError(
+        'DIRECTORY_SCOPE_MISMATCH',
+        'A link pointer can only be written for the business this work is running for.',
+        { kind: 'invariant' },
+      );
+    }
+    await writing(() =>
+      transaction.insert(documentShareTokens).values({
+        tokenHash: pointer.tokenHash,
+        tenantId: pointer.tenantId,
+        businessId: pointer.businessId,
+        linkId: pointer.linkId,
+      }),
+    );
+  }
+
+  async find(tokenHash: string): Promise<SharePointer | null> {
+    const { documentShareTokens } = this.tables;
+    const [row] = await requireSystemTransaction()
+      .select()
+      .from(documentShareTokens)
+      .where(eq(documentShareTokens.tokenHash, tokenHash))
+      .limit(1);
+    return row
+      ? {
+          tokenHash: row.tokenHash,
+          tenantId: row.tenantId,
+          businessId: row.businessId,
+          linkId: row.linkId,
+        }
+      : null;
+  }
+}
+
+/**
+ * Link tokens for production: 256 random bits from the operating system,
+ * in URL-safe base64 after `hkd_`, stored as SHA-256. A plain hash is
+ * enough: there are 2^256 tokens, so it cannot be reversed by trying them.
+ */
+export const createNodeShareTokens = (): ShareTokens => ({
+  generate: () => `hkd_${randomBytes(32).toString('base64url')}`,
+  hash: (token) => createHash('sha256').update(token, 'utf8').digest('hex'),
+});
+
+/**
+ * The documents unit of work on PostgreSQL. `tenant` sets the tenant
+ * context and opens a tenant transaction (or joins the one open for the
+ * same business); `system` opens a transaction with no tenant.
+ */
 export const createPgDocumentsUnitOfWork = (
   database: Database,
 ): DocumentsUnitOfWork => ({
@@ -477,4 +662,5 @@ export const createPgDocumentsUnitOfWork = (
       { tenantId: scope.tenantId, businessId: scope.businessId },
       () => withTenantTransaction(database, action),
     ),
+  system: (action) => withSystemTransaction(database, action),
 });

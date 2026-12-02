@@ -1,7 +1,14 @@
 import {
+  createFakeDocumentSource,
+  createFixedClock,
+  createFixedLayoutProfiles,
+  createLayouts,
+  createSharing,
   LAYOUT_PARITY_TRANSCRIPT,
   NUMBERING_PARITY_TRANSCRIPT,
   documentStyleConformance,
+  shareRepositoryConformance,
+  sharePointerConformance,
   runLayoutParityScenario,
   createFakeDocumentsGate,
   createFixedNumberingProfiles,
@@ -32,9 +39,16 @@ import { sql } from 'drizzle-orm';
 import {
   PgDocumentStyleRepository,
   PgNumberingRepository,
+  PgSharePointers,
+  PgShareRepository,
+  createNodeShareTokens,
   createPgDocumentsUnitOfWork,
 } from './pg-numbering';
-import { documentsTables, type DocumentsTables } from './schema';
+import {
+  DOCUMENTS_GLOBAL_TABLES,
+  documentsTables,
+  type DocumentsTables,
+} from './schema';
 
 /**
  * Document numbering on PostgreSQL. Every id here is invented.
@@ -57,6 +71,8 @@ const TABLES = [
   'document_device_counters',
   'document_leases',
   'document_styles',
+  'document_shares',
+  'document_share_tokens',
 ];
 
 describe('test setup', () => {
@@ -158,6 +174,8 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
         schema.tables,
         createUuidV7Generator(),
       ),
+      shares: new PgShareRepository(schema.tables),
+      pointers: new PgSharePointers(schema.tables),
       unitOfWork: createPgDocumentsUnitOfWork(database),
     };
   });
@@ -181,6 +199,95 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
     ]) {
       it(testCase.name, () => testCase.run(storage));
     }
+  });
+
+  describe('PgShareRepository and PgSharePointers conformance', () => {
+    for (const testCase of [
+      ...shareRepositoryConformance,
+      ...sharePointerConformance,
+    ]) {
+      it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
+  it('makes link tokens of 256 random bits, and stores their SHA-256', () => {
+    const tokens = createNodeShareTokens();
+    const made = new Set(Array.from({ length: 50 }, () => tokens.generate()));
+    expect(made.size).toBe(50);
+    for (const token of made) expect(token).toMatch(/^hkd_[A-Za-z0-9_-]{43}$/);
+    // The standard SHA-256 test vector for "abc".
+    expect(tokens.hash('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(tokens.hash('hkd_x')).not.toBe(tokens.hash('hkd_y'));
+  });
+
+  it('shares a document, opens the link from no business, and stops it once revoked', async () => {
+    const source = createFakeDocumentSource();
+    const sharing = createSharing({
+      ...storage,
+      tokens: createNodeShareTokens(),
+      source,
+      layouts: createLayouts({
+        ...storage,
+        profiles: createFixedLayoutProfiles(),
+        gate: createFakeDocumentsGate(),
+      }),
+      clock: createFixedClock(),
+      newId: createUuidV7Generator(),
+      publicBaseUrl: 'https://app.example',
+    });
+    source.set('sales.invoice', 'doc-1', {
+      content: {
+        documentType: 'sales.invoice',
+        status: 'ISSUED',
+        number: 'INV-000007',
+        provisionalNumber: null,
+        issuedOn: '2026-03-15',
+        dueOn: null,
+        suppliedOn: null,
+        currency: 'XAF',
+        minorUnits: 0,
+        seller: { name: 'Boutique Test', lines: [], registration: {} },
+        buyer: null,
+        lines: [],
+        taxes: [],
+        totals: { net: '0', tax: '0', gross: '0', paid: null, balance: null },
+        notes: null,
+      },
+      locale: 'en',
+      logoSrc: null,
+    });
+    const shared = await sharing.shareDocument({
+      scope: SHOP,
+      actorUserId: null,
+      documentType: 'sales.invoice',
+      documentId: 'doc-1',
+    });
+    const token = shared.url.slice(shared.url.lastIndexOf('/') + 1);
+    expect(await sharing.openShared({ token })).toContain('INV-000007');
+    // The directory holds the hash, never the token.
+    const stored = await schema.admin.query(
+      `select token_hash from ${schema.name}.document_share_tokens`,
+    );
+    expect(stored.rows).toEqual([
+      { token_hash: createNodeShareTokens().hash(token) },
+    ]);
+    await sharing.revokeShare({
+      scope: SHOP,
+      actorUserId: null,
+      linkId: shared.link.id,
+    });
+    expect(await errorOf(() => sharing.openShared({ token }))).toBe(
+      'DOCUMENTS_SHARE_NOT_FOUND',
+    );
+    expect(
+      await sharing.listShares({
+        scope: SHOP,
+        documentType: 'sales.invoice',
+        documentId: 'doc-1',
+      }),
+    ).toMatchObject([{ opens: 1, revokedAt: '2026-03-15T09:00:00.000Z' }]);
   });
 
   describe('PgDocumentStyleRepository conformance', () => {
@@ -287,14 +394,26 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
   });
 
   describe('the tables', () => {
-    it('are behind the tenancy rules, with no exemption', async () => {
-      expect(findTenantSchemaViolations(tablesOf(schema.tables))).toEqual([]);
+    it('are behind the tenancy rules, all but the token directory', async () => {
+      const { documentShareTokens, ...scoped } = schema.tables;
+      expect(findTenantSchemaViolations(tablesOf(scoped))).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
-          exempt: [],
+          exempt: DOCUMENTS_GLOBAL_TABLES.map(
+            (name) => `${schema.name}.${name}`,
+          ),
         }),
       );
       expect(inDatabase).toEqual([]);
+      // The directory is outside them on purpose, and is the only one.
+      expect(DOCUMENTS_GLOBAL_TABLES).toEqual(['document_share_tokens']);
+      expect(
+        new Set(
+          findTenantSchemaViolations(tablesOf({ documentShareTokens })).map(
+            (violation) => violation.table,
+          ),
+        ),
+      ).toEqual(new Set([`${schema.name}.document_share_tokens`]));
     });
 
     it('show a business its own numbering and no other’s, even to raw SQL', async () => {
@@ -303,7 +422,11 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
         insertSeries(SHOP, id(0x5001)),
         insertNumber(id(0xd1)),
       );
-      for (const name of TABLES) {
+      const scopedTables = TABLES.filter(
+        (name) =>
+          !(DOCUMENTS_GLOBAL_TABLES as readonly string[]).includes(name),
+      );
+      for (const name of scopedTables) {
         expect([
           name,
           await inBusiness(DEPOT, sql`select id from ${table(name)}`),

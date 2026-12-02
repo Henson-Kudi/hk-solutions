@@ -5,6 +5,7 @@ import {
   type DocumentStyle,
   type IssuedNumber,
   type Series,
+  type ShareLink,
 } from '@hk/core/documents/domain';
 import { DomainError } from '@hk/platform/universal';
 import {
@@ -25,6 +26,8 @@ import type {
   BusinessScope,
   DocumentStyleRepository,
   DocumentsUnitOfWork,
+  SharePointers,
+  ShareRepository,
   NumberingRepository,
 } from './ports';
 
@@ -38,6 +41,8 @@ import type {
 export interface DocumentsStorageSubject {
   numbering: NumberingRepository;
   styles: DocumentStyleRepository;
+  shares: ShareRepository;
+  pointers: SharePointers;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -596,4 +601,212 @@ export const LAYOUT_PARITY_TRANSCRIPT: readonly string[] = [
   `before: v0 ${DEFAULT_STYLE.accentColour} ${DEFAULT_STYLE.receiptPaper}`,
   'after: v1 #1F6FEB 58mm logo set',
   'rendered: 58mm | provisional number | footer',
+];
+
+const link = (n: number, overrides: Partial<ShareLink> = {}): ShareLink => ({
+  id: id(0x1100 + n),
+  documentType: 'sales.invoice',
+  documentId: id(0xd001),
+  createdBy: id(0xa1),
+  createdAt: `2026-03-15T09:00:0${n}.000Z`,
+  revokedAt: null,
+  revokedBy: null,
+  opens: 0,
+  lastOpenedAt: null,
+  ...overrides,
+});
+
+export const shareRepositoryConformance: readonly DocumentsCase[] = [
+  {
+    name: 'stores links and lists a document’s, oldest first, counting those not revoked',
+    run: async (subject) => {
+      await inA(subject, async () => {
+        // The later id was made first: oldest first is by time, not id.
+        await subject.shares.insertLink(link(1));
+        await subject.shares.insertLink(
+          link(2, { createdAt: '2026-03-15T08:00:00.000Z' }),
+        );
+        await subject.shares.insertLink(link(3, { documentId: id(0xd002) }));
+      });
+      await inA(subject, async () => {
+        expectEqual(
+          await subject.shares.listLinks('sales.invoice', id(0xd001)),
+          [link(2, { createdAt: '2026-03-15T08:00:00.000Z' }), link(1)],
+          'listed',
+        );
+        expectEqual(
+          await subject.shares.findLink(link(3).id),
+          link(3, { documentId: id(0xd002) }),
+          'found',
+        );
+        expectEqual(await subject.shares.findLink(id(0x1199)), null, 'none');
+        expectEqual(
+          await subject.shares.countActive('sales.invoice', id(0xd001)),
+          2,
+          'active',
+        );
+        expectEqual(
+          await subject.shares.countActive('sales.quote', id(0xd001)),
+          0,
+          'another type',
+        );
+      });
+    },
+  },
+  {
+    name: 'revokes a link once, keeping who and when, and counts openings',
+    run: async (subject) => {
+      await inA(subject, () => subject.shares.insertLink(link(1)));
+      await inA(subject, async () => {
+        await subject.shares.revoke(
+          link(1).id,
+          '2026-03-16T10:00:00.000Z',
+          id(0xa2),
+        );
+        await subject.shares.revoke(
+          link(1).id,
+          '2026-03-17T10:00:00.000Z',
+          id(0xa3),
+        );
+      });
+      await inA(subject, async () => {
+        await subject.shares.recordOpen(link(1).id, '2026-03-16T11:00:00.000Z');
+        await subject.shares.recordOpen(link(1).id, '2026-03-16T12:00:00.000Z');
+      });
+      expectEqual(
+        await inA(subject, () => subject.shares.findLink(link(1).id)),
+        link(1, {
+          revokedAt: '2026-03-16T10:00:00.000Z',
+          revokedBy: id(0xa2),
+          opens: 2,
+          lastOpenedAt: '2026-03-16T12:00:00.000Z',
+        }),
+        'revoked and opened',
+      );
+      expectEqual(
+        await inA(subject, () =>
+          subject.shares.countActive('sales.invoice', id(0xd001)),
+        ),
+        0,
+        'none active',
+      );
+    },
+  },
+  {
+    name: 'one business never sees or changes another’s links',
+    run: async (subject) => {
+      await inA(subject, () => subject.shares.insertLink(link(1)));
+      await subject.unitOfWork.tenant(B, async () => {
+        expectEqual(await subject.shares.findLink(link(1).id), null, 'hidden');
+        expectEqual(
+          await subject.shares.listLinks('sales.invoice', id(0xd001)),
+          [],
+          'none listed',
+        );
+        await subject.shares.revoke(
+          link(1).id,
+          '2026-03-16T10:00:00.000Z',
+          null,
+        );
+        await subject.shares.recordOpen(link(1).id, '2026-03-16T10:00:00.000Z');
+      });
+      expectEqual(
+        await inA(subject, () => subject.shares.findLink(link(1).id)),
+        link(1),
+        'untouched',
+      );
+    },
+  },
+];
+
+export const sharePointerConformance: readonly DocumentsCase[] = [
+  {
+    name: 'finds where a token leads, from no business, and nothing for an unknown one',
+    run: async (subject) => {
+      const pointer = {
+        tokenHash: 'hash-1',
+        tenantId: A.tenantId,
+        businessId: A.businessId,
+        linkId: link(1).id,
+      };
+      await inA(subject, async () => {
+        await subject.shares.insertLink(link(1));
+        await subject.pointers.put(pointer);
+      });
+      expectEqual(
+        await subject.unitOfWork.system(() => subject.pointers.find('hash-1')),
+        pointer,
+        'found',
+      );
+      expectEqual(
+        await subject.unitOfWork.system(() => subject.pointers.find('hash-2')),
+        null,
+        'unknown',
+      );
+    },
+  },
+  {
+    name: 'writes a pointer only for the business the work runs for, and one token leads to one link',
+    run: async (subject) => {
+      await expectDomainError(
+        () =>
+          inA(subject, () =>
+            subject.pointers.put({
+              tokenHash: 'hash-1',
+              tenantId: B.tenantId,
+              businessId: B.businessId,
+              linkId: link(1).id,
+            }),
+          ),
+        'DIRECTORY_SCOPE_MISMATCH',
+      );
+      await inA(subject, async () => {
+        await subject.shares.insertLink(link(1));
+        await subject.pointers.put({
+          tokenHash: 'hash-1',
+          tenantId: A.tenantId,
+          businessId: A.businessId,
+          linkId: link(1).id,
+        });
+      });
+      await expectDomainError(
+        () =>
+          subject.unitOfWork.tenant(B, () =>
+            subject.pointers.put({
+              tokenHash: 'hash-1',
+              tenantId: B.tenantId,
+              businessId: B.businessId,
+              linkId: link(2).id,
+            }),
+          ),
+        DOCUMENT_ERRORS.FIELD_INVALID,
+      );
+    },
+  },
+  {
+    name: 'forgets a pointer whose business’s work failed',
+    run: async (subject) => {
+      await expectDomainError(
+        () =>
+          inA(subject, async () => {
+            await subject.shares.insertLink(link(1));
+            await subject.pointers.put({
+              tokenHash: 'hash-1',
+              tenantId: A.tenantId,
+              businessId: A.businessId,
+              linkId: link(1).id,
+            });
+            throw new DomainError('TEST_FAILED_AFTER', 'The rest failed.', {
+              kind: 'invariant',
+            });
+          }),
+        'TEST_FAILED_AFTER',
+      );
+      expectEqual(
+        await subject.unitOfWork.system(() => subject.pointers.find('hash-1')),
+        null,
+        'gone',
+      );
+    },
+  },
 ];

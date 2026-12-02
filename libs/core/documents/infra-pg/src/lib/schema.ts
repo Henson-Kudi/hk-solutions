@@ -4,8 +4,10 @@ import {
   check,
   date,
   foreignKey,
+  index,
   integer,
   text,
+  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -257,6 +259,58 @@ export const documentsTables = (schema: PgSchema) => {
     ],
   );
 
+  const documentShares = schema.table(
+    'document_shares',
+    {
+      ...tenantColumns,
+      documentType: text('document_type').notNull(),
+      documentId: text('document_id').notNull(),
+      /** Who made it; null when a product made it on its own. */
+      sharedBy: uuid('shared_by'),
+      revokedAt: timestamp('revoked_at', { withTimezone: true }),
+      revokedBy: uuid('revoked_by'),
+      /** How many times it was opened. Who opened it is not recorded. */
+      opens: integer('opens').notNull().default(0),
+      lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
+    },
+    (table) => [
+      index('document_shares_document_idx').on(
+        table.businessId,
+        table.documentType,
+        table.documentId,
+      ),
+      check('document_shares_opens', sql`${table.opens} >= 0`),
+      check(
+        'document_shares_document',
+        sql`char_length(${table.documentId}) between 1 and 64`,
+      ),
+      check(
+        'document_shares_revoked',
+        sql`${table.revokedAt} is not null or ${table.revokedBy} is null`,
+      ),
+      ...tenantIsolation('document_shares', table),
+    ],
+  );
+
+  /**
+   * Where each link's token leads. NOT tenant-scoped, on purpose, like
+   * core/identity's invite_tokens: it answers "which business does this
+   * link belong to?", which is asked before anyone knows. It holds the least
+   * that answers it: the token's hash, the business, the link's id. No
+   * document, no customer. The link itself, read inside its business,
+   * decides whether it opens.
+   */
+  const documentShareTokens = schema.table('document_share_tokens', {
+    /** SHA-256 of the token, in hex. One token leads to one link. */
+    tokenHash: text('token_hash').primaryKey(),
+    tenantId: uuid('tenant_id').notNull(),
+    businessId: uuid('business_id').notNull(),
+    linkId: uuid('link_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  });
+
   return {
     documentSeries,
     documentCounters,
@@ -265,7 +319,12 @@ export const documentsTables = (schema: PgSchema) => {
     documentDeviceCounters,
     documentLeases,
     documentStyles,
+    documentShares,
+    documentShareTokens,
   };
 };
+
+/** The documents table outside row-level security, on purpose, and the only one. */
+export const DOCUMENTS_GLOBAL_TABLES = ['document_share_tokens'] as const;
 
 export type DocumentsTables = ReturnType<typeof documentsTables>;
