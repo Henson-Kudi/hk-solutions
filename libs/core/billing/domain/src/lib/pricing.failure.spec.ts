@@ -9,9 +9,8 @@ import { AE_BOOK, CM_BOOK, outcomeOf, valueOf } from './pricing.fixtures';
 
 /**
  * ⚑ Money path: what a business pays (ADR 0046). These tests were written
- * before the code, against the contract in pricing.ts. Each is marked
- * `it.failing` until the implementation PR, which turns it into `it` and
- * changes nothing else here.
+ * before the code, against the contract in pricing.ts (PR #75), and were
+ * not changed when the code was built: only `it.failing` became `it`.
  *
  * Every price is invented.
  */
@@ -19,41 +18,38 @@ import { AE_BOOK, CM_BOOK, outcomeOf, valueOf } from './pricing.fixtures';
 const INVALID = BILLING_ERRORS.FIELD_INVALID;
 
 describe('a quote, worked by hand', () => {
-  it.failing(
-    'charges the base, the products, the bundle and the extras',
-    () => {
-      const quote = valueOf(
-        priceQuote(
-          CM_BOOK,
-          { products: ['pos', 'sales', 'inventory'], cycle: 'monthly' },
-          { users: 10, warehouses: 1, branches: 1 },
-        ),
-      );
-      expect(quote).toEqual({
-        currency: 'XAF',
-        cycle: 'monthly',
-        lines: [
-          { kind: 'base', key: 'base', quantity: 1, amount: '5000' },
-          { kind: 'product', key: 'sales', quantity: 1, amount: '10000' },
-          { kind: 'product', key: 'inventory', quantity: 1, amount: '8000' },
-          { kind: 'product', key: 'pos', quantity: 1, amount: '7000' },
-          // 10% of 10 000 + 8 000 + 7 000.
-          { kind: 'bundle', key: 'retail', quantity: 1, amount: '-2500' },
-          // 3 users included (2 with the base, 1 with POS): 7 extra, the
-          // first 5 at 1 500 and the next 2 at 1 000.
-          { kind: 'extra', key: 'users', quantity: 7, amount: '9500' },
-        ],
-        monthly: '37000',
-        periodMonths: 1,
-        monthsCharged: 1,
-        total: '37000',
-        included: { users: 3, branches: 1, warehouses: 1 },
-        extras: { users: 7 },
-      });
-    },
-  );
+  it('charges the base, the products, the bundle and the extras', () => {
+    const quote = valueOf(
+      priceQuote(
+        CM_BOOK,
+        { products: ['pos', 'sales', 'inventory'], cycle: 'monthly' },
+        { users: 10, warehouses: 1, branches: 1 },
+      ),
+    );
+    expect(quote).toEqual({
+      currency: 'XAF',
+      cycle: 'monthly',
+      lines: [
+        { kind: 'base', key: 'base', quantity: 1, amount: '5000' },
+        { kind: 'product', key: 'sales', quantity: 1, amount: '10000' },
+        { kind: 'product', key: 'inventory', quantity: 1, amount: '8000' },
+        { kind: 'product', key: 'pos', quantity: 1, amount: '7000' },
+        // 10% of 10 000 + 8 000 + 7 000.
+        { kind: 'bundle', key: 'retail', quantity: 1, amount: '-2500' },
+        // 3 users included (2 with the base, 1 with POS): 7 extra, the
+        // first 5 at 1 500 and the next 2 at 1 000.
+        { kind: 'extra', key: 'users', quantity: 7, amount: '9500' },
+      ],
+      monthly: '37000',
+      periodMonths: 1,
+      monthsCharged: 1,
+      total: '37000',
+      included: { users: 3, branches: 1, warehouses: 1 },
+      extras: { users: 7 },
+    });
+  });
 
-  it.failing('charges ten months for a year', () => {
+  it('charges ten months for a year', () => {
     const quote = valueOf(
       priceQuote(CM_BOOK, { products: ['sales'], cycle: 'yearly' }, {}),
     );
@@ -65,7 +61,7 @@ describe('a quote, worked by hand', () => {
     });
   });
 
-  it.failing('charges the base alone when nothing is selected', () => {
+  it('charges the base alone when nothing is selected', () => {
     const quote = valueOf(
       priceQuote(CM_BOOK, { products: [], cycle: 'monthly' }, { users: 2 }),
     );
@@ -76,61 +72,53 @@ describe('a quote, worked by hand', () => {
     expect(quote.extras).toEqual({});
   });
 
-  it.failing(
-    'keeps two decimals in dirhams, and rounds a bundle half up',
-    () => {
-      const quote = valueOf(
+  it('keeps two decimals in dirhams, and rounds a bundle half up', () => {
+    const quote = valueOf(
+      priceQuote(
+        AE_BOOK,
+        { products: ['sales', 'accounting'], cycle: 'monthly' },
+        { users: 3 },
+      ),
+    );
+    // 12.5% of 179.49 is 22.43625: 22.44.
+    expect(quote.lines).toEqual([
+      { kind: 'base', key: 'base', quantity: 1, amount: '49.00' },
+      { kind: 'product', key: 'accounting', quantity: 1, amount: '79.99' },
+      { kind: 'product', key: 'sales', quantity: 1, amount: '99.50' },
+      { kind: 'bundle', key: 'books', quantity: 1, amount: '-22.44' },
+      { kind: 'extra', key: 'users', quantity: 1, amount: '15.25' },
+    ]);
+    expect(quote.monthly).toBe('221.30');
+    expect(
+      valueOf(
         priceQuote(
           AE_BOOK,
-          { products: ['sales', 'accounting'], cycle: 'monthly' },
+          { products: ['sales', 'accounting'], cycle: 'yearly' },
           { users: 3 },
         ),
-      );
-      // 12.5% of 179.49 is 22.43625: 22.44.
-      expect(quote.lines).toEqual([
-        { kind: 'base', key: 'base', quantity: 1, amount: '49.00' },
-        { kind: 'product', key: 'accounting', quantity: 1, amount: '79.99' },
-        { kind: 'product', key: 'sales', quantity: 1, amount: '99.50' },
-        { kind: 'bundle', key: 'books', quantity: 1, amount: '-22.44' },
-        { kind: 'extra', key: 'users', quantity: 1, amount: '15.25' },
-      ]);
-      expect(quote.monthly).toBe('221.30');
-      expect(
-        valueOf(
-          priceQuote(
-            AE_BOOK,
-            { products: ['sales', 'accounting'], cycle: 'yearly' },
-            { users: 3 },
-          ),
-        ).total,
-      ).toBe('2213.00');
-    },
-  );
+      ).total,
+    ).toBe('2213.00');
+  });
 
-  it.failing(
-    'applies two bundles that share no product, and counts a product named twice once',
-    () => {
-      const quote = valueOf(
-        priceQuote(
-          CM_BOOK,
-          {
-            products: ['sales', 'inventory', 'pos', 'hr', 'payroll', 'sales'],
-            cycle: 'monthly',
-          },
-          {},
-        ),
-      );
-      expect(quote.lines.filter((line) => line.kind === 'bundle')).toEqual([
-        { kind: 'bundle', key: 'retail', quantity: 1, amount: '-2500' },
-        { kind: 'bundle', key: 'people', quantity: 1, amount: '-3000' },
-      ]);
-      expect(quote.lines.filter((line) => line.key === 'sales')).toHaveLength(
-        1,
-      );
-    },
-  );
+  it('applies two bundles that share no product, and counts a product named twice once', () => {
+    const quote = valueOf(
+      priceQuote(
+        CM_BOOK,
+        {
+          products: ['sales', 'inventory', 'pos', 'hr', 'payroll', 'sales'],
+          cycle: 'monthly',
+        },
+        {},
+      ),
+    );
+    expect(quote.lines.filter((line) => line.kind === 'bundle')).toEqual([
+      { kind: 'bundle', key: 'retail', quantity: 1, amount: '-2500' },
+      { kind: 'bundle', key: 'people', quantity: 1, amount: '-3000' },
+    ]);
+    expect(quote.lines.filter((line) => line.key === 'sales')).toHaveLength(1);
+  });
 
-  it.failing('lets the first listed of two overlapping bundles win', () => {
+  it('lets the first listed of two overlapping bundles win', () => {
     const book: PriceBook = {
       ...CM_BOOK,
       bundles: [
@@ -150,24 +138,21 @@ describe('a quote, worked by hand', () => {
     ]);
   });
 
-  it.failing(
-    'charges no extra at or below what is included, and ignores a meter the book does not price',
-    () => {
-      const quote = valueOf(
-        priceQuote(
-          CM_BOOK,
-          { products: ['sales'], cycle: 'monthly' },
-          { users: 2, branches: 0, coffee: 99 },
-        ),
-      );
-      expect(quote.lines.filter((line) => line.kind === 'extra')).toEqual([]);
-      expect(quote.extras).toEqual({});
-    },
-  );
+  it('charges no extra at or below what is included, and ignores a meter the book does not price', () => {
+    const quote = valueOf(
+      priceQuote(
+        CM_BOOK,
+        { products: ['sales'], cycle: 'monthly' },
+        { users: 2, branches: 0, coffee: 99 },
+      ),
+    );
+    expect(quote.lines.filter((line) => line.kind === 'extra')).toEqual([]);
+    expect(quote.extras).toEqual({});
+  });
 });
 
 describe('a selection that cannot be quoted', () => {
-  it.failing('names a product the book does not offer', () => {
+  it('names a product the book does not offer', () => {
     expect(
       outcomeOf(
         priceQuote(CM_BOOK, { products: ['crm'], cycle: 'monthly' }, {}),
@@ -175,7 +160,7 @@ describe('a selection that cannot be quoted', () => {
     ).toBe(BILLING_ERRORS.PRODUCT_NOT_OFFERED);
   });
 
-  it.failing('lacks a product another one needs', () => {
+  it('lacks a product another one needs', () => {
     expect(
       outcomeOf(
         priceQuote(
@@ -192,36 +177,27 @@ describe('a selection that cannot be quoted', () => {
     ).toBe(BILLING_ERRORS.REQUIREMENT_MISSING);
   });
 
-  it.failing(
-    'has a cycle HK does not offer, or usage that is not a whole number from zero',
-    () => {
-      const quoteWith = (cycle: string, usage: Record<string, unknown>) =>
-        outcomeOf(
-          priceQuote(
-            CM_BOOK,
-            { products: ['sales'], cycle: cycle as 'monthly' },
-            usage as Record<string, number>,
-          ),
-        );
-      expect(quoteWith('weekly', {})).toBe(`${INVALID} cycle invalid`);
-      for (const users of [
-        -1,
-        2.5,
-        '3',
-        Number.NaN,
-        Number.POSITIVE_INFINITY,
-      ]) {
-        expect([users, quoteWith('monthly', { users })]).toEqual([
-          users,
-          `${INVALID} usage invalid`,
-        ]);
-      }
-    },
-  );
+  it('has a cycle HK does not offer, or usage that is not a whole number from zero', () => {
+    const quoteWith = (cycle: string, usage: Record<string, unknown>) =>
+      outcomeOf(
+        priceQuote(
+          CM_BOOK,
+          { products: ['sales'], cycle: cycle as 'monthly' },
+          usage as Record<string, number>,
+        ),
+      );
+    expect(quoteWith('weekly', {})).toBe(`${INVALID} cycle invalid`);
+    for (const users of [-1, 2.5, '3', Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect([users, quoteWith('monthly', { users })]).toEqual([
+        users,
+        `${INVALID} usage invalid`,
+      ]);
+    }
+  });
 });
 
 describe('a price book', () => {
-  it.failing('is accepted as written, and read back the same', () => {
+  it('is accepted as written, and read back the same', () => {
     expect(valueOf(parsePriceBook(CM_BOOK))).toEqual(CM_BOOK);
     expect(valueOf(parsePriceBook(AE_BOOK))).toEqual(AE_BOOK);
   });
@@ -249,7 +225,7 @@ describe('a price book', () => {
     return outcomeOf(parsePriceBook(book));
   };
 
-  it.failing.each([
+  it.each([
     [
       'a price with decimals in francs',
       (b: Draft) => (b.base.monthly = '5000.50'),
@@ -370,7 +346,7 @@ describe('a price book', () => {
     expect(refused(change)).toBe(`${INVALID} ${reason}`);
   });
 
-  it.failing('is refused when it is not an object at all', () => {
+  it('is refused when it is not an object at all', () => {
     for (const input of [null, 'book', 42, []]) {
       expect(outcomeOf(parsePriceBook(input))).toBe(`${INVALID} book invalid`);
     }
@@ -385,7 +361,7 @@ describe('the days left of a period', () => {
     daysInPeriod: number,
   ) => prorate({ amount, currency, daysLeft, daysInPeriod });
 
-  it.failing('are charged in proportion, never rounding up', () => {
+  it('are charged in proportion, never rounding up', () => {
     // 10 000 × 20 ÷ 30 is 6 666.67: 6 666 francs.
     expect(valueOf(part('10000', 'XAF', 20, 30))).toBe('6666');
     // 100.00 × 10 ÷ 31 is 32.258: 32.25 dirhams.
@@ -393,14 +369,14 @@ describe('the days left of a period', () => {
     expect(valueOf(part('1', 'XAF', 29, 30))).toBe('0');
   });
 
-  it.failing('are everything on the first day and nothing on the last', () => {
+  it('are everything on the first day and nothing on the last', () => {
     expect(valueOf(part('10000', 'XAF', 30, 30))).toBe('10000');
     expect(valueOf(part('10000', 'XAF', 0, 30))).toBe('0');
     expect(valueOf(part('99.99', 'AED', 365, 365))).toBe('99.99');
     expect(valueOf(part('0', 'XAF', 15, 30))).toBe('0');
   });
 
-  it.failing('are refused when the days or the amount make no sense', () => {
+  it('are refused when the days or the amount make no sense', () => {
     for (const [daysLeft, daysInPeriod] of [
       [31, 30],
       [-1, 30],
