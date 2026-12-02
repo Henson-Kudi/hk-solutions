@@ -1,4 +1,9 @@
-import { Money } from '@hk/platform/universal';
+import {
+  Money,
+  daysInMonth,
+  localDateParts,
+  toLocalDate,
+} from '@hk/platform/universal';
 import fc from 'fast-check';
 import { CM_BOOK, valueOf } from './pricing.fixtures';
 import {
@@ -23,45 +28,38 @@ const instants = fc
   .integer({ min: Date.UTC(2024, 0, 1), max: Date.UTC(2035, 0, 1) })
   .map((time) => new Date(time).toISOString());
 
-const daysIn = (year: number, month: number): number =>
-  new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+const ZONES = fc.constantFrom('UTC', 'Africa/Douala', 'Asia/Dubai');
+
+/** The date of an instant in a time zone. */
+const dateIn = (instant: string, timeZone: string) =>
+  localDateParts(toLocalDate(new Date(instant), timeZone));
 
 describe('every period', () => {
   it.failing(
-    'ends on its anchor day, or the month’s last, at the same time of day',
+    'ends on its anchor day, or the month’s last, in the business’s time zone, a whole number of days later',
     () => {
       fc.assert(
         fc.property(
           instants,
           fc.integer({ min: 1, max: 31 }),
           fc.constantFrom('monthly' as const, 'yearly' as const),
-          (startsAt, anchorDay, cycle) => {
-            const start = new Date(startsAt);
-            const end = new Date(
-              valueOf(periodEndOf({ startsAt, cycle, anchorDay })),
+          ZONES,
+          (startsAt, anchorDay, cycle, timeZone) => {
+            const endsAt = valueOf(
+              periodEndOf({ startsAt, cycle, anchorDay, timeZone }),
             );
-            const months =
-              (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
-              end.getUTCMonth() -
-              start.getUTCMonth();
-            expect(months).toBe(cycle === 'monthly' ? 1 : 12);
-            expect(end.getUTCDate()).toBe(
-              Math.min(
-                anchorDay,
-                daysIn(end.getUTCFullYear(), end.getUTCMonth()),
-              ),
+            const start = dateIn(startsAt, timeZone);
+            const end = dateIn(endsAt, timeZone);
+            expect((end.year - start.year) * 12 + end.month - start.month).toBe(
+              cycle === 'monthly' ? 1 : 12,
             );
-            expect([
-              end.getUTCHours(),
-              end.getUTCMinutes(),
-              end.getUTCSeconds(),
-              end.getUTCMilliseconds(),
-            ]).toEqual([
-              start.getUTCHours(),
-              start.getUTCMinutes(),
-              start.getUTCSeconds(),
-              start.getUTCMilliseconds(),
-            ]);
+            expect(end.day).toBe(
+              Math.min(anchorDay, daysInMonth(end.year, end.month)),
+            );
+            const elapsed =
+              new Date(endsAt).getTime() - new Date(startsAt).getTime();
+            expect(elapsed % DAY).toBe(0);
+            expect(elapsed).toBeGreaterThan(0);
           },
         ),
         RUNS,
@@ -70,15 +68,20 @@ describe('every period', () => {
   );
 
   it.failing(
-    'makes twelve months the same as one year, whatever the day',
+    'makes twelve months the same as one year, whatever the day and the time zone',
     () => {
       fc.assert(
-        fc.property(instants, (startsAt) => {
-          const anchorDay = new Date(startsAt).getUTCDate();
+        fc.property(instants, ZONES, (startsAt, timeZone) => {
+          const anchorDay = dateIn(startsAt, timeZone).day;
           let end = startsAt;
           for (let month = 0; month < 12; month += 1) {
             const next = valueOf(
-              periodEndOf({ startsAt: end, cycle: 'monthly', anchorDay }),
+              periodEndOf({
+                startsAt: end,
+                cycle: 'monthly',
+                anchorDay,
+                timeZone,
+              }),
             );
             expect(new Date(next).getTime()).toBeGreaterThan(
               new Date(end).getTime(),
@@ -86,7 +89,9 @@ describe('every period', () => {
             end = next;
           }
           expect(end).toBe(
-            valueOf(periodEndOf({ startsAt, cycle: 'yearly', anchorDay })),
+            valueOf(
+              periodEndOf({ startsAt, cycle: 'yearly', anchorDay, timeZone }),
+            ),
           );
         }),
         RUNS,

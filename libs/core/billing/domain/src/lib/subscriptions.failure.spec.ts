@@ -26,7 +26,7 @@ import {
  * `it.failing` until the implementation PR, which turns it into `it` and
  * changes nothing else here.
  *
- * Every price and id is invented. Times are UTC.
+ * Every price and id is invented.
  */
 
 const INVALID = SUBSCRIPTION_ERRORS.FIELD_INVALID;
@@ -54,7 +54,8 @@ describe('when a period ends', () => {
     startsAt: string,
     cycle: 'monthly' | 'yearly',
     anchorDay: number,
-  ) => valueOf(periodEndOf({ startsAt, cycle, anchorDay }));
+    timeZone = 'UTC',
+  ) => valueOf(periodEndOf({ startsAt, cycle, anchorDay, timeZone }));
 
   it.failing('is the same day next month, at the same time', () => {
     expect(endOf('2026-03-15T08:00:00.000Z', 'monthly', 15)).toBe(
@@ -98,12 +99,44 @@ describe('when a period ends', () => {
     );
   });
 
+  it.failing('counts days in the business’s own time zone, not in UTC', () => {
+    // Half past midnight on 15 March in Douala (UTC+1) is still the 14th in
+    // UTC. The period ends at half past midnight on 15 April in Douala.
+    expect(
+      endOf('2026-03-14T23:30:00.000Z', 'monthly', 15, 'Africa/Douala'),
+    ).toBe('2026-04-14T23:30:00.000Z');
+    // The same instant counted in UTC is the 14th: anchored on the 15th it
+    // would end on 15 April, a day later.
+    expect(endOf('2026-03-14T23:30:00.000Z', 'monthly', 15, 'UTC')).toBe(
+      '2026-04-15T23:30:00.000Z',
+    );
+    // 01:00 on 31 January in Dubai (UTC+4) is 21:00 on the 30th in UTC.
+    // Anchored on the 31st, it ends on 28 February in Dubai.
+    expect(endOf('2026-01-30T21:00:00.000Z', 'monthly', 31, 'Asia/Dubai')).toBe(
+      '2026-02-27T21:00:00.000Z',
+    );
+    // New Year's Eve at 23:30 UTC is already 1 January in Douala.
+    expect(
+      endOf('2026-12-31T23:30:00.000Z', 'yearly', 1, 'Africa/Douala'),
+    ).toBe('2027-12-31T23:30:00.000Z');
+  });
+
   it.failing(
-    'is refused for a start, cycle or anchor day that makes no sense',
+    'is refused for a start, cycle, anchor day or time zone that makes no sense',
     () => {
-      const refused = (startsAt: string, cycle: string, anchorDay: number) =>
+      const refused = (
+        startsAt: string,
+        cycle: string,
+        anchorDay: number,
+        timeZone = 'UTC',
+      ) =>
         outcomeOf(
-          periodEndOf({ startsAt, cycle: cycle as 'monthly', anchorDay }),
+          periodEndOf({
+            startsAt,
+            cycle: cycle as 'monthly',
+            anchorDay,
+            timeZone,
+          }),
         );
       expect(refused('soon', 'monthly', 15)).toBe(
         `${INVALID} startsAt invalid`,
@@ -115,6 +148,11 @@ describe('when a period ends', () => {
         expect(refused('2026-03-15T08:00:00.000Z', 'monthly', anchorDay)).toBe(
           `${INVALID} anchorDay invalid`,
         );
+      }
+      for (const timeZone of ['Mars/Phobos', '', 'UTC+1 please']) {
+        expect(
+          refused('2026-03-15T08:00:00.000Z', 'monthly', 15, timeZone),
+        ).toBe(`${INVALID} timeZone invalid`);
       }
     },
   );
@@ -209,6 +247,7 @@ describe('paying for the next period', () => {
       current: CM_BOOK_V2,
       usage: {},
       policy: POLICY,
+      timeZone: 'UTC',
       ...change,
     });
 
@@ -365,6 +404,44 @@ describe('paying for the next period', () => {
         .total,
     ).toBe('26000');
   });
+
+  it.failing(
+    'takes its day of the month from the business’s own time zone',
+    () => {
+      // 00:30 on 25 May in Douala is 23:30 on the 24th in UTC.
+      const plan = valueOf(
+        renew('2026-05-24T23:30:00.000Z', { timeZone: 'Africa/Douala' }),
+      );
+      expect(plan.timing.kind).toBe('restart');
+      expect(plan.subscription).toMatchObject({
+        anchorDay: 25,
+        period: {
+          startsAt: '2026-05-24T23:30:00.000Z',
+          endsAt: '2026-06-24T23:30:00.000Z',
+        },
+      });
+      // A trial ending at 23:00 UTC on 30 March ends on the 31st in Douala.
+      const afterTrial = valueOf(
+        renew('2026-03-20T10:00:00.000Z', {
+          subscription: subscription({ period: null, anchorDay: 1 }),
+          trialEndsAt: '2026-03-30T23:00:00.000Z',
+          timeZone: 'Africa/Douala',
+        }),
+      );
+      expect(afterTrial.subscription).toMatchObject({
+        anchorDay: 31,
+        period: {
+          startsAt: '2026-03-30T23:00:00.000Z',
+          endsAt: '2026-04-29T23:00:00.000Z',
+        },
+      });
+      expect(
+        outcomeOf(
+          renew('2026-04-14T09:00:00.000Z', { timeZone: 'Mars/Phobos' }),
+        ),
+      ).toBe(`${INVALID} timeZone invalid`);
+    },
+  );
 
   describe('for the first time, after a trial', () => {
     const trialing = subscription({ period: null, anchorDay: 1 });

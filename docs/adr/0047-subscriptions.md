@@ -24,7 +24,12 @@ nothing, and took effect at once.
 - **The day is the subscription's anchor day**, 1 to 31, from its first paid period. A month
   without it uses its last day, and the next month goes back to the anchor: anchored on the 31st,
   it renews on 31 January, 28 February, 31 March, 30 April.
-- **Times are UTC.**
+- **Days are counted in the business's own time zone** (decided by Henson), an IANA name such
+  as `Africa/Douala`. A business in Douala that pays at half past midnight on the 15th renews on
+  the 15th, whatever the date is in UTC then.
+- **The end is the start moved by the whole days between the two dates**, so it falls at the same
+  time of day. Where clocks change for summer time, the local time of day may differ by that
+  change. Neither Cameroon nor the UAE changes its clocks.
 
 ### A payment renews, or restarts (decided by Henson)
 
@@ -84,6 +89,8 @@ and write the entitlement claims come next.
     in it.
 - **The tests were checked against a scratch implementation** kept outside the repository, under
   Node and the Hermes configuration.
+- **A business's time zone is not recorded anywhere yet.** The functions take it as an input. The
+  use cases will read it from the business, defaulting from its country pack: owed with them.
 - **Not decided here:**
   - what happens to a period already paid when HK's grace setting changes (nothing: a period's
     dates are stored);

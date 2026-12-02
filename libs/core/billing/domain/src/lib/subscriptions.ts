@@ -17,8 +17,12 @@ import type { BillingCycle, PriceBook, Quote, UsageCounts } from './pricing';
  * costs. Storing it, taking the money (core/payments) and writing the
  * entitlement claims (ADR 0045) belong to the use cases.
  *
- * Every instant is ISO 8601 in UTC. Every amount is a decimal string in
- * the currency's minor units.
+ * Every instant is ISO 8601. Days of the month are counted in the
+ * BUSINESS'S OWN TIME ZONE (decided by Henson): a business in Douala that
+ * pays at half past midnight on the 15th renews on the 15th, whatever the
+ * date is in UTC then. The zone is an IANA name, "Africa/Douala", given by
+ * the caller. Every amount is a decimal string in the currency's minor
+ * units.
  */
 
 export const SUBSCRIPTION_ERRORS = {
@@ -60,8 +64,9 @@ export interface Subscription {
   products: readonly ProductKey[];
   cycle: BillingCycle;
   /**
-   * The day of the month the subscription renews on, 1 to 31, from its
-   * first paid period. A shorter month uses its last day.
+   * The day of the month the subscription renews on, 1 to 31, in the
+   * business's time zone, from its first paid period. A shorter month uses
+   * its last day.
    */
   anchorDay: number;
   /** Null until the first payment: the business is on trials only. */
@@ -88,19 +93,26 @@ const notImplemented = <T>(): Result<T> =>
 
 /**
  * When a period that starts at `startsAt` ends: the same day of the next
- * month, or of the next year, at the same time of day.
+ * month, or of the next year, in the business's time zone.
  *
- * - The day is `anchorDay`; a month without it uses its last day
- *   (anchored on the 31st: 31 Jan, 28 or 29 Feb, 31 Mar, 30 Apr).
+ * - The start's date is taken in `timeZone`. The end is on `anchorDay` of
+ *   the next month (or of the same month next year); a month without that
+ *   day uses its last (anchored on the 31st: 31 Jan, 28 or 29 Feb, 31 Mar,
+ *   30 Apr).
  * - A year from 29 February ends on 28 February, unless that year has a
  *   29th.
+ * - The end is the start moved by the whole days between the two dates,
+ *   so it falls at the same time of day. (Where clocks change for summer
+ *   time, the local time of day may differ by that change.)
  * - Refused when `startsAt` is not an instant, the cycle is not one HK
- *   offers, or `anchorDay` is not a whole number from 1 to 31.
+ *   offers, `anchorDay` is not a whole number from 1 to 31, or `timeZone`
+ *   is not an IANA time zone.
  */
 export const periodEndOf: (input: {
   startsAt: string;
   cycle: BillingCycle;
   anchorDay: number;
+  timeZone: string;
 }) => Result<string> = () => notImplemented();
 
 /** What a payment is: the next period of the same subscription, or a new start. */
@@ -112,7 +124,8 @@ export interface PaymentTiming {
    * `restart`  paid after the grace, or with no period before: the period
    *            starts when it is paid. It is not a renewal: the CURRENT
    *            price book applies, not the version held (decided by
-   *            Henson), and the anchor day becomes the day it is paid.
+   *            Henson), and the anchor day becomes the day it is paid, in
+   *            the business's time zone.
    */
   kind: 'renewal' | 'restart';
   startsAt: string;
@@ -160,7 +173,7 @@ export interface RenewalPlan {
  *   due stays pending.
  * - On a restart the anchor day becomes the day of `paidAt`. On the first
  *   payment of a subscription that had a trial, it is the day the trial
- *   ended.
+ *   ended. Both are days in `timeZone`.
  * - The period runs from the timing's start to `periodEndOf` it.
  * - Usage is charged as `priceQuote` does: extras past what is included.
  * - Refused (BILLING_SUBSCRIPTION_CANCELLED) for a cancelled subscription
@@ -179,6 +192,8 @@ export const planRenewal: (input: {
   current: PriceBook;
   usage: UsageCounts;
   policy: BillingPolicy;
+  /** The business's time zone: "Africa/Douala". */
+  timeZone: string;
 }) => Result<RenewalPlan> = () => notImplemented();
 
 /** What adding something mid-period costs now. */
