@@ -10,9 +10,9 @@ import {
   type ChainHead,
   type JsonObject,
 } from '@hk/core/audit/domain';
-import { requireSystemTransaction } from '@hk/platform/db';
+import { requireSystemTransaction, takeAdvisoryLock } from '@hk/platform/db';
 import { DomainError } from '@hk/platform/universal';
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import type { AccountAuditEventsTable } from './account-schema';
 
 /**
@@ -66,9 +66,7 @@ export class PgAccountAuditStore implements AuditStore {
     // One writer at a time per account, until this transaction ends, so two
     // transactions cannot read the same head and both claim the next place.
     // The lock is per account: one person's sign-in never waits on another's.
-    await transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`audit:account:${userId}`}, 0))`,
-    );
+    await takeAdvisoryLock(transaction, this.table, `audit:account:${userId}`);
     const head = await this.head(scope);
     const event = seal(head);
 

@@ -9,8 +9,9 @@ import {
   type StepUpSubject,
 } from '@hk/core/identity/domain';
 import {
-  ScopedRepository,
   requireTenantContext,
+  ScopedRepository,
+  takeAdvisoryLock,
   type Row,
 } from '@hk/platform/db';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -144,9 +145,7 @@ class AttemptRows extends ScopedRepository<AttemptsTable> {
     // itself, within its business. It is held until the transaction ends:
     // attempts that arrive together are counted one after the other.
     const name = `identity:step-up:${context.businessId}:${subject.kind}:${subject.id}`;
-    await this.transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
-    );
+    await takeAdvisoryLock(this.transaction, this.table, name);
     const rows = await this.transaction
       .select()
       .from(this.table)
