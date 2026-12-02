@@ -13,9 +13,8 @@ import { valueOf } from './pricing.fixtures';
 
 /**
  * ⚑ Money path: rules that hold for EVERY price book, selection and usage
- * (ADR 0046), checked on generated cases. Written before the code; each
- * is `it.failing` until the implementation PR turns it into `it` and
- * changes nothing else here.
+ * (ADR 0046), checked on generated cases. Written before the code (PR #75)
+ * and not changed when it was built: only `it.failing` became `it`.
  *
  * Amounts are compared as Money, never as JS numbers.
  */
@@ -131,41 +130,38 @@ const quoteOf = (
 const RUNS = { numRuns: 300 };
 
 describe('every quote', () => {
-  it.failing(
-    'adds up: the lines make the month, the month makes the total, and nothing is negative or fractional',
-    () => {
-      fc.assert(
-        fc.property(
-          cases,
-          fc.constantFrom('monthly' as const, 'yearly' as const),
-          (each, cycle) => {
-            const quote = quoteOf(each, { cycle });
-            expect(
-              sum(quote.lines.map((line) => line.amount)).equals(
-                xaf(quote.monthly),
-              ),
-            ).toBe(true);
-            expect(
-              xaf(quote.monthly)
-                .times(String(quote.monthsCharged))
-                .equals(xaf(quote.total)),
-            ).toBe(true);
-            expect(xaf(quote.total).isNegative()).toBe(false);
-            for (const amount of [
-              quote.monthly,
-              quote.total,
-              ...quote.lines.map((line) => line.amount),
-            ]) {
-              expect(amount).toMatch(/^-?\d+$/);
-            }
-          },
-        ),
-        RUNS,
-      );
-    },
-  );
+  it('adds up: the lines make the month, the month makes the total, and nothing is negative or fractional', () => {
+    fc.assert(
+      fc.property(
+        cases,
+        fc.constantFrom('monthly' as const, 'yearly' as const),
+        (each, cycle) => {
+          const quote = quoteOf(each, { cycle });
+          expect(
+            sum(quote.lines.map((line) => line.amount)).equals(
+              xaf(quote.monthly),
+            ),
+          ).toBe(true);
+          expect(
+            xaf(quote.monthly)
+              .times(String(quote.monthsCharged))
+              .equals(xaf(quote.total)),
+          ).toBe(true);
+          expect(xaf(quote.total).isNegative()).toBe(false);
+          for (const amount of [
+            quote.monthly,
+            quote.total,
+            ...quote.lines.map((line) => line.amount),
+          ]) {
+            expect(amount).toMatch(/^-?\d+$/);
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
 
-  it.failing('is the same whatever order the products are named in', () => {
+  it('is the same whatever order the products are named in', () => {
     fc.assert(
       fc.property(cases, (each) => {
         expect(
@@ -176,27 +172,24 @@ describe('every quote', () => {
     );
   });
 
-  it.failing(
-    'counts as extra exactly what is past the included, and charges nothing below it',
-    () => {
-      fc.assert(
-        fc.property(cases, (each) => {
-          const quote = quoteOf(each);
-          const included = quote.included['users'] ?? 0;
-          const extra = Math.max(0, each.users - included);
-          expect(quote.extras['users'] ?? 0).toBe(extra);
-          const line = quote.lines.find(
-            (candidate) => candidate.kind === 'extra',
-          );
-          expect(line?.quantity ?? 0).toBe(extra);
-          if (extra === 0) expect(line).toBeUndefined();
-        }),
-        RUNS,
-      );
-    },
-  );
+  it('counts as extra exactly what is past the included, and charges nothing below it', () => {
+    fc.assert(
+      fc.property(cases, (each) => {
+        const quote = quoteOf(each);
+        const included = quote.included['users'] ?? 0;
+        const extra = Math.max(0, each.users - included);
+        expect(quote.extras['users'] ?? 0).toBe(extra);
+        const line = quote.lines.find(
+          (candidate) => candidate.kind === 'extra',
+        );
+        expect(line?.quantity ?? 0).toBe(extra);
+        if (extra === 0) expect(line).toBeUndefined();
+      }),
+      RUNS,
+    );
+  });
 
-  it.failing('never costs less for using more', () => {
+  it('never costs less for using more', () => {
     fc.assert(
       fc.property(cases, fc.integer({ min: 0, max: 50 }), (each, more) => {
         const fewer = xaf(quoteOf(each).total);
@@ -207,7 +200,7 @@ describe('every quote', () => {
     );
   });
 
-  it.failing('never costs less for adding a product, bundle or not', () => {
+  it('never costs less for adding a product, bundle or not', () => {
     fc.assert(
       fc.property(cases, (each) => {
         const offered = Object.keys(each.book.products) as ProductKey[];
@@ -227,26 +220,23 @@ describe('every quote', () => {
     );
   });
 
-  it.failing(
-    'charges for a year the months the book says, and never more than twelve',
-    () => {
-      fc.assert(
-        fc.property(cases, (each) => {
-          const monthly = quoteOf(each);
-          const yearly = quoteOf(each, { cycle: 'yearly' });
-          expect(yearly.periodMonths).toBe(12);
-          expect(yearly.monthsCharged).toBe(each.book.yearlyMonthsCharged);
-          expect(yearly.monthly).toBe(monthly.monthly);
-          expect(
-            xaf(yearly.total).compare(xaf(monthly.monthly).times('12')),
-          ).toBeLessThanOrEqual(0);
-        }),
-        RUNS,
-      );
-    },
-  );
+  it('charges for a year the months the book says, and never more than twelve', () => {
+    fc.assert(
+      fc.property(cases, (each) => {
+        const monthly = quoteOf(each);
+        const yearly = quoteOf(each, { cycle: 'yearly' });
+        expect(yearly.periodMonths).toBe(12);
+        expect(yearly.monthsCharged).toBe(each.book.yearlyMonthsCharged);
+        expect(yearly.monthly).toBe(monthly.monthly);
+        expect(
+          xaf(yearly.total).compare(xaf(monthly.monthly).times('12')),
+        ).toBeLessThanOrEqual(0);
+      }),
+      RUNS,
+    );
+  });
 
-  it.failing('takes off for a bundle no more than its products cost', () => {
+  it('takes off for a bundle no more than its products cost', () => {
     fc.assert(
       fc.property(cases, (each) => {
         const quote = quoteOf(each);
@@ -299,7 +289,7 @@ describe('every part of a period', () => {
   ): Money =>
     xaf(valueOf(prorate({ amount, currency: 'XAF', daysLeft, daysInPeriod })));
 
-  it.failing('is between nothing and the whole, in whole francs', () => {
+  it('is between nothing and the whole, in whole francs', () => {
     fc.assert(
       fc.property(periods, ({ amount, daysLeft, daysInPeriod }) => {
         const owed = part(amount, daysLeft, daysInPeriod);
@@ -311,7 +301,7 @@ describe('every part of a period', () => {
     );
   });
 
-  it.failing('is the whole for every day, and never less for more days', () => {
+  it('is the whole for every day, and never less for more days', () => {
     fc.assert(
       fc.property(periods, ({ amount, daysLeft, daysInPeriod }) => {
         expect(
@@ -329,21 +319,18 @@ describe('every part of a period', () => {
     );
   });
 
-  it.failing(
-    'never charges two halves more than the whole, nor loses more than a franc',
-    () => {
-      fc.assert(
-        fc.property(periods, ({ amount, daysLeft, daysInPeriod }) => {
-          const both = part(amount, daysLeft, daysInPeriod).plus(
-            part(amount, daysInPeriod - daysLeft, daysInPeriod),
-          );
-          expect(both.compare(xaf(amount))).toBeLessThanOrEqual(0);
-          expect(xaf(amount).minus(both).compare(xaf('1'))).toBeLessThanOrEqual(
-            0,
-          );
-        }),
-        RUNS,
-      );
-    },
-  );
+  it('never charges two halves more than the whole, nor loses more than a franc', () => {
+    fc.assert(
+      fc.property(periods, ({ amount, daysLeft, daysInPeriod }) => {
+        const both = part(amount, daysLeft, daysInPeriod).plus(
+          part(amount, daysInPeriod - daysLeft, daysInPeriod),
+        );
+        expect(both.compare(xaf(amount))).toBeLessThanOrEqual(0);
+        expect(xaf(amount).minus(both).compare(xaf('1'))).toBeLessThanOrEqual(
+          0,
+        );
+      }),
+      RUNS,
+    );
+  });
 });
