@@ -1,11 +1,18 @@
-import type { ProductKey } from '@hk/contracts/product-manifest';
-import type {
-  BillingCycle,
-  PriceBook,
-  Quote,
-  UsageCounts,
+import { PRODUCT_KEYS, type ProductKey } from '@hk/contracts/product-manifest';
+import {
+  BILLING_ERRORS,
+  parsePriceBook,
+  priceQuote,
+  type BillingCycle,
+  type PriceBook,
+  type Quote,
+  type UsageCounts,
 } from '@hk/core/billing/domain';
-import { DomainError } from '@hk/platform/universal';
+import {
+  DomainError,
+  type DomainErrorKind,
+  type Result,
+} from '@hk/platform/universal';
 import type {
   Actor,
   BillingAudit,
@@ -25,9 +32,8 @@ import type {
  * Billing's use cases, part 1 (ADR 0049): HK's price books, quotes, and
  * starting a subscription. ⚑ Money path.
  *
- * THIS FILE IS THE CONTRACT ONLY. Every use case rejects with
- * BILLING_NOT_IMPLEMENTED until the implementation PR, which makes the
- * tests in billing.failure.spec.ts pass without changing them.
+ * The rules were fixed, with their tests, before this code: see
+ * billing.failure.spec.ts.
  */
 export const BILLING_USE_CASES = {
   publishPriceBook: { name: 'core.billing.publish_price_book', offline: false },
@@ -42,7 +48,6 @@ export const BILLING_USE_CASES = {
 } as const;
 
 export const BILLING_APP_ERRORS = {
-  NOT_IMPLEMENTED: 'BILLING_NOT_IMPLEMENTED',
   ACCESS_DENIED: 'BILLING_ACCESS_DENIED',
   /** No price book is published for the country. */
   PRICE_BOOK_NOT_FOUND: 'BILLING_PRICE_BOOK_NOT_FOUND',
@@ -168,20 +173,238 @@ export interface BillingService {
   getSubscription(input: InBusiness): Promise<StoredSubscription | null>;
 }
 
-const notImplemented = (): Promise<never> =>
-  Promise.reject(
-    new DomainError(BILLING_APP_ERRORS.NOT_IMPLEMENTED, 'Not built yet.', {
-      kind: 'invariant',
-    }),
-  );
+const failure = (
+  code: string,
+  message: string,
+  kind: DomainErrorKind,
+  details?: Record<string, string | number | boolean | null>,
+): DomainError => new DomainError(code, message, { kind, details });
 
-export const createBilling: (
-  options: BillingOptions,
-) => BillingService = () => ({
-  publishPriceBook: notImplemented,
-  currentPriceBook: notImplemented,
-  quoteFor: notImplemented,
-  quote: notImplemented,
-  startSubscription: notImplemented,
-  getSubscription: notImplemented,
-});
+const valueOf = <T>(result: Result<T>): T => {
+  if (!result.ok) throw result.error;
+  return result.value;
+};
+
+export const createBilling = (options: BillingOptions): BillingService => {
+  const {
+    priceBooks,
+    subscriptions,
+    profiles,
+    usage,
+    trials,
+    unitOfWork,
+    newId,
+    audit,
+  } = options;
+
+  const denied = (): DomainError =>
+    failure(
+      BILLING_APP_ERRORS.ACCESS_DENIED,
+      'You do not have access to do this.',
+      'forbidden',
+    );
+
+  const need = (actor: Actor, permission: string): void => {
+    if (!actor.isOwner && !actor.permissions.includes(permission))
+      throw denied();
+  };
+
+  /** The book a tenant starts on: its negotiated one, else the country's public one. */
+  const currentBook = (
+    country: string,
+    tenantId: string | null,
+  ): Promise<PriceBook> =>
+    unitOfWork.system(async () => {
+      const book =
+        (tenantId === null
+          ? null
+          : await priceBooks.latestBook(country, tenantId)) ??
+        (await priceBooks.latestBook(country, null));
+      if (!book) {
+        throw failure(
+          BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
+          'No price book is published for this country.',
+          'not-found',
+        );
+      }
+      return book;
+    });
+
+  const profileOf = async (scope: BusinessScope) => {
+    const profile = await unitOfWork.tenant(scope, () =>
+      profiles.profileOf(scope),
+    );
+    if (!profile) {
+      throw failure(
+        BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
+        'There is no such business.',
+        'not-found',
+      );
+    }
+    return profile;
+  };
+
+  return {
+    publishPriceBook: async ({ staff, book: input }) => {
+      if (!staff.permissions.includes(BILLING_STAFF_PERMISSIONS.priceBooks)) {
+        throw denied();
+      }
+      const book = valueOf(parsePriceBook(input));
+      const currencies = await profiles.currenciesOf(book.country);
+      if (!currencies.includes(book.currency)) {
+        throw failure(
+          BILLING_ERRORS.FIELD_INVALID,
+          'A field is not valid.',
+          'validation',
+          {
+            field: 'currency',
+            reason: 'not_the_countrys',
+          },
+        );
+      }
+      return unitOfWork.system(async () => {
+        const latest = await priceBooks.latestBook(book.country, book.tenantId);
+        if (book.version !== (latest?.version ?? 0) + 1) {
+          throw failure(
+            BILLING_ERRORS.FIELD_INVALID,
+            'A field is not valid.',
+            'validation',
+            {
+              field: 'version',
+              reason: 'not_next',
+            },
+          );
+        }
+        await priceBooks.insertBook(book);
+        await audit?.record({
+          scope: null,
+          actorId: staff.staffId,
+          action: 'create',
+          entityType: 'core.price_book',
+          entityId: book.id,
+          // Where it applies, never its prices: they are in the book itself.
+          details: {
+            country: book.country,
+            currency: book.currency,
+            version: book.version,
+            tenantId: book.tenantId,
+          },
+        });
+        return book;
+      });
+    },
+
+    currentPriceBook: ({ country, tenantId }) => currentBook(country, tenantId),
+
+    quoteFor: async ({ country, products, cycle, usage: counts }) =>
+      valueOf(
+        priceQuote(
+          await currentBook(country, null),
+          { products, cycle },
+          counts,
+        ),
+      ),
+
+    quote: async ({ scope, actor, products, cycle }) => {
+      need(actor, BILLING_PERMISSIONS.view);
+      const profile = await profileOf(scope);
+      const held = await unitOfWork.tenant(scope, () =>
+        subscriptions.getSubscription(),
+      );
+      const onBook = held
+        ? await unitOfWork.system(() =>
+            priceBooks.findBook(held.subscription.priceBookId),
+          )
+        : null;
+      const book =
+        onBook ?? (await currentBook(profile.country, scope.tenantId));
+      return valueOf(
+        priceQuote(book, { products, cycle }, await usage.counts(scope)),
+      );
+    },
+
+    startSubscription: async ({ scope, actor, products, cycle }) => {
+      need(actor, BILLING_PERMISSIONS.manage);
+      const profile = await profileOf(scope);
+      const existing = await unitOfWork.tenant(scope, () =>
+        subscriptions.getSubscription(),
+      );
+      if (existing) {
+        throw failure(
+          BILLING_APP_ERRORS.SUBSCRIPTION_EXISTS,
+          'The business already has a subscription.',
+          'conflict',
+        );
+      }
+      const book = await currentBook(profile.country, scope.tenantId);
+      // Checked as a quote is, before anything is written.
+      valueOf(priceQuote(book, { products, cycle }, {}));
+      const chosen = new Set<ProductKey>(products);
+      const ordered = PRODUCT_KEYS.filter((product) => chosen.has(product));
+
+      return unitOfWork.tenant(scope, async () => {
+        const trialled: string[] = [];
+        let trialEndsAt: string | null = null;
+        if (book.trialDays > 0) {
+          const wanted: {
+            product: string;
+            included: Readonly<Record<string, number>>;
+          }[] = [
+            { product: 'core', included: book.base.included },
+            ...ordered.map((product) => ({
+              product,
+              included: book.products[product]?.included ?? {},
+            })),
+          ];
+          for (const each of wanted) {
+            const trial = await trials.startTrial({
+              scope,
+              product: each.product,
+              days: book.trialDays,
+              included: each.included,
+            });
+            if (trial.started) {
+              trialled.push(each.product);
+              trialEndsAt = trial.endsAt;
+            }
+          }
+        }
+        const stored: StoredSubscription = {
+          subscription: {
+            id: newId(),
+            priceBookId: book.id,
+            priceBookVersion: book.version,
+            products: ordered,
+            cycle,
+            anchorDay: 1,
+            period: null,
+            pending: { removeProducts: [], cycle: null, priceBook: null },
+            cancelled: false,
+          },
+          trialEndsAt,
+          version: 1,
+        };
+        await subscriptions.insertSubscription(stored);
+        await audit?.record({
+          scope,
+          actorId: actor.userId,
+          action: 'create',
+          entityType: 'core.subscription',
+          entityId: stored.subscription.id,
+          details: {
+            priceBookId: book.id,
+            priceBookVersion: book.version,
+            products: ordered.join(','),
+            cycle,
+          },
+        });
+        return { stored, trialled };
+      });
+    },
+
+    getSubscription: async ({ scope, actor }) => {
+      need(actor, BILLING_PERMISSIONS.view);
+      return unitOfWork.tenant(scope, () => subscriptions.getSubscription());
+    },
+  };
+};

@@ -3,9 +3,10 @@
 What a business pays. ⚑ Money path: tests are written and merged before the code. ADR 0046 has the
 pricing decisions, ADR 0047 the subscription ones and ADR 0048 the charge ones.
 
-| Lib                       | Runs on  | Holds                                               |
-| ------------------------- | -------- | --------------------------------------------------- |
-| `@hk/core/billing/domain` | anywhere | Price books, `priceQuote`, `prorate`, subscriptions |
+| Lib                            | Runs on    | Holds                                                                                   |
+| ------------------------------ | ---------- | --------------------------------------------------------------------------------------- |
+| `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                     |
+| `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; ports, in-memory storage |
 
 ## A quote
 
@@ -53,8 +54,24 @@ const settlement = settleCharge({ charge, payment: { amount, currency, receivedA
 
 ADR 0048 has the decisions.
 
+## The use cases
+
+```ts
+const billing = createBilling({ priceBooks, subscriptions, profiles, usage, trials, unitOfWork, clock, newId, audit });
+
+await billing.publishPriceBook({ staff, book }); // HK's staff: versions in order, never edited
+const quote = await billing.quote({ scope, actor, products, cycle }); // from the book the business is on
+const { stored, trialled } = await billing.startSubscription({ scope, actor, products, cycle });
+```
+
+- **Nothing here works offline.** A price, a selection and a subscription are decided on the server.
+- **`billing:manage` is the owner's alone by default.** `billing:view` is the manager's and the
+  accountant's too.
+
+ADR 0049 has the decisions.
+
 ## Still to come
 
-The use cases: storing price books, subscriptions, charges and credit, recording each business's
-time zone, and writing entitlement claims when a charge is paid. Then collecting the money through
+Charges and payments as use cases (issuing a charge, confirming a payment, writing entitlement
+claims), then changes to a subscription, then PostgreSQL storage. Then collecting the money through
 core/payments (plan row 7.1).
