@@ -9,7 +9,13 @@ import { BILLING_APP_ERRORS } from './billing';
 import type {
   BillingUnitOfWork,
   BusinessScope,
+  ChargeRepository,
+  CreditEntry,
+  CreditLedger,
+  PaymentLog,
+  PaymentRecord,
   PriceBookStore,
+  StoredCharge,
   StoredSubscription,
   SubscriptionRepository,
 } from './ports';
@@ -22,6 +28,9 @@ import type {
 export interface BillingStorageSubject {
   priceBooks: PriceBookStore;
   subscriptions: SubscriptionRepository;
+  charges: ChargeRepository;
+  credit: CreditLedger;
+  payments: PaymentLog;
   unitOfWork: BillingUnitOfWork;
 }
 
@@ -278,6 +287,271 @@ export const subscriptionRepositoryConformance: readonly BillingCase[] = [
         await unitOfWork.tenant(A, () => subscriptions.getSubscription()),
         null,
         'gone',
+      );
+    },
+  },
+];
+
+const charge = (
+  n: number,
+  overrides: Partial<StoredCharge['charge']> = {},
+): StoredCharge => ({
+  charge: {
+    id: id(0xc400 + n),
+    kind: 'renewal',
+    currency: 'XAF',
+    amount: '23000',
+    creditApplied: '0',
+    due: '23000',
+    status: 'OPEN',
+    collection: 'manual',
+    issuedAt: `2026-04-0${n}T08:00:00.000Z`,
+    expiresAt: '2026-04-22T08:00:00.000Z',
+    paidAt: null,
+    ...overrides,
+  },
+  terms: {
+    priceBookId: 'book-1',
+    priceBookVersion: 1,
+    products: ['sales'],
+    cycle: 'monthly',
+    usage: { users: 3 },
+    quote: {
+      currency: 'XAF',
+      cycle: 'monthly',
+      lines: [{ kind: 'base', key: 'base', quantity: 1, amount: '23000' }],
+      monthly: '23000',
+      periodMonths: 1,
+      monthsCharged: 1,
+      total: '23000',
+      included: { users: 2 },
+      extras: { users: 1 },
+    },
+  },
+});
+
+export const chargeRepositoryConformance: readonly BillingCase[] = [
+  {
+    name: 'keeps charges with their terms, lists them newest first, and finds the open one',
+    run: async ({ charges, unitOfWork }) => {
+      const paid = charge(1, {
+        status: 'PAID',
+        paidAt: '2026-04-02T08:00:00.000Z',
+      });
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(paid);
+        await charges.insertCharge(charge(2));
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          await charges.listCharges(),
+          [charge(2), paid],
+          'newest first',
+        );
+        expectEqual(await charges.findCharge(paid.charge.id), paid, 'found');
+        expectEqual(await charges.findCharge(id(0xc499)), null, 'none');
+        expectEqual(await charges.findOpenCharge(), charge(2), 'the open one');
+      });
+      await expectDomainError(
+        () => unitOfWork.tenant(A, () => charges.insertCharge(charge(2))),
+        'BILLING_FIELD_INVALID',
+      );
+    },
+  },
+  {
+    name: 'saves how a charge stands, and nothing else about it',
+    run: async ({ charges, unitOfWork }) => {
+      await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
+      await unitOfWork.tenant(A, () =>
+        charges.saveCharge({
+          ...charge(1).charge,
+          status: 'PAID',
+          paidAt: '2026-04-05T08:00:00.000Z',
+          // Not saved: an issued amount never changes.
+          amount: '1',
+          due: '1',
+        }),
+      );
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          await charges.findCharge(charge(1).charge.id),
+          charge(1, { status: 'PAID', paidAt: '2026-04-05T08:00:00.000Z' }),
+          'paid, as issued',
+        );
+        expectEqual(await charges.findOpenCharge(), null, 'none open');
+      });
+    },
+  },
+  {
+    name: 'one business never sees or changes another’s charges',
+    run: async ({ charges, unitOfWork }) => {
+      await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
+      await unitOfWork.tenant(B, async () => {
+        expectEqual(await charges.listCharges(), [], 'none');
+        expectEqual(
+          await charges.findCharge(charge(1).charge.id),
+          null,
+          'hidden',
+        );
+        expectEqual(await charges.findOpenCharge(), null, 'none open');
+        await charges.saveCharge({ ...charge(1).charge, status: 'CANCELLED' });
+      });
+      expectEqual(
+        await unitOfWork.tenant(A, () => charges.findOpenCharge()),
+        charge(1),
+        'untouched',
+      );
+    },
+  },
+];
+
+const entry = (
+  n: number,
+  amount: string,
+  overrides: Partial<CreditEntry> = {},
+): CreditEntry => ({
+  id: id(0xce00 + n),
+  currency: 'XAF',
+  amount,
+  reason: 'payment_credited',
+  chargeId: id(0xc401),
+  paymentId: `payment-${n}`,
+  at: `2026-04-0${n}T08:00:00.000Z`,
+  ...overrides,
+});
+
+export const creditLedgerConformance: readonly BillingCase[] = [
+  {
+    name: 'adds its lines up into a balance per currency, and lists them oldest first',
+    run: async ({ credit, unitOfWork }) => {
+      expectEqual(
+        await unitOfWork.tenant(A, () => credit.balance('XAF')),
+        '0',
+        'nothing yet',
+      );
+      const lines = [
+        entry(1, '23000'),
+        entry(2, '-5000', { reason: 'credit_applied', paymentId: null }),
+        entry(3, '120.50', { currency: 'AED' }),
+      ];
+      await unitOfWork.tenant(A, async () => {
+        for (const line of lines) await credit.addEntry(line);
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(await credit.balance('XAF'), '18000', 'francs');
+        expectEqual(await credit.balance('AED'), '120.5', 'dirhams');
+        expectEqual(await credit.listEntries(), lines, 'lines');
+      });
+    },
+  },
+  {
+    name: 'never goes below zero, and takes a line once',
+    run: async ({ credit, unitOfWork }) => {
+      await unitOfWork.tenant(A, () => credit.addEntry(entry(1, '5000')));
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, () =>
+            credit.addEntry(entry(2, '-5001', { reason: 'credit_applied' })),
+          ),
+        'BILLING_FIELD_INVALID',
+      );
+      await expectDomainError(
+        () => unitOfWork.tenant(A, () => credit.addEntry(entry(1, '1'))),
+        'BILLING_FIELD_INVALID',
+      );
+      await unitOfWork.tenant(A, () =>
+        credit.addEntry(entry(3, '-5000', { reason: 'credit_applied' })),
+      );
+      expectEqual(
+        await unitOfWork.tenant(A, () => credit.balance('XAF')),
+        '0',
+        'used up',
+      );
+    },
+  },
+  {
+    name: 'keeps each business’s credit apart, and forgets what a failed unit of work added',
+    run: async ({ credit, unitOfWork }) => {
+      await unitOfWork.tenant(A, () => credit.addEntry(entry(1, '5000')));
+      expectEqual(
+        await unitOfWork.tenant(B, () => credit.balance('XAF')),
+        '0',
+        'another business',
+      );
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, async () => {
+            await credit.addEntry(entry(2, '1000'));
+            throw new DomainError('TEST_FAILED_AFTER', 'The rest failed.', {
+              kind: 'invariant',
+            });
+          }),
+        'TEST_FAILED_AFTER',
+      );
+      expectEqual(
+        await unitOfWork.tenant(A, () => credit.balance('XAF')),
+        '5000',
+        'unchanged',
+      );
+    },
+  },
+];
+
+const payment = (overrides: Partial<PaymentRecord> = {}): PaymentRecord => ({
+  paymentId: 'payment-1',
+  chargeId: id(0xc401),
+  amount: '23000',
+  currency: 'XAF',
+  receivedAt: '2026-04-05T08:00:00.000Z',
+  outcome: 'paid',
+  reason: null,
+  ...overrides,
+});
+
+export const paymentLogConformance: readonly BillingCase[] = [
+  {
+    name: 'records a payment once, and finds it by its id',
+    run: async ({ payments, unitOfWork }) => {
+      expectEqual(
+        await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
+        null,
+        'not yet',
+      );
+      await unitOfWork.tenant(A, () => payments.insertPayment(payment()));
+      expectEqual(
+        await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
+        payment(),
+        'found',
+      );
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, () =>
+            payments.insertPayment(
+              payment({
+                amount: '1',
+                outcome: 'credited',
+                reason: 'amount_mismatch',
+              }),
+            ),
+          ),
+        'BILLING_FIELD_INVALID',
+      );
+    },
+  },
+  {
+    name: 'keeps each business’s payments apart',
+    run: async ({ payments, unitOfWork }) => {
+      await unitOfWork.tenant(A, () => payments.insertPayment(payment()));
+      await unitOfWork.tenant(B, async () => {
+        expectEqual(await payments.findPayment('payment-1'), null, 'hidden');
+        await payments.insertPayment(
+          payment({ outcome: 'credited', reason: 'expired' }),
+        );
+      });
+      expectEqual(
+        await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
+        payment(),
+        'untouched',
       );
     },
   },

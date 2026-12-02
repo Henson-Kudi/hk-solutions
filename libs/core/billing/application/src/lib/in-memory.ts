@@ -1,16 +1,24 @@
 import type { PriceBook, UsageCounts } from '@hk/core/billing/domain';
-import { DomainError } from '@hk/platform/universal';
+import { Decimal, DomainError } from '@hk/platform/universal';
 import { BILLING_APP_ERRORS } from './billing';
 import type {
   BillingAudit,
   BillingAuditEvent,
   BillingClock,
+  BillingPolicyReader,
   BillingUnitOfWork,
   BusinessProfile,
   BusinessProfiles,
   BusinessScope,
+  ChargeRepository,
+  CreditEntry,
+  CreditLedger,
+  PaymentLog,
+  PaymentRecord,
   PriceBookStore,
+  StoredCharge,
   StoredSubscription,
+  SubscriptionClaims,
   SubscriptionRepository,
   TrialStarter,
   UsageReader,
@@ -24,15 +32,26 @@ import type {
 const keyOf = (scope: BusinessScope): string =>
   `${scope.tenantId}/${scope.businessId}`;
 
+/** Everything billing keeps for one business. */
+interface Book {
+  subscription: StoredSubscription | null;
+  charges: StoredCharge[];
+  credit: CreditEntry[];
+  payments: PaymentRecord[];
+}
+
 export interface InMemoryBillingStore {
   priceBooks: PriceBookStore;
   subscriptions: SubscriptionRepository;
+  charges: ChargeRepository;
+  credit: CreditLedger;
+  payments: PaymentLog;
   unitOfWork: BillingUnitOfWork;
 }
 
 export const createInMemoryBillingStore = (): InMemoryBillingStore => {
   let books: PriceBook[] = [];
-  let held: Record<string, StoredSubscription> = {};
+  let held: Record<string, Book> = {};
   let place: BusinessScope | null = null;
   let inSystem = false;
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -44,12 +63,19 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     });
   const conflict = (code: string, message: string): DomainError =>
     new DomainError(code, message, { kind: 'conflict' });
+  const taken = (what: string): DomainError =>
+    conflict('BILLING_FIELD_INVALID', `The ${what} exists.`);
   const system = (what: string): void => {
     if (!inSystem) throw outside(what);
   };
-  const tenant = (what: string): string => {
+  const here = (what: string): Book => {
     if (!place) throw outside(what);
-    return keyOf(place);
+    return (held[keyOf(place)] ??= {
+      subscription: null,
+      charges: [],
+      credit: [],
+      payments: [],
+    });
   };
 
   const priceBooks: PriceBookStore = {
@@ -87,28 +113,115 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
   };
 
   const subscriptions: SubscriptionRepository = {
-    getSubscription: async () => copy(held[tenant('getSubscription')] ?? null),
+    getSubscription: async () => copy(here('getSubscription').subscription),
     insertSubscription: async (stored) => {
-      const key = tenant('insertSubscription');
-      if (held[key]) {
+      const book = here('insertSubscription');
+      if (book.subscription) {
         throw conflict(
           BILLING_APP_ERRORS.SUBSCRIPTION_EXISTS,
           'The business already has a subscription.',
         );
       }
-      held[key] = copy(stored);
+      book.subscription = copy(stored);
     },
     saveSubscription: async (stored) => {
-      const key = tenant('saveSubscription');
-      if (held[key]?.version !== stored.version) {
+      const book = here('saveSubscription');
+      if (book.subscription?.version !== stored.version) {
         throw conflict(
           BILLING_APP_ERRORS.CHANGED_MEANWHILE,
           'Someone else changed it first.',
         );
       }
-      const saved = { ...copy(stored), version: stored.version + 1 };
-      held[key] = saved;
-      return copy(saved);
+      book.subscription = { ...copy(stored), version: stored.version + 1 };
+      return copy(book.subscription);
+    },
+  };
+
+  const charges: ChargeRepository = {
+    insertCharge: async (stored) => {
+      const book = here('insertCharge');
+      if (book.charges.some((other) => other.charge.id === stored.charge.id)) {
+        throw taken('charge');
+      }
+      book.charges.push(copy(stored));
+    },
+    findCharge: async (chargeId) =>
+      copy(
+        here('findCharge').charges.find(
+          (each) => each.charge.id === chargeId,
+        ) ?? null,
+      ),
+    findOpenCharge: async () =>
+      copy(
+        here('findOpenCharge').charges.find(
+          (each) => each.charge.status === 'OPEN',
+        ) ?? null,
+      ),
+    saveCharge: async (charge) => {
+      const stored = here('saveCharge').charges.find(
+        (each) => each.charge.id === charge.id,
+      );
+      if (stored) {
+        // Only how it stands: its amounts and terms never change.
+        stored.charge.status = charge.status;
+        stored.charge.paidAt = charge.paidAt;
+      }
+    },
+    listCharges: async () =>
+      copy(
+        [...here('listCharges').charges].sort((a, b) =>
+          a.charge.issuedAt === b.charge.issuedAt
+            ? a.charge.id < b.charge.id
+              ? 1
+              : -1
+            : a.charge.issuedAt < b.charge.issuedAt
+              ? 1
+              : -1,
+        ),
+      ),
+  };
+
+  const balanceOf = (
+    entries: readonly CreditEntry[],
+    currency: string,
+  ): Decimal =>
+    Decimal.sum(
+      entries
+        .filter((entry) => entry.currency === currency)
+        .map((entry) => entry.amount),
+    );
+
+  const credit: CreditLedger = {
+    balance: async (currency) =>
+      balanceOf(here('balance').credit, currency).toString(),
+    addEntry: async (entry) => {
+      const book = here('addEntry');
+      if (book.credit.some((other) => other.id === entry.id)) {
+        throw taken('credit line');
+      }
+      if (
+        balanceOf(book.credit, entry.currency).plus(entry.amount).isNegative()
+      ) {
+        throw conflict('BILLING_FIELD_INVALID', 'Credit cannot go below zero.');
+      }
+      book.credit.push(copy(entry));
+    },
+    listEntries: async () => copy(here('listEntries').credit),
+  };
+
+  const payments: PaymentLog = {
+    findPayment: async (paymentId) =>
+      copy(
+        here('findPayment').payments.find(
+          (record) => record.paymentId === paymentId,
+        ) ?? null,
+      ),
+    insertPayment: async (record) => {
+      const book = here('insertPayment');
+      if (book.payments.some((other) => other.paymentId === record.paymentId)) {
+        throw taken('payment');
+      }
+      book.payments.push(copy(record));
     },
   };
 
@@ -152,7 +265,7 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     },
   };
 
-  return { priceBooks, subscriptions, unitOfWork };
+  return { priceBooks, subscriptions, charges, credit, payments, unitOfWork };
 };
 
 /** Businesses and their countries FOR TESTS. */
@@ -199,14 +312,13 @@ export const createFakeTrialStarter = (
         throw new DomainError(
           'TEST_TRIAL_FAILED',
           'The trial could not start.',
-          {
-            kind: 'invariant',
-          },
+          { kind: 'invariant' },
         );
       }
       asked.push({ product, days, included: { ...included } });
-      if (options.tried?.includes(product))
+      if (options.tried?.includes(product)) {
         return { started: false, endsAt: null };
+      }
       return {
         started: true,
         endsAt: new Date(
@@ -216,6 +328,45 @@ export const createFakeTrialStarter = (
     },
   };
 };
+
+/**
+ * Entitlement claims FOR TESTS: it records what a paid subscription was
+ * given, and throws the next time when told to.
+ */
+export const createRecordingClaims = (): SubscriptionClaims & {
+  written: Parameters<SubscriptionClaims['setSubscription']>[0][];
+  failNext(): void;
+} => {
+  const written: Parameters<SubscriptionClaims['setSubscription']>[0][] = [];
+  let failing = false;
+  return {
+    written,
+    failNext: () => {
+      failing = true;
+    },
+    setSubscription: async (input) => {
+      if (failing) {
+        failing = false;
+        throw new DomainError(
+          'TEST_CLAIMS_FAILED',
+          'The claims could not be written.',
+          { kind: 'invariant' },
+        );
+      }
+      written.push(JSON.parse(JSON.stringify(input)) as typeof input);
+    },
+  };
+};
+
+/** HK's settings FOR TESTS. */
+export const createFixedBillingPolicy = (
+  policy = {
+    graceDays: 7,
+    priceMoveNoticeDays: 30,
+    renewalLeadDays: 7,
+    chargeValidDays: 7,
+  },
+): BillingPolicyReader => ({ policy: async () => policy });
 
 /** A clock FOR TESTS that moves only when told. */
 export const createFixedBillingClock = (

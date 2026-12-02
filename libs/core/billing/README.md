@@ -70,8 +70,28 @@ const { stored, trialled } = await billing.startSubscription({ scope, actor, pro
 
 ADR 0049 has the decisions.
 
+## Charges and payments (the contract; the code follows)
+
+```ts
+const charging = createCharging({ ...storage, claims, profiles, usage, policy, clock, newId, audit });
+
+const { charge, terms } = await charging.issuePeriodCharge({ scope }); // or the one already open
+const done = await charging.confirmPayment({ scope, chargeId, paymentId, amount, currency, receivedAt });
+// done.record.outcome: 'paid' (period and entitlements written) or 'credited' (with the reason)
+await charging.sweepCharges({ scope }); // expires an open charge whose time has passed
+const account = await charging.getAccount({ scope, actor }); // subscription, open charge, credit
+```
+
+- **A charge carries its terms.** A payment applies them and works nothing out again.
+- **A payment is counted once**, by its id from core/payments.
+- **Money and access are one unit of work**: the charge, the period, the entitlement claims and the
+  payment's record are all written, or none is.
+- **Credit is a list of lines**, each with its reason. The balance is their sum.
+
+ADR 0050 has the decisions. Until the implementation PR, every use case rejects with
+`BILLING_NOT_IMPLEMENTED`.
+
 ## Still to come
 
-Charges and payments as use cases (issuing a charge, confirming a payment, writing entitlement
-claims), then changes to a subscription, then PostgreSQL storage. Then collecting the money through
-core/payments (plan row 7.1).
+The code for charges and payments, then changes to a subscription, then PostgreSQL storage. Then
+collecting the money through core/payments (plan row 7.1).
