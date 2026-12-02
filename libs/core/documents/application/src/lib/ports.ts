@@ -3,6 +3,7 @@ import type {
   DocumentStyle,
   IssuedNumber,
   LegalRule,
+  PaperSize,
   PrintRule,
   Series,
   ShareLink,
@@ -197,6 +198,20 @@ export interface DocumentSource {
     documentType: string,
     documentId: string,
   ): Promise<SourcedDocument | null>;
+}
+
+/**
+ * Turns a document's HTML page into a PDF. On the server, Gotenberg in its
+ * own container. Rejects with DOCUMENTS_PDF_UNAVAILABLE (retry later) or
+ * DOCUMENTS_PDF_FAILED (retrying will not help). Making a PDF changes
+ * nothing, so a retry after a timeout is safe.
+ */
+export interface PdfRenderer {
+  /**
+   * `paper` is the page's paper: A4 takes the page's own size; a receipt
+   * is one page of the roll's width, as long as the receipt.
+   */
+  htmlToPdf(html: string, paper: PaperSize): Promise<Uint8Array>;
 }
 
 export interface DocumentsClock {

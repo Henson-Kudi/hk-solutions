@@ -593,7 +593,7 @@ export const runLayoutParityScenario = async (
   return [
     `before: v${before.version} ${before.accentColour} ${before.receiptPaper}`,
     `after: v${after.version} ${after.accentColour} ${after.receiptPaper} logo ${after.logoFileId === null ? 'none' : 'set'}`,
-    `rendered: ${html.includes('size: 58mm auto') ? '58mm' : 'other'} | ${html.includes('POS-D01-000001') ? 'provisional number' : 'no number'} | ${html.includes('Merci de votre visite<br>À bientôt') ? 'footer' : 'no footer'}`,
+    `rendered: ${html.includes('data-paper="58mm"') ? '58mm' : 'other'} | ${html.includes('POS-D01-000001') ? 'provisional number' : 'no number'} | ${html.includes('Merci de votre visite<br>À bientôt') ? 'footer' : 'no footer'}`,
   ];
 };
 

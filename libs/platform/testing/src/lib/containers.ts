@@ -149,3 +149,71 @@ export const acquireObjectStore = async (): Promise<
 /** True when an object store is configured or may be started. */
 export const objectStoreAvailable = (): boolean =>
   Boolean(process.env['HK_TEST_S3_ENDPOINT']) || containersEnabled();
+
+/**
+ * Gotenberg: Chromium behind an HTTP API, turning HTML into PDF. Pinned by
+ * digest (8.40.0) so every run uses the same browser.
+ */
+export const GOTENBERG_IMAGE =
+  'gotenberg/gotenberg@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996';
+const GOTENBERG_PORT = 3000;
+
+/**
+ * How HK runs Gotenberg, in tests as in deploy/compose (ADR 0043): no
+ * JavaScript, no address outside the page reachable, no downloads, no
+ * webhooks, and no LibreOffice, which HK does not use.
+ */
+export const GOTENBERG_COMMAND = [
+  'gotenberg',
+  '--chromium-disable-javascript',
+  '--chromium-deny-public-ips',
+  '--chromium-deny-private-ips',
+  '--api-disable-download-from',
+  '--webhook-disable',
+  '--libreoffice-disable-routes',
+] as const;
+
+/** A Gotenberg to test against. */
+export interface StartedGotenberg {
+  /** For example "http://127.0.0.1:3000". */
+  url: string;
+  /** Stops and removes the container. A no-op for a server this helper did not start. */
+  stop(): Promise<void>;
+}
+
+/** Starts Gotenberg in a container, locked down as in production. Needs a running Docker daemon. */
+export const startGotenbergContainer = async (
+  image = GOTENBERG_IMAGE,
+): Promise<StartedGotenberg> => {
+  const { GenericContainer, Wait } = await import('testcontainers');
+  const container = await new GenericContainer(image)
+    .withCommand([...GOTENBERG_COMMAND])
+    .withExposedPorts(GOTENBERG_PORT)
+    .withWaitStrategy(
+      Wait.forHttp('/health', GOTENBERG_PORT).forStatusCode(200),
+    )
+    .start();
+  return {
+    url: `http://${container.getHost()}:${container.getMappedPort(GOTENBERG_PORT)}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+};
+
+/**
+ * A Gotenberg to test against: the one at HK_TEST_GOTENBERG_URL when set
+ * (see `pnpm infra:up`), otherwise a new container when HK_TEST_CONTAINERS=1,
+ * otherwise undefined, in which case the caller skips its tests.
+ */
+export const acquireGotenberg = async (): Promise<
+  StartedGotenberg | undefined
+> => {
+  const url = process.env['HK_TEST_GOTENBERG_URL'];
+  if (url) return { url, stop: async () => undefined };
+  return containersEnabled() ? startGotenbergContainer() : undefined;
+};
+
+/** True when a Gotenberg is configured or may be started. */
+export const gotenbergAvailable = (): boolean =>
+  Boolean(process.env['HK_TEST_GOTENBERG_URL']) || containersEnabled();

@@ -65,6 +65,30 @@ services:
     ports:
       - '127.0.0.1:${HK_S3_PORT:-9090}:9090'
 
+  # Gotenberg turns document pages into PDFs (ADR 0043). Run locked down,
+  # as in tests (GOTENBERG_COMMAND in libs/platform/testing): no JavaScript,
+  # no address outside the page, no downloads, no webhooks, no LibreOffice.
+  gotenberg:
+    image: gotenberg/gotenberg@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    restart: unless-stopped
+    command:
+      [
+        'gotenberg',
+        '--chromium-disable-javascript',
+        '--chromium-deny-public-ips',
+        '--chromium-deny-private-ips',
+        '--api-disable-download-from',
+        '--webhook-disable',
+        '--libreoffice-disable-routes',
+      ]
+    ports:
+      - '127.0.0.1:${HK_GOTENBERG_PORT:-30100}:3000'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
 volumes:
   postgres-data:
   redis-data:

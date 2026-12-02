@@ -1,12 +1,13 @@
 # core/documents
 
-Numbering documents, laying them out, and sharing them. ADR 0040 covers numbering, ADR 0041 layouts, and ADR 0042 share links.
+Numbering documents, laying them out, and sharing them. ADR 0040 covers numbering, ADR 0041 layouts, ADR 0042 share links, and ADR 0043 PDFs.
 
-| Lib                              | Runs on    | Holds                                                                                |
-| -------------------------------- | ---------- | ------------------------------------------------------------------------------------ |
-| `@hk/core/documents/domain`      | anywhere   | Number formats, device numbers, the content model, the HTML renderer                 |
-| `@hk/core/documents/application` | anywhere   | `createNumbering`, `createLayouts`, ports, in-memory store, conformance              |
-| `@hk/core/documents/infra-pg`    | the server | The numbering and style tables, `PgNumberingRepository`, `PgDocumentStyleRepository` |
+| Lib                                  | Runs on    | Holds                                                                                |
+| ------------------------------------ | ---------- | ------------------------------------------------------------------------------------ |
+| `@hk/core/documents/domain`          | anywhere   | Number formats, device numbers, the content model, the HTML renderer                 |
+| `@hk/core/documents/application`     | anywhere   | `createNumbering`, `createLayouts`, ports, in-memory store, conformance              |
+| `@hk/core/documents/infra-gotenberg` | the server | `createGotenbergPdfRenderer`: PDFs from Gotenberg                                    |
+| `@hk/core/documents/infra-pg`        | the server | The numbering and style tables, `PgNumberingRepository`, `PgDocumentStyleRepository` |
 
 ## Numbering
 
@@ -63,3 +64,18 @@ const html = await sharing.openShared({ token }); // public: no business, no sig
   documents that are gone or back to a draft.
 - **`document_share_tokens` is the one documents table outside row-level security.** It holds only
   the token's hash, the business and the link.
+
+## PDFs
+
+```ts
+const pdfs = createPdfs({ layouts, sharing, renderer: createGotenbergPdfRenderer({ url }) });
+
+const bytes = await pdfs.renderPdf({ scope, content, locale: 'fr', logoSrc });
+const shared = await pdfs.openSharedPdf({ token }); // public, like openShared
+```
+
+- **A PDF is made from the same page**: A4 at its own size; a receipt one page of the roll's width.
+- **It is made when asked, never stored.**
+- **Failures say whether to retry:** `DOCUMENTS_PDF_UNAVAILABLE` (`retry: later`) or
+  `DOCUMENTS_PDF_FAILED` (`retry: never`).
+- **Gotenberg runs locked down in its own container:** `pnpm infra:up` starts it on 127.0.0.1:30100.

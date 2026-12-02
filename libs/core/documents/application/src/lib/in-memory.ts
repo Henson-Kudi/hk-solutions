@@ -1,8 +1,10 @@
 import {
   DOCUMENT_ERRORS,
+  pdfFailure,
   type DocumentStyle,
   type IssuedNumber,
   type LegalRule,
+  type PaperSize,
   type PrintRule,
   type Series,
   type ShareLink,
@@ -23,6 +25,7 @@ import type {
   Lease,
   NumberingProfiles,
   NumberingRepository,
+  PdfRenderer,
   SharePointers,
   ShareRepository,
   ShareTokens,
@@ -456,6 +459,38 @@ export const createFixedClock = (
     now: () => current,
     set: (now) => {
       current = now;
+    },
+  };
+};
+
+/**
+ * A PDF service FOR TESTS: it answers a PDF header and keeps each page it
+ * was given in `pages`, so a test can see what was printed. Tell it to
+ * fail next.
+ */
+export const createFakePdfRenderer = (): PdfRenderer & {
+  pages: string[];
+  papers: PaperSize[];
+  failNext(kind: 'unavailable' | 'failed'): void;
+} => {
+  const pages: string[] = [];
+  const papers: PaperSize[] = [];
+  let failure: 'unavailable' | 'failed' | null = null;
+  return {
+    pages,
+    papers,
+    failNext: (kind) => {
+      failure = kind;
+    },
+    htmlToPdf: async (html, paper) => {
+      const kind = failure;
+      failure = null;
+      if (kind !== null)
+        throw pdfFailure(kind === 'unavailable' ? 'later' : 'never');
+      pages.push(html);
+      papers.push(paper);
+      // Only the header: the page itself is in `pages`.
+      return Uint8Array.from('%PDF-fake', (char) => char.charCodeAt(0));
     },
   };
 };
