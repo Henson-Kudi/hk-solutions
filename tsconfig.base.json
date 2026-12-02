@@ -104,6 +104,7 @@
       ],
       "@hk/core/ledger/infra-pg": ["./libs/core/ledger/infra-pg/src/index.ts"],
       "@hk/core/ledger/golden": ["./libs/core/ledger/golden/src/index.ts"],
+      "@hk/core/billing/domain": ["./libs/core/billing/domain/src/index.ts"],
       "@hk/core/catalog/application": [
         "./libs/core/catalog/application/src/index.ts"
       ],

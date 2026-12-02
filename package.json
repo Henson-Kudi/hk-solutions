@@ -80,6 +80,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.0.0",
     "eslint-config-prettier": "^10.0.0",
+    "fast-check": "^4.11.0",
     "husky": "^9.1.7",
     "jest": "^30.5.0",
     "jest-environment-node": "^30.5.0",
