@@ -28,6 +28,8 @@ export interface CountryPack {
   readonly locales: readonly string[];
   readonly fiscal: PackFiscal;
   readonly business: PackBusiness;
+  /** What the law makes documents show. Absent: nothing beyond HK's own layouts. */
+  readonly documents?: PackDocuments;
   /** What a contact of a business here may carry. */
   readonly contacts: PackContacts;
   readonly chart: PackChart;
@@ -81,6 +83,36 @@ export interface PackBusiness {
    * and must not reach logs.
    */
   taxIdValidator(value: string): Result<string>;
+}
+
+/** What the law makes a business's documents show. */
+export interface PackDocuments {
+  readonly rules: readonly DocumentRule[];
+}
+
+/**
+ * What a document of one type must show, for the businesses the law covers:
+ * its title, the business's registration numbers, the customer's tax
+ * numbers, and the wording beside an exempt line. A document type has at
+ * most one rule.
+ */
+export interface DocumentRule {
+  /** "sales.invoice". */
+  readonly documentType: string;
+  /**
+   * Which businesses it covers: those whose registration field holds this
+   * value ("tax_regime" is "real"). Absent: every business.
+   */
+  readonly appliesWhen?: { readonly field: string; readonly equals: string };
+  /** The title printed: "Facture", "Tax Invoice". */
+  readonly title: LocalizedText;
+  /** The business's registration fields printed on it: keys of business.registrationFields. */
+  readonly sellerFields: readonly string[];
+  /** The customer's tax numbers printed when the customer has them: "niu", "trn". */
+  readonly buyerFields: readonly string[];
+  /** Printed beside each line whose tax is exempt: "Exonéré". */
+  readonly exemptWording?: LocalizedText;
+  readonly source: SourceNote;
 }
 
 export interface LegalForm {

@@ -37,6 +37,32 @@ export const cmPack: CountryPack = {
     ],
   },
   business: CM_BUSINESS,
+  // What a VAT taxpayer's invoice shows (art. 150 (5)). The rest of the
+  // article (dates, lines, price excluding tax, tax, totals) is in every
+  // HK invoice layout already. "Pris en charge par l'État" is not offered
+  // yet: no tax code here has the State bear the tax.
+  documents: {
+    rules: [
+      {
+        documentType: 'sales.invoice',
+        appliesWhen: { field: 'tax_regime', equals: 'real' },
+        title: localizedText('Invoice', 'Facture'),
+        sellerFields: ['niu', 'rccm'],
+        buyerFields: ['niu'],
+        exemptWording: localizedText('Exempted', 'Exonéré'),
+        source: SOURCES.invoiceMentions,
+      },
+      {
+        documentType: 'sales.credit_note',
+        appliesWhen: { field: 'tax_regime', equals: 'real' },
+        title: localizedText('Credit note', 'Avoir'),
+        sellerFields: ['niu', 'rccm'],
+        buyerFields: ['niu'],
+        exemptWording: localizedText('Exempted', 'Exonéré'),
+        source: SOURCES.creditNoteMentions,
+      },
+    ],
+  },
   chart: CM_CHART,
   postingRules: CM_POSTING_RULES,
   tax: createCmTaxEngine(),

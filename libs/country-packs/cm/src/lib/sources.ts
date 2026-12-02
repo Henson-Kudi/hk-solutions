@@ -46,4 +46,10 @@ export const SOURCES = {
   invoiceNumbering: {
     reference: `${CGI}, art. 150 (5) lists what an invoice must show and does not mention numbering. Gap-free numbering in a series that never restarts is the pack's own cautious default, to confirm.`,
   },
+  invoiceMentions: {
+    reference: `${CGI}, art. 150 (5): a VAT taxpayer's invoices show the NIU of the supplier and of the customer; the date; the supplier's name, full address and RCCM; the customer's full identity; the nature and details of the transaction; the price excluding tax; the rate and amount of tax; the total including tax; and "exonéré" or "pris en charge par l'État" per product where so. Art. 132: only the régime réel is liable to VAT.`,
+  },
+  creditNoteMentions: {
+    reference: `${CGI}, art. 150 (5) speaks of invoices only. Printing the same particulars on a credit note (avoir) is the pack's own default, to confirm.`,
+  },
 } as const satisfies Record<string, SourceNote>;

@@ -793,6 +793,78 @@ describe('findPackIssues', () => {
       'payments',
       'payments.mobile_money is listed exactly when a mobile money method exists',
     ],
+    // documents
+    [
+      'a document rule listed twice',
+      (d) => {
+        const rules = d.documents?.rules ?? [];
+        rules.push(pick(rules, 0));
+      },
+      'documents',
+      'document rule for "sales.invoice" is listed twice',
+    ],
+    [
+      'a document rule with an English title only',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).title = noText;
+      },
+      'documents',
+      'document rule sales.invoice needs "en" and "fr" titles',
+    ],
+    [
+      'a document rule printing a field the business does not have',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).sellerFields = ['tax_id', 'vat_no'];
+      },
+      'documents',
+      'document rule sales.invoice prints "vat_no", which is not a registration field',
+    ],
+    [
+      'a document rule with a buyer field that is not a key',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).buyerFields = ['Tax Id'];
+      },
+      'documents',
+      'buyer field "Tax Id" is not a valid key',
+    ],
+    [
+      'a document rule applying by a text field',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).appliesWhen = {
+          field: 'tax_id',
+          equals: 'x',
+        };
+      },
+      'documents',
+      'applies by "tax_id", which is not a select registration field',
+    ],
+    [
+      'a document rule applying by an option that does not exist',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).appliesWhen = {
+          field: 'region',
+          equals: 'east',
+        };
+      },
+      'documents',
+      'applies when "region" is "east", which is not one of its options',
+    ],
+    [
+      'a document rule with exempt wording in English only',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).exemptWording = noText;
+      },
+      'documents',
+      'needs "en" and "fr" exempt wording',
+    ],
+    [
+      'a document rule without a source',
+      (d) => {
+        pick(d.documents?.rules ?? [], 0).source = { reference: '' };
+      },
+      'documents',
+      'document rule sales.invoice:',
+    ],
     // products
     [
       'something that is not a product',
@@ -851,6 +923,7 @@ describe('findPackIssues', () => {
         'chart',
         'contacts',
         'currencies',
+        'documents',
         'fiscal',
         'identity',
         'locales',
@@ -952,6 +1025,16 @@ describe('findUnconfirmedValues', () => {
       'tax STD / vat from 2020-01-01',
       'tax rounding',
       'tax on advances',
+    ]);
+  });
+
+  it('lists a document rule waiting for confirmation', () => {
+    const pack = brokenPack((d) => {
+      pick(d.documents?.rules ?? [], 0).source = unconfirmed;
+    });
+    expect(findPackIssues(pack)).toEqual([]);
+    expect(findUnconfirmedValues(pack).map((item) => item.where)).toEqual([
+      'documents sales.invoice',
     ]);
   });
 });

@@ -1,7 +1,9 @@
 import {
   DOCUMENT_ERRORS,
+  type DocumentStyle,
   type IssuedNumber,
   type LegalRule,
+  type PrintRule,
   type Series,
 } from '@hk/core/documents/domain';
 import { DomainError } from '@hk/platform/universal';
@@ -9,9 +11,11 @@ import type {
   BusinessGate,
   BusinessScope,
   Device,
+  DocumentStyleRepository,
   DocumentsAudit,
   DocumentsAuditEvent,
   DocumentsUnitOfWork,
+  LayoutProfiles,
   Lease,
   NumberingProfiles,
   NumberingRepository,
@@ -32,10 +36,12 @@ interface Book {
   devices: Device[];
   deviceCounters: Record<string, number>;
   leases: Lease[];
+  style: DocumentStyle | null;
 }
 
 export interface InMemoryDocumentsStore {
   numbering: NumberingRepository;
+  styles: DocumentStyleRepository;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -68,6 +74,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
       devices: [],
       deviceCounters: {},
       leases: [],
+      style: null,
     });
   };
 
@@ -200,6 +207,21 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
+  const styles: DocumentStyleRepository = {
+    getStyle: async () => copy(here('getStyle').style),
+    saveStyle: async (style) => {
+      const book = here('saveStyle');
+      if ((book.style?.version ?? 0) !== style.version) {
+        throw fail(
+          DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+          'Someone else changed it first.',
+        );
+      }
+      book.style = { ...copy(style), version: style.version + 1 };
+      return copy(book.style);
+    },
+  };
+
   const unitOfWork: DocumentsUnitOfWork = {
     tenant: async (scope, action) => {
       if (place) {
@@ -227,7 +249,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
-  return { numbering, unitOfWork };
+  return { numbering, styles, unitOfWork };
 };
 
 /** The made-up pack's legal numbering, FOR TESTS: invoices and credit notes unbroken, never restarting. */
@@ -243,6 +265,15 @@ export const createFixedNumberingProfiles = (
 ): NumberingProfiles => ({
   legalRules: async () => legal,
   branchCode: async (branchId) => branches[branchId] ?? null,
+});
+
+/** The pack's print rules and the business's stored images, FOR TESTS. */
+export const createFixedLayoutProfiles = (
+  rules: readonly PrintRule[] = [],
+  images: readonly string[] = [],
+): LayoutProfiles => ({
+  printRules: async () => rules,
+  imageExists: async (fileId) => images.includes(fileId),
 });
 
 export const createFakeDocumentsGate = (): BusinessGate => ({

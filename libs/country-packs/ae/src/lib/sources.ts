@@ -53,4 +53,12 @@ export const SOURCES = {
     reference: `READ: ${REGULATION}, art. 59 (1) d: "a sequential Tax Invoice number or a unique number which enables identification of the Tax Invoice and the order of the Tax Invoice in any sequence of invoices". Gap-free numbering is stricter than the text requires; it is the pack's cautious default.`,
     url: LEGISLATION,
   },
+  invoiceMentions: {
+    reference: `READ: ${REGULATION}, art. 59 (1): a tax invoice shows the words "Tax Invoice"; the supplier's name, address and TRN; the recipient's name, address and TRN where the recipient is registered; a sequential or unique number; the date of issue and of supply if different; a description, unit price, quantity, tax rate and amount in AED for each item; any discount; the gross amount and the tax amount in AED.`,
+    url: LEGISLATION,
+  },
+  creditNoteMentions: {
+    reference: `NOT READ: ${REGULATION}, art. 60 sets what a tax credit note shows, including the words "Tax Credit Note"; the article was not read. The pack prints the same registration numbers as on a tax invoice.`,
+    url: LEGISLATION,
+  },
 } as const satisfies Record<string, SourceNote>;

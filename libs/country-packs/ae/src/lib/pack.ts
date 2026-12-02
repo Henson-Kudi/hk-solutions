@@ -40,6 +40,28 @@ export const aePack: CountryPack = {
     ],
   },
   business: AE_BUSINESS,
+  // Only a VAT-registered business issues tax invoices (art. 59). Arabic
+  // titles come with the Arabic text of the app.
+  documents: {
+    rules: [
+      {
+        documentType: 'sales.invoice',
+        appliesWhen: { field: 'vat_status', equals: 'registered' },
+        title: localizedText('Tax Invoice', 'Facture fiscale'),
+        sellerFields: ['trn'],
+        buyerFields: ['trn'],
+        source: SOURCES.invoiceMentions,
+      },
+      {
+        documentType: 'sales.credit_note',
+        appliesWhen: { field: 'vat_status', equals: 'registered' },
+        title: localizedText('Tax Credit Note', 'Note de crédit fiscale'),
+        sellerFields: ['trn'],
+        buyerFields: ['trn'],
+        source: SOURCES.creditNoteMentions,
+      },
+    ],
+  },
   chart: AE_CHART,
   // The standard rules. Tax is posted when an advance is received, because
   // the date of supply is the earliest of supply, invoice and payment.

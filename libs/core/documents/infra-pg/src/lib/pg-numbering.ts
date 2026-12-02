@@ -1,11 +1,13 @@
 import type {
   Device,
+  DocumentStyleRepository,
   DocumentsUnitOfWork,
   Lease,
   NumberingRepository,
 } from '@hk/core/documents/application';
 import {
   DOCUMENT_ERRORS,
+  type DocumentStyle,
   type IssuedNumber,
   type Reset,
   type Series,
@@ -62,6 +64,12 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
     conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
   document_devices_code_uq: () =>
     conflict(DOCUMENT_ERRORS.FIELD_INVALID, 'The device exists.'),
+  // Two first saves at once: the second saw no style, and one exists now.
+  document_styles_business_uq: () =>
+    conflict(
+      DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+      'Someone else changed it first.',
+    ),
 };
 
 const refusedBy = (error: unknown): string | null => {
@@ -392,6 +400,71 @@ export class PgNumberingRepository implements NumberingRepository {
       documentType: lease.documentType,
       fromSequence: lease.from,
       toSequence: lease.to,
+    });
+  }
+}
+
+type StyleRow = Row<DocumentsTables['documentStyles']>;
+
+const styleOf = (row: StyleRow): DocumentStyle => ({
+  accentColour: row.accentColour,
+  logoFileId: row.logoFileId,
+  footer: row.footer,
+  paymentInstructions: row.paymentInstructions,
+  receiptPaper: row.receiptPaper as DocumentStyle['receiptPaper'],
+  version: row.version,
+});
+
+/** How a business's documents look, on PostgreSQL: one row per business. */
+export class PgDocumentStyleRepository implements DocumentStyleRepository {
+  private readonly styles: Rows<DocumentsTables['documentStyles']>;
+
+  /** `newId` makes row ids: a UUID v7 generator in production. */
+  constructor(
+    tables: DocumentsTables,
+    private readonly newId: () => string,
+  ) {
+    this.styles = new Rows(tables.documentStyles);
+  }
+
+  async getStyle(): Promise<DocumentStyle | null> {
+    const [row] = await this.styles.all();
+    return row ? styleOf(row) : null;
+  }
+
+  saveStyle(style: DocumentStyle): Promise<DocumentStyle> {
+    return writing(async () => {
+      const table = this.styles.it;
+      const columns = {
+        accentColour: style.accentColour,
+        logoFileId: style.logoFileId,
+        footer: style.footer,
+        paymentInstructions: style.paymentInstructions,
+        receiptPaper: style.receiptPaper,
+      };
+      if (style.version === 0) {
+        const [row] = await this.styles.tx
+          .insert(table)
+          .values({ ...this.styles.stamp(), id: this.newId(), ...columns })
+          .returning();
+        return styleOf(row as StyleRow);
+      }
+      const [row] = await this.styles.tx
+        .update(table)
+        .set({
+          ...columns,
+          updatedAt: sql`now()`,
+          version: sql`${table.version} + 1`,
+        })
+        .where(this.styles.where(eq(table.version, style.version)))
+        .returning();
+      if (!row) {
+        throw conflict(
+          DOCUMENT_ERRORS.CHANGED_MEANWHILE,
+          'Someone else changed it first.',
+        );
+      }
+      return styleOf(row as StyleRow);
     });
   }
 }

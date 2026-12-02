@@ -1,6 +1,8 @@
 import type {
+  DocumentStyle,
   IssuedNumber,
   LegalRule,
+  PrintRule,
   Series,
 } from '@hk/core/documents/domain';
 
@@ -102,6 +104,32 @@ export interface NumberingProfiles {
   legalRules(): Promise<readonly LegalRule[]>;
   /** The branch's code, or null when the business has no such branch. */
   branchCode(branchId: string): Promise<string | null>;
+}
+
+/**
+ * How the current business's documents look. Every implementation passes
+ * documentStyleConformance. Calls run inside DocumentsUnitOfWork.tenant.
+ */
+export interface DocumentStyleRepository {
+  /** Null until the business sets its style. */
+  getStyle(): Promise<DocumentStyle | null>;
+  /**
+   * Saves the style at its next version: version 0 is a first save. Rejects
+   * with DOCUMENTS_CHANGED_MEANWHILE when the stored version is another.
+   */
+  saveStyle(style: DocumentStyle): Promise<DocumentStyle>;
+}
+
+/**
+ * What the country pack and the business's files say about laying
+ * documents out. On the server: the pack's documents rules with the
+ * registration fields' labels, and core/files. Called inside
+ * DocumentsUnitOfWork.tenant.
+ */
+export interface LayoutProfiles {
+  printRules(): Promise<readonly PrintRule[]>;
+  /** Whether the business has a stored image with this id. */
+  imageExists(fileId: string): Promise<boolean>;
 }
 
 /** The business the documents belong to. On the server this is core/tenancy. */

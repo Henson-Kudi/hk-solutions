@@ -42,6 +42,36 @@ describe('cm pack conformance', () => {
 });
 
 describe('cm pack', () => {
+  it('makes a VAT taxpayer’s invoices and credit notes show both NIUs and the RCCM (art. 150 (5))', () => {
+    expect(
+      cmPack.documents?.rules.map((rule) => [
+        rule.documentType,
+        rule.appliesWhen,
+        rule.title.fr,
+        rule.sellerFields,
+        rule.buyerFields,
+        rule.exemptWording?.fr,
+      ]),
+    ).toEqual([
+      [
+        'sales.invoice',
+        { field: 'tax_regime', equals: 'real' },
+        'Facture',
+        ['niu', 'rccm'],
+        ['niu'],
+        'Exonéré',
+      ],
+      [
+        'sales.credit_note',
+        { field: 'tax_regime', equals: 'real' },
+        'Avoir',
+        ['niu', 'rccm'],
+        ['niu'],
+        'Exonéré',
+      ],
+    ]);
+  });
+
   it('is well formed', () => {
     expect(findPackIssues(cmPack)).toEqual([]);
   });
@@ -120,6 +150,8 @@ describe('cm pack', () => {
     expect(findUnconfirmedValues(cmPack).map((item) => item.where)).toEqual([
       'numbering sales.invoice',
       'numbering sales.credit_note',
+      'documents sales.invoice',
+      'documents sales.credit_note',
       'tax TVA_STD / tva from 2005-01-01',
       'tax TVA_STD / cac from 2005-01-01',
       'tax TVA_EXPORT / tva from 2005-01-01',
