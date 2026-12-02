@@ -28,12 +28,9 @@ import type { Actor, BusinessScope, StaffActor } from './ports';
 
 /**
  * ⚑ Money path: billing's use cases, part 1 (ADR 0049). The use-case tests
- * were written before the code, against the contract in billing.ts. Each
- * is marked `it.failing` until the implementation PR, which turns it into
- * `it` and changes nothing else here.
- *
- * The storage tests at the top are not: they test the in-memory storage
- * this file uses, which exists already.
+ * were written before the code, against the contract in billing.ts (PR #81),
+ * and were not changed when the code was built: only `it.failing` became
+ * `it`.
  *
  * Every price, id and name is invented.
  */
@@ -140,36 +137,33 @@ describe('the billing use cases', () => {
 });
 
 describe('publishing a price book', () => {
-  it.failing(
-    'makes it the book new subscriptions start on, and records who published it',
-    async () => {
-      const made = world();
-      expect(await made.publish()).toEqual(CM_BOOK);
-      expect(
-        await made.billing.currentPriceBook({
+  it('makes it the book new subscriptions start on, and records who published it', async () => {
+    const made = world();
+    expect(await made.publish()).toEqual(CM_BOOK);
+    expect(
+      await made.billing.currentPriceBook({
+        country: COUNTRY,
+        tenantId: null,
+      }),
+    ).toEqual(CM_BOOK);
+    expect(made.audit.events).toEqual([
+      {
+        scope: null,
+        actorId: pricing.staffId,
+        action: 'create',
+        entityType: 'core.price_book',
+        entityId: 'book-cm-1',
+        details: {
           country: COUNTRY,
+          currency: 'XAF',
+          version: 1,
           tenantId: null,
-        }),
-      ).toEqual(CM_BOOK);
-      expect(made.audit.events).toEqual([
-        {
-          scope: null,
-          actorId: pricing.staffId,
-          action: 'create',
-          entityType: 'core.price_book',
-          entityId: 'book-cm-1',
-          details: {
-            country: COUNTRY,
-            currency: 'XAF',
-            version: 1,
-            tenantId: null,
-          },
         },
-      ]);
-    },
-  );
+      },
+    ]);
+  });
 
-  it.failing('needs the staff permission', async () => {
+  it('needs the staff permission', async () => {
     const made = world();
     expect(await errorOf(() => made.publish(CM_BOOK, support))).toBe(
       BILLING_APP_ERRORS.ACCESS_DENIED,
@@ -181,39 +175,36 @@ describe('publishing a price book', () => {
     ).toBe(BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND);
   });
 
-  it.failing(
-    'takes versions in order, one after another, and keeps the earlier ones',
-    async () => {
-      const made = world();
-      expect(await errorOf(() => made.publish(CM_BOOK_V2))).toBe(
-        `${BILLING_ERRORS.FIELD_INVALID} version not_next`,
-      );
-      await made.publish();
-      expect(
-        await errorOf(() => made.publish({ ...CM_BOOK, id: 'book-cm-1b' })),
-      ).toBe(`${BILLING_ERRORS.FIELD_INVALID} version not_next`);
-      expect(
-        await errorOf(() => made.publish({ ...CM_BOOK_V2, version: 3 })),
-      ).toBe(`${BILLING_ERRORS.FIELD_INVALID} version not_next`);
-      await made.publish(CM_BOOK_V2);
-      expect(
-        (
-          await made.billing.currentPriceBook({
-            country: COUNTRY,
-            tenantId: null,
-          })
-        ).id,
-      ).toBe('book-cm-2');
-      // The first is still there for the subscriptions on it.
-      expect(
-        await made.store.unitOfWork.system(() =>
-          made.store.priceBooks.findBook('book-cm-1'),
-        ),
-      ).toEqual(CM_BOOK);
-    },
-  );
+  it('takes versions in order, one after another, and keeps the earlier ones', async () => {
+    const made = world();
+    expect(await errorOf(() => made.publish(CM_BOOK_V2))).toBe(
+      `${BILLING_ERRORS.FIELD_INVALID} version not_next`,
+    );
+    await made.publish();
+    expect(
+      await errorOf(() => made.publish({ ...CM_BOOK, id: 'book-cm-1b' })),
+    ).toBe(`${BILLING_ERRORS.FIELD_INVALID} version not_next`);
+    expect(
+      await errorOf(() => made.publish({ ...CM_BOOK_V2, version: 3 })),
+    ).toBe(`${BILLING_ERRORS.FIELD_INVALID} version not_next`);
+    await made.publish(CM_BOOK_V2);
+    expect(
+      (
+        await made.billing.currentPriceBook({
+          country: COUNTRY,
+          tenantId: null,
+        })
+      ).id,
+    ).toBe('book-cm-2');
+    // The first is still there for the subscriptions on it.
+    expect(
+      await made.store.unitOfWork.system(() =>
+        made.store.priceBooks.findBook('book-cm-1'),
+      ),
+    ).toEqual(CM_BOOK);
+  });
 
-  it.failing('is refused for an id already published', async () => {
+  it('is refused for an id already published', async () => {
     const made = world();
     await made.publish();
     expect(
@@ -221,75 +212,66 @@ describe('publishing a price book', () => {
     ).toBe(BILLING_APP_ERRORS.PRICE_BOOK_EXISTS);
   });
 
-  it.failing(
-    'is refused in a currency the country’s businesses do not keep their books in',
-    async () => {
-      const made = world();
-      expect(
-        await errorOf(() => made.publish({ ...CM_BOOK, currency: 'EUR' })),
-      ).toBe(`${BILLING_ERRORS.FIELD_INVALID} currency not_the_countrys`);
-    },
-  );
+  it('is refused in a currency the country’s businesses do not keep their books in', async () => {
+    const made = world();
+    expect(
+      await errorOf(() => made.publish({ ...CM_BOOK, currency: 'EUR' })),
+    ).toBe(`${BILLING_ERRORS.FIELD_INVALID} currency not_the_countrys`);
+  });
 
-  it.failing(
-    'is refused as a price book is: a wrong amount, a bundle too generous',
-    async () => {
-      const made = world();
-      expect(
-        await errorOf(() =>
-          made.publish({ ...CM_BOOK, base: { monthly: '-1', included: {} } }),
-        ),
-      ).toBe(`${BILLING_ERRORS.FIELD_INVALID} base amount_invalid`);
-      expect(await errorOf(() => made.publish(null))).toBe(
-        `${BILLING_ERRORS.FIELD_INVALID} book invalid`,
-      );
-      expect(made.audit.events).toEqual([]);
-    },
-  );
+  it('is refused as a price book is: a wrong amount, a bundle too generous', async () => {
+    const made = world();
+    expect(
+      await errorOf(() =>
+        made.publish({ ...CM_BOOK, base: { monthly: '-1', included: {} } }),
+      ),
+    ).toBe(`${BILLING_ERRORS.FIELD_INVALID} base amount_invalid`);
+    expect(await errorOf(() => made.publish(null))).toBe(
+      `${BILLING_ERRORS.FIELD_INVALID} book invalid`,
+    );
+    expect(made.audit.events).toEqual([]);
+  });
 
-  it.failing(
-    'for one tenant counts its versions apart, and is that tenant’s alone',
-    async () => {
-      const made = world();
-      await made.publish();
-      await made.publish(CM_BOOK_V2);
-      const negotiated: PriceBook = {
-        ...CM_BOOK,
-        id: 'book-cm-shop',
-        tenantId: TENANT,
-        trialDays: 60,
-      };
-      expect(await made.publish(negotiated)).toEqual(negotiated);
-      expect(
-        (
-          await made.billing.currentPriceBook({
-            country: COUNTRY,
-            tenantId: TENANT,
-          })
-        ).id,
-      ).toBe('book-cm-shop');
-      expect(
-        (
-          await made.billing.currentPriceBook({
-            country: COUNTRY,
-            tenantId: ELSEWHERE.tenantId,
-          })
-        ).id,
-      ).toBe('book-cm-2');
-      expect(
-        (
-          await made.billing.currentPriceBook({
-            country: COUNTRY,
-            tenantId: null,
-          })
-        ).id,
-      ).toBe('book-cm-2');
-    },
-  );
+  it('for one tenant counts its versions apart, and is that tenant’s alone', async () => {
+    const made = world();
+    await made.publish();
+    await made.publish(CM_BOOK_V2);
+    const negotiated: PriceBook = {
+      ...CM_BOOK,
+      id: 'book-cm-shop',
+      tenantId: TENANT,
+      trialDays: 60,
+    };
+    expect(await made.publish(negotiated)).toEqual(negotiated);
+    expect(
+      (
+        await made.billing.currentPriceBook({
+          country: COUNTRY,
+          tenantId: TENANT,
+        })
+      ).id,
+    ).toBe('book-cm-shop');
+    expect(
+      (
+        await made.billing.currentPriceBook({
+          country: COUNTRY,
+          tenantId: ELSEWHERE.tenantId,
+        })
+      ).id,
+    ).toBe('book-cm-2');
+    expect(
+      (
+        await made.billing.currentPriceBook({
+          country: COUNTRY,
+          tenantId: null,
+        })
+      ).id,
+    ).toBe('book-cm-2');
+  });
 });
 
 describe('a quote for anyone', () => {
-  it.failing('is priced from the country’s public book', async () => {
+  it('is priced from the country’s public book', async () => {
     const made = world();
     await made.publish();
     const quote = await made.billing.quoteFor({
@@ -313,29 +295,26 @@ describe('a quote for anyone', () => {
     ).toBe('29300');
   });
 
-  it.failing(
-    'is refused where HK publishes no book, and as a quote is refused',
-    async () => {
-      const made = world();
-      const ask = (products: readonly string[]) =>
-        made.billing.quoteFor({
-          country: COUNTRY,
-          products: products as never,
-          cycle: 'monthly',
-          usage: {},
-        });
-      expect(await errorOf(() => ask(['sales']))).toBe(
-        BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
-      );
-      await made.publish();
-      expect(await errorOf(() => ask(['pos', 'sales']))).toBe(
-        BILLING_ERRORS.REQUIREMENT_MISSING,
-      );
-      expect(await errorOf(() => ask(['crm']))).toBe(
-        BILLING_ERRORS.PRODUCT_NOT_OFFERED,
-      );
-    },
-  );
+  it('is refused where HK publishes no book, and as a quote is refused', async () => {
+    const made = world();
+    const ask = (products: readonly string[]) =>
+      made.billing.quoteFor({
+        country: COUNTRY,
+        products: products as never,
+        cycle: 'monthly',
+        usage: {},
+      });
+    expect(await errorOf(() => ask(['sales']))).toBe(
+      BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
+    );
+    await made.publish();
+    expect(await errorOf(() => ask(['pos', 'sales']))).toBe(
+      BILLING_ERRORS.REQUIREMENT_MISSING,
+    );
+    expect(await errorOf(() => ask(['crm']))).toBe(
+      BILLING_ERRORS.PRODUCT_NOT_OFFERED,
+    );
+  });
 });
 
 describe('a quote for a business', () => {
@@ -347,7 +326,7 @@ describe('a quote for a business', () => {
       cycle: 'monthly',
     });
 
-  it.failing('counts what the business uses now', async () => {
+  it('counts what the business uses now', async () => {
     const made = world();
     await made.publish();
     made.usage.set({ users: 10, warehouses: 1, branches: 1 });
@@ -356,34 +335,28 @@ describe('a quote for a business', () => {
     expect((await ask(made, accountant)).total).toBe('27500');
   });
 
-  it.failing(
-    'is for whoever may see billing, in a business that exists',
-    async () => {
-      const made = world();
-      await made.publish();
-      expect(await errorOf(() => ask(made, cashier))).toBe(
-        BILLING_APP_ERRORS.ACCESS_DENIED,
-      );
-      expect(await errorOf(() => ask(made, owner, NOWHERE))).toBe(
-        BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
-      );
-    },
-  );
+  it('is for whoever may see billing, in a business that exists', async () => {
+    const made = world();
+    await made.publish();
+    expect(await errorOf(() => ask(made, cashier))).toBe(
+      BILLING_APP_ERRORS.ACCESS_DENIED,
+    );
+    expect(await errorOf(() => ask(made, owner, NOWHERE))).toBe(
+      BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
+    );
+  });
 
-  it.failing(
-    'is priced from the book the business is on, not from a later one',
-    async () => {
-      const made = world();
-      await made.publish();
-      await made.start(['sales', 'inventory', 'pos']);
-      await made.publish(CM_BOOK_V2);
-      expect((await ask(made)).total).toBe('27500');
-      // A business with no subscription yet is quoted the current book.
-      expect((await ask(made, owner, ELSEWHERE)).total).toBe('29300');
-    },
-  );
+  it('is priced from the book the business is on, not from a later one', async () => {
+    const made = world();
+    await made.publish();
+    await made.start(['sales', 'inventory', 'pos']);
+    await made.publish(CM_BOOK_V2);
+    expect((await ask(made)).total).toBe('27500');
+    // A business with no subscription yet is quoted the current book.
+    expect((await ask(made, owner, ELSEWHERE)).total).toBe('29300');
+  });
 
-  it.failing('is priced from the book negotiated for its tenant', async () => {
+  it('is priced from the book negotiated for its tenant', async () => {
     const made = world();
     await made.publish();
     await made.publish({
@@ -398,44 +371,41 @@ describe('a quote for a business', () => {
 });
 
 describe('starting a subscription', () => {
-  it.failing(
-    'puts the business on the current book, on trial, with nothing paid yet',
-    async () => {
-      const made = world();
-      await made.publish();
-      const started = await made.start();
-      expect(started).toEqual({
-        stored: {
-          subscription: {
-            // The first id the test's generator makes.
-            id: '00000009-0000-7000-8000-000000000001',
-            priceBookId: 'book-cm-1',
-            priceBookVersion: 1,
-            // In catalog order, whatever order they were chosen in.
-            products: ['sales', 'inventory'],
-            cycle: 'monthly',
-            anchorDay: 1,
-            period: null,
-            pending: { removeProducts: [], cycle: null, priceBook: null },
-            cancelled: false,
-          },
-          trialEndsAt: '2026-04-14T09:00:00.000Z',
-          version: 1,
+  it('puts the business on the current book, on trial, with nothing paid yet', async () => {
+    const made = world();
+    await made.publish();
+    const started = await made.start();
+    expect(started).toEqual({
+      stored: {
+        subscription: {
+          // The first id the test's generator makes.
+          id: '00000009-0000-7000-8000-000000000001',
+          priceBookId: 'book-cm-1',
+          priceBookVersion: 1,
+          // In catalog order, whatever order they were chosen in.
+          products: ['sales', 'inventory'],
+          cycle: 'monthly',
+          anchorDay: 1,
+          period: null,
+          pending: { removeProducts: [], cycle: null, priceBook: null },
+          cancelled: false,
         },
-        trialled: ['core', 'sales', 'inventory'],
-      });
-      expect(made.trials.asked).toEqual([
-        { product: 'core', days: 30, included: { users: 2, branches: 1 } },
-        { product: 'sales', days: 30, included: {} },
-        { product: 'inventory', days: 30, included: { warehouses: 1 } },
-      ]);
-      expect(
-        await made.billing.getSubscription({ scope: SHOP, actor: accountant }),
-      ).toEqual(started.stored);
-    },
-  );
+        trialEndsAt: '2026-04-14T09:00:00.000Z',
+        version: 1,
+      },
+      trialled: ['core', 'sales', 'inventory'],
+    });
+    expect(made.trials.asked).toEqual([
+      { product: 'core', days: 30, included: { users: 2, branches: 1 } },
+      { product: 'sales', days: 30, included: {} },
+      { product: 'inventory', days: 30, included: { warehouses: 1 } },
+    ]);
+    expect(
+      await made.billing.getSubscription({ scope: SHOP, actor: accountant }),
+    ).toEqual(started.stored);
+  });
 
-  it.failing('is the owner’s to do, once', async () => {
+  it('is the owner’s to do, once', async () => {
     const made = world();
     await made.publish();
     expect(await errorOf(() => made.start(['sales'], SHOP, accountant))).toBe(
@@ -449,46 +419,40 @@ describe('starting a subscription', () => {
     expect(made.trials.asked).toHaveLength(3);
   });
 
-  it.failing(
-    'is refused before anything is written when the selection cannot be',
-    async () => {
-      const made = world();
-      expect(await errorOf(() => made.start())).toBe(
-        BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
-      );
-      await made.publish();
-      expect(await errorOf(() => made.start(['pos', 'sales']))).toBe(
-        BILLING_ERRORS.REQUIREMENT_MISSING,
-      );
-      expect(await errorOf(() => made.start(['crm']))).toBe(
-        BILLING_ERRORS.PRODUCT_NOT_OFFERED,
-      );
-      expect(await errorOf(() => made.start(['sales'], NOWHERE))).toBe(
-        BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
-      );
-      expect(made.trials.asked).toEqual([]);
-      expect(
-        await made.billing.getSubscription({ scope: SHOP, actor: owner }),
-      ).toBeNull();
-    },
-  );
+  it('is refused before anything is written when the selection cannot be', async () => {
+    const made = world();
+    expect(await errorOf(() => made.start())).toBe(
+      BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
+    );
+    await made.publish();
+    expect(await errorOf(() => made.start(['pos', 'sales']))).toBe(
+      BILLING_ERRORS.REQUIREMENT_MISSING,
+    );
+    expect(await errorOf(() => made.start(['crm']))).toBe(
+      BILLING_ERRORS.PRODUCT_NOT_OFFERED,
+    );
+    expect(await errorOf(() => made.start(['sales'], NOWHERE))).toBe(
+      BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
+    );
+    expect(made.trials.asked).toEqual([]);
+    expect(
+      await made.billing.getSubscription({ scope: SHOP, actor: owner }),
+    ).toBeNull();
+  });
 
-  it.failing(
-    'gives no second trial of a product the business tried before',
-    async () => {
-      const made = world({ tried: ['sales'] });
-      await made.publish();
-      const started = await made.start();
-      expect(started.trialled).toEqual(['core', 'inventory']);
-      expect(started.stored.trialEndsAt).toBe('2026-04-14T09:00:00.000Z');
-      expect(started.stored.subscription.products).toEqual([
-        'sales',
-        'inventory',
-      ]);
-    },
-  );
+  it('gives no second trial of a product the business tried before', async () => {
+    const made = world({ tried: ['sales'] });
+    await made.publish();
+    const started = await made.start();
+    expect(started.trialled).toEqual(['core', 'inventory']);
+    expect(started.stored.trialEndsAt).toBe('2026-04-14T09:00:00.000Z');
+    expect(started.stored.subscription.products).toEqual([
+      'sales',
+      'inventory',
+    ]);
+  });
 
-  it.failing('has no trial end when nothing went on trial', async () => {
+  it('has no trial end when nothing went on trial', async () => {
     const tried = world({ tried: ['core', 'sales', 'inventory'] });
     await tried.publish();
     expect(await tried.start()).toMatchObject({
@@ -505,43 +469,36 @@ describe('starting a subscription', () => {
     expect(noTrial.trials.asked).toEqual([]);
   });
 
-  it.failing(
-    'leaves no subscription when a trial could not start',
-    async () => {
-      const made = world({ failOn: 'inventory' });
-      await made.publish();
-      expect(await errorOf(() => made.start())).toBe('TEST_TRIAL_FAILED');
-      expect(
-        await made.billing.getSubscription({ scope: SHOP, actor: owner }),
-      ).toBeNull();
-    },
-  );
+  it('leaves no subscription when a trial could not start', async () => {
+    const made = world({ failOn: 'inventory' });
+    await made.publish();
+    expect(await errorOf(() => made.start())).toBe('TEST_TRIAL_FAILED');
+    expect(
+      await made.billing.getSubscription({ scope: SHOP, actor: owner }),
+    ).toBeNull();
+  });
 
-  it.failing(
-    'starts a tenant with a negotiated book on that book',
-    async () => {
-      const made = world();
-      await made.publish();
-      await made.publish({
-        ...CM_BOOK,
-        id: 'book-cm-shop',
-        tenantId: TENANT,
-        trialDays: 60,
-      });
-      const started = await made.start();
-      expect(started.stored.subscription).toMatchObject({
-        priceBookId: 'book-cm-shop',
-        priceBookVersion: 1,
-      });
-      expect(started.stored.trialEndsAt).toBe('2026-05-14T09:00:00.000Z');
-      expect(
-        (await made.start(['sales'], ELSEWHERE)).stored.subscription
-          .priceBookId,
-      ).toBe('book-cm-1');
-    },
-  );
+  it('starts a tenant with a negotiated book on that book', async () => {
+    const made = world();
+    await made.publish();
+    await made.publish({
+      ...CM_BOOK,
+      id: 'book-cm-shop',
+      tenantId: TENANT,
+      trialDays: 60,
+    });
+    const started = await made.start();
+    expect(started.stored.subscription).toMatchObject({
+      priceBookId: 'book-cm-shop',
+      priceBookVersion: 1,
+    });
+    expect(started.stored.trialEndsAt).toBe('2026-05-14T09:00:00.000Z');
+    expect(
+      (await made.start(['sales'], ELSEWHERE)).stored.subscription.priceBookId,
+    ).toBe('book-cm-1');
+  });
 
-  it.failing('records what was chosen, never an amount', async () => {
+  it('records what was chosen, never an amount', async () => {
     const made = world();
     await made.publish();
     const started = await made.start();
@@ -562,18 +519,15 @@ describe('starting a subscription', () => {
 });
 
 describe('reading a subscription', () => {
-  it.failing(
-    'is for whoever may see billing, and gives nothing before there is one',
-    async () => {
-      const made = world();
-      expect(
-        await made.billing.getSubscription({ scope: SHOP, actor: accountant }),
-      ).toBeNull();
-      expect(
-        await errorOf(() =>
-          made.billing.getSubscription({ scope: SHOP, actor: cashier }),
-        ),
-      ).toBe(BILLING_APP_ERRORS.ACCESS_DENIED);
-    },
-  );
+  it('is for whoever may see billing, and gives nothing before there is one', async () => {
+    const made = world();
+    expect(
+      await made.billing.getSubscription({ scope: SHOP, actor: accountant }),
+    ).toBeNull();
+    expect(
+      await errorOf(() =>
+        made.billing.getSubscription({ scope: SHOP, actor: cashier }),
+      ),
+    ).toBe(BILLING_APP_ERRORS.ACCESS_DENIED);
+  });
 });
