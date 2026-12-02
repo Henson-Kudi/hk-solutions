@@ -71,6 +71,17 @@ export const AE_BOOK: PriceBook = {
   trialDays: 14,
 };
 
+/** A later version of the Cameroon book: Sales costs more. */
+export const CM_BOOK_V2: PriceBook = {
+  ...CM_BOOK,
+  id: 'book-cm-2',
+  version: 2,
+  products: {
+    ...CM_BOOK.products,
+    sales: { monthly: '12000', included: {} },
+  },
+};
+
 /** The value, or a thrown error naming the code, field and reason. */
 export const valueOf = <T>(result: Result<T>): T => {
   if (result.ok) return result.value;
