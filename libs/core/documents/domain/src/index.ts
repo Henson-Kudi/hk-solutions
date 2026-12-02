@@ -5,4 +5,5 @@ export * from './lib/html';
 export * from './lib/labels';
 export * from './lib/layout';
 export * from './lib/numbering';
+export * from './lib/sending';
 export * from './lib/sharing';

@@ -1,6 +1,7 @@
 import {
   DOCUMENT_ERRORS,
   pdfFailure,
+  type DocumentSend,
   type DocumentStyle,
   type IssuedNumber,
   type LegalRule,
@@ -26,6 +27,7 @@ import type {
   NumberingProfiles,
   NumberingRepository,
   PdfRenderer,
+  SendRepository,
   SharePointers,
   ShareRepository,
   ShareTokens,
@@ -49,6 +51,7 @@ interface Book {
   leases: Lease[];
   style: DocumentStyle | null;
   links: ShareLink[];
+  sends: DocumentSend[];
 }
 
 export interface InMemoryDocumentsStore {
@@ -56,6 +59,7 @@ export interface InMemoryDocumentsStore {
   styles: DocumentStyleRepository;
   shares: ShareRepository;
   pointers: SharePointers;
+  sends: SendRepository;
   unitOfWork: DocumentsUnitOfWork;
 }
 
@@ -93,6 +97,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
       leases: [],
       style: null,
       links: [],
+      sends: [],
     });
   };
 
@@ -294,6 +299,55 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
+  const sends: SendRepository = {
+    insertSend: async (send) => {
+      const book = here('insertSend');
+      if (
+        book.sends.some(
+          (other) => other.id === send.id || other.requestId === send.requestId,
+        )
+      ) {
+        throw fail(DOCUMENT_ERRORS.FIELD_INVALID, 'The sending exists.');
+      }
+      book.sends.push(copy(send));
+    },
+    findSendByRequest: async (requestId) =>
+      copy(
+        here('findSendByRequest').sends.find(
+          (send) => send.requestId === requestId,
+        ) ?? null,
+      ),
+    settleSend: async (send) => {
+      const stored = here('settleSend').sends.find(
+        (other) => other.id === send.id,
+      );
+      if (stored) {
+        stored.status = send.status;
+        stored.errorCode = send.errorCode;
+        stored.providerMessageId = send.providerMessageId;
+        stored.settledAt = send.settledAt;
+      }
+    },
+    listSends: async (documentType, documentId) =>
+      copy(
+        here('listSends')
+          .sends.filter(
+            (send) =>
+              send.documentType === documentType &&
+              send.documentId === documentId,
+          )
+          .sort((a, b) =>
+            a.createdAt === b.createdAt
+              ? a.id < b.id
+                ? -1
+                : 1
+              : a.createdAt < b.createdAt
+                ? -1
+                : 1,
+          ),
+      ),
+  };
+
   const pointers: SharePointers = {
     put: async (pointer) => {
       if (
@@ -370,7 +424,7 @@ export const createInMemoryDocumentsStore = (): InMemoryDocumentsStore => {
     },
   };
 
-  return { numbering, styles, shares, pointers, unitOfWork };
+  return { numbering, styles, shares, pointers, sends, unitOfWork };
 };
 
 /** The made-up pack's legal numbering, FOR TESTS: invoices and credit notes unbroken, never restarting. */

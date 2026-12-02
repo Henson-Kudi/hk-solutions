@@ -48,6 +48,7 @@ these before proposing a change to how the repo is structured.
 | [0041](./0041-document-layouts.md)                                 | Document layouts                                                   | Accepted                  |
 | [0042](./0042-document-share-links.md)                             | Sharing documents by link                                          | Accepted                  |
 | [0043](./0043-document-pdfs.md)                                    | Documents as PDFs, through Gotenberg                               | Accepted                  |
+| [0044](./0044-sending-documents.md)                                | Sending documents to customers                                     | Accepted                  |
 
 ## Adding one
 

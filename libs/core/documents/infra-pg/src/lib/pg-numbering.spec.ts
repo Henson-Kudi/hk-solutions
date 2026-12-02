@@ -7,6 +7,7 @@ import {
   LAYOUT_PARITY_TRANSCRIPT,
   NUMBERING_PARITY_TRANSCRIPT,
   documentStyleConformance,
+  sendRepositoryConformance,
   shareRepositoryConformance,
   sharePointerConformance,
   runLayoutParityScenario,
@@ -39,6 +40,7 @@ import { sql } from 'drizzle-orm';
 import {
   PgDocumentStyleRepository,
   PgNumberingRepository,
+  PgSendRepository,
   PgSharePointers,
   PgShareRepository,
   createNodeShareTokens,
@@ -73,6 +75,7 @@ const TABLES = [
   'document_styles',
   'document_shares',
   'document_share_tokens',
+  'document_sends',
 ];
 
 describe('test setup', () => {
@@ -176,6 +179,7 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
       ),
       shares: new PgShareRepository(schema.tables),
       pointers: new PgSharePointers(schema.tables),
+      sends: new PgSendRepository(schema.tables),
       unitOfWork: createPgDocumentsUnitOfWork(database),
     };
   });
@@ -199,6 +203,79 @@ describeWithPostgres('document numbering on PostgreSQL', () => {
     ]) {
       it(testCase.name, () => testCase.run(storage));
     }
+  });
+
+  describe('PgSendRepository conformance', () => {
+    for (const testCase of sendRepositoryConformance) {
+      it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
+  describe('the sendings table', () => {
+    const send = (overrides: Partial<Record<string, string | null>> = {}) => {
+      const row = {
+        requestId: 'request-1',
+        channel: 'whatsapp',
+        recipient: '+237•••••001',
+        status: 'ACCEPTED',
+        settledAt: '2026-03-15T09:00:00Z',
+        ...overrides,
+      };
+      return sql`insert into ${table('document_sends')}
+          (id, tenant_id, business_id, request_id, document_type, document_id, link_id,
+           channel, recipient, status, settled_at)
+        values (${id(0x2201)}, ${SHOP.tenantId}, ${SHOP.businessId}, ${row.requestId},
+                'sales.invoice', 'doc-1', ${id(0x1101)}, ${row.channel}, ${row.recipient},
+                ${row.status}, ${row.settledAt})`;
+    };
+
+    it.each([
+      [
+        'a channel that does not exist',
+        { channel: 'sms' },
+        'document_sends_channel',
+      ],
+      [
+        'a status that does not exist',
+        { status: 'SENT' },
+        'document_sends_status',
+      ],
+      [
+        'a pending sending with a settled time',
+        { status: 'PENDING' },
+        'document_sends_settled',
+      ],
+      [
+        'an accepted sending with no settled time',
+        { settledAt: null },
+        'document_sends_settled',
+      ],
+      [
+        'a full phone number',
+        { recipient: '+237677000001' },
+        'document_sends_recipient',
+      ],
+      [
+        'a full email address',
+        { recipient: 'client@example.com' },
+        'document_sends_recipient',
+      ],
+      ['no request id', { requestId: '' }, 'document_sends_request'],
+    ])(
+      'refuses %s, whatever code writes it',
+      async (_what, overrides, constraint) => {
+        expect(
+          await errorOf(() => inBusiness(SHOP, send(overrides))),
+        ).toContain(constraint);
+      },
+    );
+
+    it('accepts a sending with no address: the merchant chose it in their own app', async () => {
+      await inBusiness(
+        SHOP,
+        send({ channel: 'own_whatsapp', recipient: null, status: 'PREPARED' }),
+      );
+    });
   });
 
   describe('PgShareRepository and PgSharePointers conformance', () => {

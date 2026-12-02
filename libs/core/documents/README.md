@@ -1,6 +1,6 @@
 # core/documents
 
-Numbering documents, laying them out, and sharing them. ADR 0040 covers numbering, ADR 0041 layouts, ADR 0042 share links, and ADR 0043 PDFs.
+Numbering documents, laying them out, and sharing them. ADR 0040 covers numbering, ADR 0041 layouts, ADR 0042 share links, ADR 0043 PDFs, and ADR 0044 sending.
 
 | Lib                                  | Runs on    | Holds                                                                                |
 | ------------------------------------ | ---------- | ------------------------------------------------------------------------------------ |
@@ -79,3 +79,20 @@ const shared = await pdfs.openSharedPdf({ token }); // public, like openShared
 - **Failures say whether to retry:** `DOCUMENTS_PDF_UNAVAILABLE` (`retry: later`) or
   `DOCUMENTS_PDF_FAILED` (`retry: never`).
 - **Gotenberg runs locked down in its own container:** `pnpm infra:up` starts it on 127.0.0.1:30100.
+
+## Sending
+
+```ts
+// The merchant's own WhatsApp or mail app, with the message filled in:
+const { appLink } = await sending.prepareSend({ ...request, channel: 'own_whatsapp', to: phone });
+
+// Through HK's provider:
+const send = await sending.sendDocument({ ...request, channel: 'whatsapp', to: phone });
+// send.status: 'ACCEPTED' | 'FAILED' | 'UNKNOWN'
+```
+
+- **What is sent is a link**, made for that sending and revocable on its own.
+- **A missing or malformed address is refused**, never skipped.
+- **A timeout is UNKNOWN**, and is never sent again on its own. A request id asked again gives the
+  same sending.
+- **The address is kept masked.** The message and the link are not kept.
