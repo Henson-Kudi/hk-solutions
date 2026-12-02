@@ -50,6 +50,7 @@ these before proposing a change to how the repo is structured.
 | [0043](./0043-document-pdfs.md)                                    | Documents as PDFs, through Gotenberg                               | Accepted                  |
 | [0044](./0044-sending-documents.md)                                | Sending documents to customers                                     | Accepted                  |
 | [0045](./0045-entitlements.md)                                     | Entitlements                                                       | Accepted                  |
+| [0046](./0046-pricing.md)                                          | Pricing: price books, quotes and the days left of a period         | Accepted                  |
 
 ## Adding one
 
