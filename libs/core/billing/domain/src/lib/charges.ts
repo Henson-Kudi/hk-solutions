@@ -1,13 +1,19 @@
-import { DomainError, err, type Result } from '@hk/platform/universal';
+import {
+  Decimal,
+  DomainError,
+  err,
+  minorUnitsOf,
+  ok,
+  parseCurrencyCode,
+  type Result,
+} from '@hk/platform/universal';
 
 /**
  * What a business owes, and what a payment settles (ADR 0048).
  * ⚑ Money path.
  *
- * THIS FILE IS THE CONTRACT ONLY. Every function answers
- * BILLING_NOT_IMPLEMENTED until the implementation PR, which makes the
- * tests in charges.failure.spec.ts and charges.property.spec.ts pass
- * without changing them.
+ * The rules were fixed, with their tests, before this code: see
+ * charges.failure.spec.ts and charges.property.spec.ts.
  *
  * A CHARGE is a fixed amount for a named thing: a first period, a
  * renewal, a restart, or something added mid-period. It is issued first,
@@ -25,7 +31,6 @@ import { DomainError, err, type Result } from '@hk/platform/universal';
  */
 
 export const CHARGE_ERRORS = {
-  NOT_IMPLEMENTED: 'BILLING_NOT_IMPLEMENTED',
   FIELD_INVALID: 'BILLING_FIELD_INVALID',
   /** The charge is paid, expired or cancelled: it cannot be cancelled. */
   CHARGE_NOT_OPEN: 'BILLING_CHARGE_NOT_OPEN',
@@ -77,22 +82,58 @@ export interface ChargePolicy {
   chargeValidDays: number;
 }
 
-const notImplemented = <T>(): Result<T> =>
+const DAY_MS = 86_400_000;
+const AMOUNT = /^\d+(\.\d+)?$/;
+
+const invalid = <T>(field: string, reason: string): Result<T> =>
   err(
-    new DomainError(CHARGE_ERRORS.NOT_IMPLEMENTED, 'Not built yet.', {
-      kind: 'invariant',
+    new DomainError(CHARGE_ERRORS.FIELD_INVALID, 'A field is not valid.', {
+      kind: 'validation',
+      details: { field, reason },
     }),
   );
+
+/** The time of an ISO instant, or null. */
+const timeOf = (value: unknown): number | null => {
+  if (typeof value !== 'string') return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+};
+
+const iso = (time: number): string => new Date(time).toISOString();
+
+const isDays = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+/** The currency's minor units, or null when it is not a three-letter code. */
+const minorOf = (currency: unknown): number | null => {
+  const parsed =
+    typeof currency === 'string' ? parseCurrencyCode(currency) : null;
+  return parsed?.ok ? minorUnitsOf(parsed.value) : null;
+};
+
+/** A non-negative amount in the currency's minor units, or null. */
+const amountOf = (value: unknown, minor: number): Decimal | null => {
+  if (typeof value !== 'string' || !AMOUNT.test(value)) return null;
+  const amount = Decimal.from(value);
+  return amount.decimalPlaces() <= minor ? amount : null;
+};
 
 /**
  * When the renewal charge of a period is issued: `renewalLeadDays` before
  * the period ends. Refused when the end is not an instant or the days are
  * not a whole number from 0.
  */
-export const renewalIssueAt: (input: {
+export const renewalIssueAt = (input: {
   periodEndsAt: string;
   renewalLeadDays: number;
-}) => Result<string> = () => notImplemented();
+}): Result<string> => {
+  const end = timeOf(input.periodEndsAt);
+  if (end === null) return invalid('periodEndsAt', 'invalid');
+  if (!isDays(input.renewalLeadDays))
+    return invalid('renewalLeadDays', 'invalid');
+  return ok(iso(end - input.renewalLeadDays * DAY_MS));
+};
 
 /**
  * Until when a charge can be paid.
@@ -105,15 +146,43 @@ export const renewalIssueAt: (input: {
  *   one, a number of days is not a whole number from 0, or the charge
  *   would expire at or before it is issued.
  */
-export const chargeExpiryOf: (input: {
+export const chargeExpiryOf = (input: {
   kind: ChargeKind;
   issuedAt: string;
-  /** For a renewal: when the period being renewed ends. */
   previousEndsAt: string | null;
-  /** For an addition: when the period it adds to ends. */
   periodEndsAt: string | null;
   policy: ChargePolicy;
-}) => Result<string> = () => notImplemented();
+}): Result<string> => {
+  if (!(CHARGE_KINDS as readonly unknown[]).includes(input.kind))
+    return invalid('kind', 'invalid');
+  const issued = timeOf(input.issuedAt);
+  if (issued === null) return invalid('issuedAt', 'invalid');
+  const { policy } = input;
+  if (
+    !isDays(policy.graceDays) ||
+    !isDays(policy.renewalLeadDays) ||
+    !isDays(policy.chargeValidDays)
+  ) {
+    return invalid('policy', 'invalid');
+  }
+  let expires: number;
+  if (input.kind === 'renewal') {
+    if (input.previousEndsAt === null)
+      return invalid('previousEndsAt', 'required');
+    const previous = timeOf(input.previousEndsAt);
+    if (previous === null) return invalid('previousEndsAt', 'invalid');
+    expires = previous + policy.graceDays * DAY_MS;
+  } else if (input.kind === 'addition') {
+    if (input.periodEndsAt === null) return invalid('periodEndsAt', 'required');
+    const end = timeOf(input.periodEndsAt);
+    if (end === null) return invalid('periodEndsAt', 'invalid');
+    expires = end;
+  } else {
+    expires = issued + policy.chargeValidDays * DAY_MS;
+  }
+  if (expires <= issued) return invalid('expiresAt', 'not_after_issue');
+  return ok(iso(expires));
+};
 
 /** A charge as issued, and the credit the business has left. */
 export interface IssuedCharge {
@@ -133,7 +202,7 @@ export interface IssuedCharge {
  *   kind or the collection is not one, an instant is not one, or
  *   `expiresAt` is not after `issuedAt`.
  */
-export const issueCharge: (input: {
+export const issueCharge = (input: {
   id: string;
   kind: ChargeKind;
   currency: string;
@@ -142,7 +211,45 @@ export const issueCharge: (input: {
   collection: Collection;
   issuedAt: string;
   expiresAt: string;
-}) => Result<IssuedCharge> = () => notImplemented();
+}): Result<IssuedCharge> => {
+  if (typeof input.id !== 'string' || input.id === '')
+    return invalid('id', 'invalid');
+  if (!(CHARGE_KINDS as readonly unknown[]).includes(input.kind))
+    return invalid('kind', 'invalid');
+  if (input.collection !== 'manual' && input.collection !== 'automatic')
+    return invalid('collection', 'invalid');
+  const minor = minorOf(input.currency);
+  if (minor === null) return invalid('currency', 'invalid');
+  const amount = amountOf(input.amount, minor);
+  if (!amount) return invalid('amount', 'invalid');
+  const credit = amountOf(input.credit, minor);
+  if (!credit) return invalid('credit', 'invalid');
+  const issued = timeOf(input.issuedAt);
+  if (issued === null) return invalid('issuedAt', 'invalid');
+  const expires = timeOf(input.expiresAt);
+  if (expires === null) return invalid('expiresAt', 'invalid');
+  if (expires <= issued) return invalid('expiresAt', 'not_after_issue');
+
+  const applied = Decimal.min(amount, credit);
+  const due = amount.minus(applied);
+  const paid = due.isZero();
+  return ok({
+    charge: {
+      id: input.id,
+      kind: input.kind,
+      currency: input.currency,
+      amount: amount.toFixed(minor),
+      creditApplied: applied.toFixed(minor),
+      due: due.toFixed(minor),
+      status: paid ? 'PAID' : 'OPEN',
+      collection: input.collection,
+      issuedAt: iso(issued),
+      expiresAt: iso(expires),
+      paidAt: paid ? iso(issued) : null,
+    },
+    creditLeft: credit.minus(applied).toFixed(minor),
+  });
+};
 
 /** What a payment did. */
 export type Settlement =
@@ -186,28 +293,95 @@ export type Settlement =
  *   another currency is refused (BILLING_FIELD_INVALID, currency): it is
  *   never converted here.
  */
-export const settleCharge: (input: {
+export const settleCharge = (input: {
   charge: Charge;
   payment: { amount: string; currency: string; receivedAt: string };
-}) => Result<Settlement> = () => notImplemented();
+}): Result<Settlement> => {
+  const { charge, payment } = input;
+  const minor = minorOf(charge.currency);
+  if (minor === null || payment.currency !== charge.currency)
+    return invalid('currency', 'invalid');
+  const amount = amountOf(payment.amount, minor);
+  if (!amount || !amount.isPositive()) return invalid('amount', 'invalid');
+  const received = timeOf(payment.receivedAt);
+  if (received === null) return invalid('receivedAt', 'invalid');
+  const text = (value: Decimal): string => value.toFixed(minor);
+
+  if (charge.status !== 'OPEN') {
+    return ok({
+      outcome: 'credited',
+      reason: 'not_open',
+      charge,
+      credit: text(amount),
+    });
+  }
+  if (received >= (timeOf(charge.expiresAt) ?? 0)) {
+    return ok({
+      outcome: 'credited',
+      reason: 'expired',
+      charge: { ...charge, status: 'EXPIRED' },
+      // The payment, and the credit the charge had used.
+      credit: text(amount.plus(charge.creditApplied)),
+    });
+  }
+  if (!amount.equals(charge.due)) {
+    return ok({
+      outcome: 'credited',
+      reason: 'amount_mismatch',
+      charge,
+      credit: text(amount),
+    });
+  }
+  return ok({
+    outcome: 'paid',
+    charge: { ...charge, status: 'PAID', paidAt: iso(received) },
+    credit: text(Decimal.ZERO),
+  });
+};
 
 /**
  * A charge as it stands at `now`: EXPIRED when it was open and its time
  * has passed, with the credit that was applied to it given back;
  * unchanged otherwise, with nothing given back.
  */
-export const chargeAt: (input: {
+export const chargeAt = (input: {
   charge: Charge;
   now: string;
-}) => Result<{ charge: Charge; creditReturned: string }> = () =>
-  notImplemented();
+}): Result<{ charge: Charge; creditReturned: string }> => {
+  const now = timeOf(input.now);
+  if (now === null) return invalid('now', 'invalid');
+  const { charge } = input;
+  const minor = minorOf(charge.currency) ?? 0;
+  if (charge.status === 'OPEN' && now >= (timeOf(charge.expiresAt) ?? 0)) {
+    return ok({
+      charge: { ...charge, status: 'EXPIRED' },
+      creditReturned: charge.creditApplied,
+    });
+  }
+  return ok({ charge, creditReturned: Decimal.ZERO.toFixed(minor) });
+};
 
 /**
  * Cancels an open charge: nothing is owed for it any more. The credit
  * that was applied to it is given back. Refused (BILLING_CHARGE_NOT_OPEN)
  * for a charge that is paid, expired or cancelled.
  */
-export const cancelCharge: (input: {
+export const cancelCharge = (input: {
   charge: Charge;
-}) => Result<{ charge: Charge; creditReturned: string }> = () =>
-  notImplemented();
+}): Result<{ charge: Charge; creditReturned: string }> => {
+  if (input.charge.status !== 'OPEN') {
+    return err(
+      new DomainError(
+        CHARGE_ERRORS.CHARGE_NOT_OPEN,
+        'The charge is not open.',
+        {
+          kind: 'conflict',
+        },
+      ),
+    );
+  }
+  return ok({
+    charge: { ...input.charge, status: 'CANCELLED' },
+    creditReturned: input.charge.creditApplied,
+  });
+};

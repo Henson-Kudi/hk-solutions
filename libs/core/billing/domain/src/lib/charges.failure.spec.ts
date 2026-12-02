@@ -13,9 +13,9 @@ import { outcomeOf, valueOf } from './pricing.fixtures';
 
 /**
  * ⚑ Money path: charges and what a payment settles (ADR 0048). These
- * tests were written before the code, against the contract in charges.ts.
- * Each is marked `it.failing` until the implementation PR, which turns it
- * into `it` and changes nothing else here.
+ * tests were written before the code, against the contract in charges.ts
+ * (PR #79), and were not changed when the code was built: only
+ * `it.failing` became `it`.
  *
  * Every amount and id is invented.
  */
@@ -44,7 +44,7 @@ const charge = (overrides: Partial<Charge> = {}): Charge => ({
 });
 
 describe('when a renewal charge is issued', () => {
-  it.failing('is the lead days before the period ends', () => {
+  it('is the lead days before the period ends', () => {
     expect(
       valueOf(
         renewalIssueAt({
@@ -71,7 +71,7 @@ describe('when a renewal charge is issued', () => {
     ).toBe('2026-02-17T08:00:00.000Z');
   });
 
-  it.failing('is refused for an end or a lead that makes no sense', () => {
+  it('is refused for an end or a lead that makes no sense', () => {
     expect(
       outcomeOf(renewalIssueAt({ periodEndsAt: 'soon', renewalLeadDays: 7 })),
     ).toBe(`${INVALID} periodEndsAt invalid`);
@@ -99,17 +99,14 @@ describe('until when a charge can be paid', () => {
       ...change,
     });
 
-  it.failing(
-    'is the end of the grace for a renewal: after it, a payment would be a restart',
-    () => {
-      expect(valueOf(expiry({}))).toBe('2026-04-22T08:00:00.000Z');
-      expect(valueOf(expiry({ policy: { ...POLICY, graceDays: 0 } }))).toBe(
-        '2026-04-15T08:00:00.000Z',
-      );
-    },
-  );
+  it('is the end of the grace for a renewal: after it, a payment would be a restart', () => {
+    expect(valueOf(expiry({}))).toBe('2026-04-22T08:00:00.000Z');
+    expect(valueOf(expiry({ policy: { ...POLICY, graceDays: 0 } }))).toBe(
+      '2026-04-15T08:00:00.000Z',
+    );
+  });
 
-  it.failing('is the end of the period for something added to it', () => {
+  it('is the end of the period for something added to it', () => {
     expect(
       valueOf(
         expiry({
@@ -122,63 +119,57 @@ describe('until when a charge can be paid', () => {
     ).toBe('2026-04-15T08:00:00.000Z');
   });
 
-  it.failing(
-    'is the valid days after issue for a first period or a restart',
-    () => {
-      for (const kind of ['first', 'restart'] as const) {
-        expect(
-          valueOf(
-            expiry({
-              kind,
-              issuedAt: '2026-03-20T10:00:00.000Z',
-              previousEndsAt: null,
-            }),
-          ),
-        ).toBe('2026-03-27T10:00:00.000Z');
-      }
-    },
-  );
+  it('is the valid days after issue for a first period or a restart', () => {
+    for (const kind of ['first', 'restart'] as const) {
+      expect(
+        valueOf(
+          expiry({
+            kind,
+            issuedAt: '2026-03-20T10:00:00.000Z',
+            previousEndsAt: null,
+          }),
+        ),
+      ).toBe('2026-03-27T10:00:00.000Z');
+    }
+  });
 
-  it.failing(
-    'is refused when what it needs is missing, or it would expire as it is issued',
-    () => {
-      expect(outcomeOf(expiry({ previousEndsAt: null }))).toBe(
-        `${INVALID} previousEndsAt required`,
-      );
-      expect(
-        outcomeOf(expiry({ kind: 'addition', previousEndsAt: null })),
-      ).toBe(`${INVALID} periodEndsAt required`);
-      expect(outcomeOf(expiry({ kind: 'gift' as 'first' }))).toBe(
-        `${INVALID} kind invalid`,
-      );
-      expect(outcomeOf(expiry({ issuedAt: 'now' }))).toBe(
-        `${INVALID} issuedAt invalid`,
-      );
-      expect(outcomeOf(expiry({ policy: { ...POLICY, graceDays: -1 } }))).toBe(
-        `${INVALID} policy invalid`,
-      );
-      // Added after the period ended: nothing left to add to.
-      expect(
-        outcomeOf(
-          expiry({
-            kind: 'addition',
-            issuedAt: '2026-04-15T08:00:00.000Z',
-            previousEndsAt: null,
-            periodEndsAt: '2026-04-15T08:00:00.000Z',
-          }),
-        ),
-      ).toBe(`${INVALID} expiresAt not_after_issue`);
-      expect(
-        outcomeOf(
-          expiry({
-            kind: 'first',
-            previousEndsAt: null,
-            policy: { ...POLICY, chargeValidDays: 0 },
-          }),
-        ),
-      ).toBe(`${INVALID} expiresAt not_after_issue`);
-    },
-  );
+  it('is refused when what it needs is missing, or it would expire as it is issued', () => {
+    expect(outcomeOf(expiry({ previousEndsAt: null }))).toBe(
+      `${INVALID} previousEndsAt required`,
+    );
+    expect(outcomeOf(expiry({ kind: 'addition', previousEndsAt: null }))).toBe(
+      `${INVALID} periodEndsAt required`,
+    );
+    expect(outcomeOf(expiry({ kind: 'gift' as 'first' }))).toBe(
+      `${INVALID} kind invalid`,
+    );
+    expect(outcomeOf(expiry({ issuedAt: 'now' }))).toBe(
+      `${INVALID} issuedAt invalid`,
+    );
+    expect(outcomeOf(expiry({ policy: { ...POLICY, graceDays: -1 } }))).toBe(
+      `${INVALID} policy invalid`,
+    );
+    // Added after the period ended: nothing left to add to.
+    expect(
+      outcomeOf(
+        expiry({
+          kind: 'addition',
+          issuedAt: '2026-04-15T08:00:00.000Z',
+          previousEndsAt: null,
+          periodEndsAt: '2026-04-15T08:00:00.000Z',
+        }),
+      ),
+    ).toBe(`${INVALID} expiresAt not_after_issue`);
+    expect(
+      outcomeOf(
+        expiry({
+          kind: 'first',
+          previousEndsAt: null,
+          policy: { ...POLICY, chargeValidDays: 0 },
+        }),
+      ),
+    ).toBe(`${INVALID} expiresAt not_after_issue`);
+  });
 });
 
 describe('issuing a charge', () => {
@@ -195,40 +186,34 @@ describe('issuing a charge', () => {
       ...change,
     });
 
-  it.failing(
-    'makes it open for its whole amount when the business has no credit',
-    () => {
-      expect(valueOf(issue())).toEqual({ charge: charge(), creditLeft: '0' });
-    },
-  );
+  it('makes it open for its whole amount when the business has no credit', () => {
+    expect(valueOf(issue())).toEqual({ charge: charge(), creditLeft: '0' });
+  });
 
-  it.failing('uses the business’s credit first', () => {
+  it('uses the business’s credit first', () => {
     expect(valueOf(issue({ credit: '5000' }))).toEqual({
       charge: charge({ creditApplied: '5000', due: '18000' }),
       creditLeft: '0',
     });
   });
 
-  it.failing(
-    'is paid at once when credit covers it, and leaves the rest of the credit',
-    () => {
-      expect(valueOf(issue({ credit: '30000' }))).toEqual({
-        charge: charge({
-          creditApplied: '23000',
-          due: '0',
-          status: 'PAID',
-          paidAt: '2026-04-08T08:00:00.000Z',
-        }),
-        creditLeft: '7000',
-      });
-      expect(valueOf(issue({ credit: '23000' }))).toMatchObject({
-        charge: { status: 'PAID', due: '0' },
-        creditLeft: '0',
-      });
-    },
-  );
+  it('is paid at once when credit covers it, and leaves the rest of the credit', () => {
+    expect(valueOf(issue({ credit: '30000' }))).toEqual({
+      charge: charge({
+        creditApplied: '23000',
+        due: '0',
+        status: 'PAID',
+        paidAt: '2026-04-08T08:00:00.000Z',
+      }),
+      creditLeft: '7000',
+    });
+    expect(valueOf(issue({ credit: '23000' }))).toMatchObject({
+      charge: { status: 'PAID', due: '0' },
+      creditLeft: '0',
+    });
+  });
 
-  it.failing('is paid at once when there is nothing to collect', () => {
+  it('is paid at once when there is nothing to collect', () => {
     expect(valueOf(issue({ amount: '0', credit: '4000' }))).toEqual({
       charge: charge({
         amount: '0',
@@ -240,32 +225,29 @@ describe('issuing a charge', () => {
     });
   });
 
-  it.failing(
-    'keeps two decimals in dirhams, and records who starts the payment',
-    () => {
-      expect(
-        valueOf(
-          issue({
-            currency: 'AED',
-            amount: '221.30',
-            credit: '21.3',
-            collection: 'automatic',
-          }),
-        ),
-      ).toEqual({
-        charge: charge({
+  it('keeps two decimals in dirhams, and records who starts the payment', () => {
+    expect(
+      valueOf(
+        issue({
           currency: 'AED',
           amount: '221.30',
-          creditApplied: '21.30',
-          due: '200.00',
+          credit: '21.3',
           collection: 'automatic',
         }),
-        creditLeft: '0.00',
-      });
-    },
-  );
+      ),
+    ).toEqual({
+      charge: charge({
+        currency: 'AED',
+        amount: '221.30',
+        creditApplied: '21.30',
+        due: '200.00',
+        collection: 'automatic',
+      }),
+      creditLeft: '0.00',
+    });
+  });
 
-  it.failing.each([
+  it.each([
     ['a negative amount', { amount: '-1' }, 'amount invalid'],
     ['an amount with decimals in francs', { amount: '10.5' }, 'amount invalid'],
     ['an amount that is not a number', { amount: 'ten' }, 'amount invalid'],
@@ -306,22 +288,19 @@ describe('a payment for a charge', () => {
     currency = 'XAF',
   ) => settleCharge({ charge: of, payment: { amount, currency, receivedAt } });
 
-  it.failing(
-    'settles it when it is exactly what is due, received while it is open',
-    () => {
-      expect(valueOf(pay('23000', '2026-04-20T08:00:00.000Z'))).toEqual({
-        outcome: 'paid',
-        charge: charge({ status: 'PAID', paidAt: '2026-04-20T08:00:00.000Z' }),
-        credit: '0',
-      });
-      // The last instant it is open.
-      expect(valueOf(pay('23000', '2026-04-22T07:59:59.999Z')).outcome).toBe(
-        'paid',
-      );
-    },
-  );
+  it('settles it when it is exactly what is due, received while it is open', () => {
+    expect(valueOf(pay('23000', '2026-04-20T08:00:00.000Z'))).toEqual({
+      outcome: 'paid',
+      charge: charge({ status: 'PAID', paidAt: '2026-04-20T08:00:00.000Z' }),
+      credit: '0',
+    });
+    // The last instant it is open.
+    expect(valueOf(pay('23000', '2026-04-22T07:59:59.999Z')).outcome).toBe(
+      'paid',
+    );
+  });
 
-  it.failing('settles what is due after credit, not the whole amount', () => {
+  it('settles what is due after credit, not the whole amount', () => {
     const partCredit = charge({ creditApplied: '5000', due: '18000' });
     expect(
       valueOf(pay('18000', '2026-04-20T08:00:00.000Z', partCredit)),
@@ -335,120 +314,102 @@ describe('a payment for a charge', () => {
     });
   });
 
-  it.failing(
-    'becomes credit when it is received once the charge has expired, with the credit the charge had used',
-    () => {
-      expect(valueOf(pay('23000', '2026-04-22T08:00:00.000Z'))).toEqual({
-        outcome: 'credited',
-        reason: 'expired',
-        charge: charge({ status: 'EXPIRED' }),
-        credit: '23000',
-      });
-      const partCredit = charge({ creditApplied: '5000', due: '18000' });
-      expect(
-        valueOf(pay('18000', '2026-05-25T12:30:00.000Z', partCredit)),
-      ).toEqual({
-        outcome: 'credited',
-        reason: 'expired',
-        charge: { ...partCredit, status: 'EXPIRED' },
-        credit: '23000',
-      });
-    },
-  );
+  it('becomes credit when it is received once the charge has expired, with the credit the charge had used', () => {
+    expect(valueOf(pay('23000', '2026-04-22T08:00:00.000Z'))).toEqual({
+      outcome: 'credited',
+      reason: 'expired',
+      charge: charge({ status: 'EXPIRED' }),
+      credit: '23000',
+    });
+    const partCredit = charge({ creditApplied: '5000', due: '18000' });
+    expect(
+      valueOf(pay('18000', '2026-05-25T12:30:00.000Z', partCredit)),
+    ).toEqual({
+      outcome: 'credited',
+      reason: 'expired',
+      charge: { ...partCredit, status: 'EXPIRED' },
+      credit: '23000',
+    });
+  });
 
-  it.failing(
-    'becomes credit, whole, when it is less or more than what is due: no part payments',
-    () => {
-      for (const amount of ['10000', '22999', '23001', '46000']) {
-        expect(valueOf(pay(amount, '2026-04-20T08:00:00.000Z'))).toEqual({
-          outcome: 'credited',
-          reason: 'amount_mismatch',
-          // Still open: it can yet be paid in full.
-          charge: charge(),
-          credit: amount,
-        });
-      }
-    },
-  );
+  it('becomes credit, whole, when it is less or more than what is due: no part payments', () => {
+    for (const amount of ['10000', '22999', '23001', '46000']) {
+      expect(valueOf(pay(amount, '2026-04-20T08:00:00.000Z'))).toEqual({
+        outcome: 'credited',
+        reason: 'amount_mismatch',
+        // Still open: it can yet be paid in full.
+        charge: charge(),
+        credit: amount,
+      });
+    }
+  });
 
-  it.failing(
-    'becomes credit when the charge was already paid, expired or cancelled: nothing is paid twice',
-    () => {
-      for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const) {
-        const closed = charge({
-          status,
-          paidAt: status === 'PAID' ? '2026-04-19T08:00:00.000Z' : null,
-        });
-        expect(
-          valueOf(pay('23000', '2026-04-20T08:00:00.000Z', closed)),
-        ).toEqual({
+  it('becomes credit when the charge was already paid, expired or cancelled: nothing is paid twice', () => {
+    for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const) {
+      const closed = charge({
+        status,
+        paidAt: status === 'PAID' ? '2026-04-19T08:00:00.000Z' : null,
+      });
+      expect(valueOf(pay('23000', '2026-04-20T08:00:00.000Z', closed))).toEqual(
+        {
           outcome: 'credited',
           reason: 'not_open',
           charge: closed,
           credit: '23000',
-        });
-      }
-    },
-  );
-
-  it.failing(
-    'gives one reason, in order: not open, then expired, then the amount',
-    () => {
-      const paid = charge({
-        status: 'PAID',
-        paidAt: '2026-04-19T08:00:00.000Z',
-      });
-      expect(valueOf(pay('1', '2026-06-01T00:00:00.000Z', paid))).toMatchObject(
-        { reason: 'not_open' },
+        },
       );
-      expect(valueOf(pay('1', '2026-06-01T00:00:00.000Z'))).toMatchObject({
-        reason: 'expired',
-        credit: '1',
-      });
-    },
-  );
+    }
+  });
 
-  it.failing(
-    'is refused when it is not a payment at all, or is in another currency',
-    () => {
-      for (const amount of ['0', '-5', '1.5', 'ten']) {
-        expect([
-          amount,
-          outcomeOf(pay(amount, '2026-04-20T08:00:00.000Z')),
-        ]).toEqual([amount, `${INVALID} amount invalid`]);
-      }
-      expect(outcomeOf(pay('23000', 'yesterday'))).toBe(
-        `${INVALID} receivedAt invalid`,
-      );
-      expect(
-        outcomeOf(pay('23000.00', '2026-04-20T08:00:00.000Z', charge(), 'AED')),
-      ).toBe(`${INVALID} currency invalid`);
-    },
-  );
+  it('gives one reason, in order: not open, then expired, then the amount', () => {
+    const paid = charge({
+      status: 'PAID',
+      paidAt: '2026-04-19T08:00:00.000Z',
+    });
+    expect(valueOf(pay('1', '2026-06-01T00:00:00.000Z', paid))).toMatchObject({
+      reason: 'not_open',
+    });
+    expect(valueOf(pay('1', '2026-06-01T00:00:00.000Z'))).toMatchObject({
+      reason: 'expired',
+      credit: '1',
+    });
+  });
+
+  it('is refused when it is not a payment at all, or is in another currency', () => {
+    for (const amount of ['0', '-5', '1.5', 'ten']) {
+      expect([
+        amount,
+        outcomeOf(pay(amount, '2026-04-20T08:00:00.000Z')),
+      ]).toEqual([amount, `${INVALID} amount invalid`]);
+    }
+    expect(outcomeOf(pay('23000', 'yesterday'))).toBe(
+      `${INVALID} receivedAt invalid`,
+    );
+    expect(
+      outcomeOf(pay('23000.00', '2026-04-20T08:00:00.000Z', charge(), 'AED')),
+    ).toBe(`${INVALID} currency invalid`);
+  });
 });
 
 describe('a charge as time passes', () => {
-  it.failing(
-    'expires when its time comes, giving back the credit it had used',
-    () => {
-      const partCredit = charge({ creditApplied: '5000', due: '18000' });
-      expect(
-        valueOf(
-          chargeAt({ charge: partCredit, now: '2026-04-22T07:59:59.999Z' }),
-        ),
-      ).toEqual({ charge: partCredit, creditReturned: '0' });
-      expect(
-        valueOf(
-          chargeAt({ charge: partCredit, now: '2026-04-22T08:00:00.000Z' }),
-        ),
-      ).toEqual({
-        charge: { ...partCredit, status: 'EXPIRED' },
-        creditReturned: '5000',
-      });
-    },
-  );
+  it('expires when its time comes, giving back the credit it had used', () => {
+    const partCredit = charge({ creditApplied: '5000', due: '18000' });
+    expect(
+      valueOf(
+        chargeAt({ charge: partCredit, now: '2026-04-22T07:59:59.999Z' }),
+      ),
+    ).toEqual({ charge: partCredit, creditReturned: '0' });
+    expect(
+      valueOf(
+        chargeAt({ charge: partCredit, now: '2026-04-22T08:00:00.000Z' }),
+      ),
+    ).toEqual({
+      charge: { ...partCredit, status: 'EXPIRED' },
+      creditReturned: '5000',
+    });
+  });
 
-  it.failing('stays as it is once paid, expired or cancelled', () => {
+  it('stays as it is once paid, expired or cancelled', () => {
     for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const) {
       const closed = charge({ status, creditApplied: '5000', due: '18000' });
       expect(
@@ -462,7 +423,7 @@ describe('a charge as time passes', () => {
 });
 
 describe('cancelling a charge', () => {
-  it.failing('closes an open one and gives back the credit it had used', () => {
+  it('closes an open one and gives back the credit it had used', () => {
     const partCredit = charge({ creditApplied: '5000', due: '18000' });
     expect(valueOf(cancelCharge({ charge: partCredit }))).toEqual({
       charge: { ...partCredit, status: 'CANCELLED' },
@@ -473,7 +434,7 @@ describe('cancelling a charge', () => {
     );
   });
 
-  it.failing('is refused once it is paid, expired or cancelled', () => {
+  it('is refused once it is paid, expired or cancelled', () => {
     for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const) {
       expect(outcomeOf(cancelCharge({ charge: charge({ status }) }))).toBe(
         CHARGE_ERRORS.CHARGE_NOT_OPEN,
