@@ -137,6 +137,15 @@ describe('system roles', () => {
     expect(has('cashier', 'documents:view')).toBe(false);
   });
 
+  it('lets nobody but the owner manage what the business pays HK', () => {
+    expect(
+      SYSTEM_ROLE_KEYS.filter((role) => has(role, 'billing:manage')),
+    ).toEqual(['owner']);
+    expect(
+      SYSTEM_ROLE_KEYS.filter((role) => has(role, 'billing:view')),
+    ).toEqual(['owner', 'manager', 'accountant']);
+  });
+
   it('lets the HR officer prepare payroll, not approve or pay it', () => {
     expect(has('hr_officer', 'payroll_runs:prepare')).toBe(true);
     expect(has('hr_officer', 'payroll_runs:approve')).toBe(false);

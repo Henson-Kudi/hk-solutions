@@ -123,6 +123,12 @@ const GRANTS: {
     accountant: 'all',
     viewer: ['view'],
   },
+  // What the business pays HK is the owner's to decide: nobody else may
+  // manage it by default. The manager and the accountant may see it.
+  billing: {
+    manager: ['view'],
+    accountant: ['view'],
+  },
   // Whoever may see the books may see what they add up to.
   reports: {
     manager: ['view'],

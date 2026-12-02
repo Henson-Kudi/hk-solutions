@@ -73,6 +73,12 @@ export const RESOURCES = {
    * permission.
    */
   documents: { product: CORE, actions: ['view', 'configure'] },
+  /**
+   * The business's subscription with HK: its products, its charges and
+   * its credit. `manage` is choosing products, changing cycle, cancelling
+   * and paying: it commits the business's money.
+   */
+  billing: { product: CORE, actions: ['view', 'manage'] },
   invoices: {
     product: 'sales',
     actions: ['view', 'create', 'update', 'issue', 'void', 'export'],
