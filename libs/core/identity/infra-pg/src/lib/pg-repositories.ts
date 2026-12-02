@@ -32,6 +32,7 @@ import {
 } from '@hk/core/identity/domain';
 import {
   requireSystemTransaction,
+  takeAdvisoryLock,
   withSystemTransaction,
   type Database,
 } from '@hk/platform/db';
@@ -588,8 +589,10 @@ export class PgPasswordAttemptsRepository implements PasswordAttemptsRepository 
     // There may be no row to lock yet, so the lock is on the user's id
     // itself. It is held until the transaction ends: attempts that arrive
     // together are counted one after the other.
-    await transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${'identity:password-attempts:' + userId}, 0))`,
+    await takeAdvisoryLock(
+      transaction,
+      passwordAttempts,
+      `identity:password-attempts:${userId}`,
     );
     const rows = await transaction
       .select()

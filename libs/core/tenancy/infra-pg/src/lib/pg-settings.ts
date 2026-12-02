@@ -1,6 +1,10 @@
 import type { SettingsRepository } from '@hk/core/tenancy/application';
 import type { SettingLayer } from '@hk/core/tenancy/domain';
-import { ScopedRepository, requireTenantContext } from '@hk/platform/db';
+import {
+  requireTenantContext,
+  ScopedRepository,
+  takeAdvisoryLock,
+} from '@hk/platform/db';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { TenancyTables } from './schema';
 
@@ -79,9 +83,7 @@ class SettingRows extends ScopedRepository<SettingsTable> {
     // There may be no row to lock yet, so the lock is on the setting's name
     // within its business. It is held until the transaction ends.
     const name = `tenancy:setting:${context.businessId}:${key}`;
-    await this.transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
-    );
+    await takeAdvisoryLock(this.transaction, this.table, name);
   }
 }
 

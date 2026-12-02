@@ -5,9 +5,10 @@ import {
 } from '@hk/core/accounts/application';
 import { ACCOUNT_ERRORS, type Account } from '@hk/core/accounts/domain';
 import {
-  ScopedRepository,
   requireTenantContext,
   runWithTenantContext,
+  ScopedRepository,
+  takeAdvisoryLock,
   withTenantTransaction,
   type Database,
   type Row,
@@ -17,7 +18,7 @@ import {
   isDomainError,
   localizedText,
 } from '@hk/platform/universal';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { AccountsTables } from './schema';
 
 /**
@@ -229,9 +230,7 @@ class AccountRows extends ScopedRepository<AccountsTable> {
     // There may be no account to lock yet, so the lock is on the business's
     // chart as a whole. It is held until the transaction ends.
     const name = `accounts:chart:${context.businessId}`;
-    await this.transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${name}, 0))`,
-    );
+    await takeAdvisoryLock(this.transaction, this.table, name);
   }
 }
 

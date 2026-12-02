@@ -10,12 +10,13 @@ import {
   type JsonObject,
 } from '@hk/core/audit/domain';
 import {
-  ScopedRepository,
   requireTenantContext,
+  ScopedRepository,
+  takeAdvisoryLock,
   type Row,
 } from '@hk/platform/db';
 import { DomainError } from '@hk/platform/universal';
-import { asc, desc, gt, sql } from 'drizzle-orm';
+import { asc, desc, gt } from 'drizzle-orm';
 import type { AuditEventsTable } from './schema';
 
 /**
@@ -78,8 +79,10 @@ export class PgAuditStore
     // it two transactions would read the same head and both claim the next
     // sequence. The unique index would refuse the second; the lock makes it
     // wait its turn instead of failing.
-    await this.transaction.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`audit:${scope.businessId}`}, 0))`,
+    await takeAdvisoryLock(
+      this.transaction,
+      this.table,
+      `audit:${scope.businessId}`,
     );
     const head = await this.head(scope);
     const event = seal(head);
