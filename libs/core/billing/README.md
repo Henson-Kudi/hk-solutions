@@ -1,7 +1,7 @@
 # core/billing
 
 What a business pays. ⚑ Money path: tests are written and merged before the code. ADR 0046 has the
-pricing decisions and ADR 0047 the subscription ones.
+pricing decisions, ADR 0047 the subscription ones and ADR 0048 the charge ones.
 
 | Lib                       | Runs on  | Holds                                               |
 | ------------------------- | -------- | --------------------------------------------------- |
@@ -36,8 +36,25 @@ const plan = planRenewal({ subscription, trialEndsAt, paidAt, held, current, usa
 
 ADR 0047 has the decisions.
 
+## A charge
+
+```ts
+const { charge, creditLeft } = issueCharge({ id, kind: 'renewal', currency, amount, credit, collection, issuedAt, expiresAt });
+const settlement = settleCharge({ charge, payment: { amount, currency, receivedAt } });
+// settlement.value.outcome: 'paid' | 'credited' (with a reason and the credit)
+```
+
+- **Issued first, paid as issued.** A charge uses the business's credit first.
+- **A payment settles a charge only when** the charge is open, the money was received before it
+  expired, and it is exactly what is due. **Anything else becomes credit, whole**: there are no part
+  payments, and nothing is paid twice.
+- **Money is never made and never lost**: a property test checks it on generated charges and
+  payments.
+
+ADR 0048 has the decisions.
+
 ## Still to come
 
-The use cases: storing price books and subscriptions, recording each business's time zone, and
-writing entitlement claims when a payment is confirmed. Then collecting the money through
+The use cases: storing price books, subscriptions, charges and credit, recording each business's
+time zone, and writing entitlement claims when a charge is paid. Then collecting the money through
 core/payments (plan row 7.1).
