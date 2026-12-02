@@ -68,6 +68,12 @@ export interface RenderInput {
   logoSrc: string | null;
 }
 
+/** A document's page and the paper it is laid out for. */
+export interface RenderedPage {
+  html: string;
+  paper: PaperSize;
+}
+
 export interface LayoutService {
   /** The business's style, or HK's default until it sets one (version 0). */
   getStyle(input: InBusiness): Promise<DocumentStyle>;
@@ -77,6 +83,8 @@ export interface LayoutService {
   ): Promise<DocumentStyle>;
   /** The document as one HTML page. */
   renderDocument(input: RenderInput): Promise<string>;
+  /** The same page, with the paper it was laid out for. */
+  renderPage(input: RenderInput): Promise<RenderedPage>;
 }
 
 const failure = (
@@ -109,7 +117,8 @@ export const createLayouts = (options: LayoutOptions): LayoutService => {
   const current = async (): Promise<DocumentStyle> =>
     (await styles.getStyle()) ?? DEFAULT_STYLE;
 
-  return {
+  const service: LayoutService = {
+    renderDocument: async (input) => (await service.renderPage(input)).html,
     getStyle: (input) => within(input, DOCUMENT_PERMISSIONS.view, current),
 
     setStyle: (input) =>
@@ -155,7 +164,7 @@ export const createLayouts = (options: LayoutOptions): LayoutService => {
         return saved;
       }),
 
-    renderDocument: (input) =>
+    renderPage: (input) =>
       unitOfWork.tenant(input.scope, async () => {
         if (!isLocale(input.locale)) {
           throw failure(
@@ -194,13 +203,15 @@ export const createLayouts = (options: LayoutOptions): LayoutService => {
           input.content.documentType,
           input.content.seller.registration,
         );
-        return renderDocumentHtml(input.content, {
+        const html = renderDocumentHtml(input.content, {
           locale,
           paper,
           style,
           rule,
           logoSrc: input.logoSrc,
         });
+        return { html, paper };
       }),
   };
+  return service;
 };

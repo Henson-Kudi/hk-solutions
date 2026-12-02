@@ -1,6 +1,10 @@
 import { Client } from 'pg';
 import {
+  GOTENBERG_COMMAND,
+  GOTENBERG_IMAGE,
+  acquireGotenberg,
   acquireObjectStore,
+  gotenbergAvailable,
   acquirePostgres,
   acquireRedis,
   containersEnabled,
@@ -76,6 +80,49 @@ describe('acquire', () => {
       accessKeyId: 'other-key',
       secretAccessKey: 'other-secret',
     });
+  });
+});
+
+describe('a Gotenberg to test against', () => {
+  const saved = {
+    url: process.env['HK_TEST_GOTENBERG_URL'],
+    containers: process.env['HK_TEST_CONTAINERS'],
+  };
+  afterEach(() => {
+    for (const [name, value] of [
+      ['HK_TEST_GOTENBERG_URL', saved.url],
+      ['HK_TEST_CONTAINERS', saved.containers],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it('is the configured one, or none when containers are off', async () => {
+    process.env['HK_TEST_GOTENBERG_URL'] = 'http://configured:3000';
+    expect(gotenbergAvailable()).toBe(true);
+    const gotenberg = await acquireGotenberg();
+    expect(gotenberg?.url).toBe('http://configured:3000');
+    await expect(gotenberg?.stop()).resolves.toBeUndefined();
+    delete process.env['HK_TEST_GOTENBERG_URL'];
+    delete process.env['HK_TEST_CONTAINERS'];
+    expect(gotenbergAvailable()).toBe(false);
+    expect(await acquireGotenberg()).toBeUndefined();
+  });
+
+  it('runs locked down: no JavaScript, no outside address, no downloads or webhooks', () => {
+    expect(GOTENBERG_COMMAND).toEqual([
+      'gotenberg',
+      '--chromium-disable-javascript',
+      '--chromium-deny-public-ips',
+      '--chromium-deny-private-ips',
+      '--api-disable-download-from',
+      '--webhook-disable',
+      '--libreoffice-disable-routes',
+    ]);
+    expect(GOTENBERG_IMAGE).toMatch(
+      /^gotenberg\/gotenberg@sha256:[0-9a-f]{64}$/,
+    );
   });
 });
 

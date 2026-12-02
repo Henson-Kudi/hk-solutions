@@ -109,6 +109,9 @@
       "@hk/core/documents/domain": [
         "./libs/core/documents/domain/src/index.ts"
       ],
+      "@hk/core/documents/infra-gotenberg": [
+        "./libs/core/documents/infra-gotenberg/src/index.ts"
+      ],
       "@hk/core/documents/infra-pg": [
         "./libs/core/documents/infra-pg/src/index.ts"
       ],

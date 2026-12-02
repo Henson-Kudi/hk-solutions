@@ -72,10 +72,12 @@ const textOf = (
 
 const PAGE: Record<PaperSize, string> = {
   a4: '@page { size: A4; margin: 15mm; } body { font-size: 10pt; }',
-  '80mm':
-    '@page { size: 80mm auto; margin: 3mm; } body { font-size: 9pt; width: 74mm; }',
-  '58mm':
-    '@page { size: 58mm auto; margin: 2mm; } body { font-size: 8pt; width: 54mm; }',
+  // A till's roll has no page height. "size: 80mm auto" is not valid CSS:
+  // Chromium ignores it and prints US Letter. So a receipt sets no page
+  // size; its body is the paper's width, and whoever prints it says the
+  // paper (the PDF service, a till's driver).
+  '80mm': '@page { margin: 3mm; } body { font-size: 9pt; width: 74mm; }',
+  '58mm': '@page { margin: 2mm; } body { font-size: 8pt; width: 54mm; }',
 };
 
 const css = (paper: PaperSize, accent: string): string =>
@@ -248,7 +250,7 @@ export const renderDocumentHtml = (
     '<!doctype html>',
     `<html lang="${locale}" dir="${isRtl(locale) ? 'rtl' : 'ltr'}">`,
     `<head><meta charset="utf-8"><title>${title}</title><style>${css(paper, style.accentColour)}</style></head>`,
-    `<body class="${receipt ? 'receipt' : 'page'}">`,
+    `<body class="${receipt ? 'receipt' : 'page'}" data-paper="${paper}">`,
     stamp,
     head,
     '<div class="rule"></div>',

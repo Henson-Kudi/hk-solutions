@@ -8,7 +8,7 @@ import {
   type ShareLink,
 } from '@hk/core/documents/domain';
 import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
-import type { LayoutService } from './layouts';
+import type { LayoutService, RenderedPage } from './layouts';
 import type {
   BusinessScope,
   DocumentSource,
@@ -77,6 +77,8 @@ export interface SharingService {
   revokeShare(input: FromProduct & { linkId: string }): Promise<ShareLink>;
   /** The document behind a link, as one HTML page. */
   openShared(input: { token: unknown }): Promise<string>;
+  /** The same page, with the paper it was laid out for. */
+  openSharedPage(input: { token: unknown }): Promise<RenderedPage>;
 }
 
 const failure = (
@@ -112,7 +114,7 @@ export const createSharing = (options: SharingOptions): SharingService => {
     return parsed.value;
   };
 
-  return {
+  const service: SharingService = {
     shareDocument: (input) =>
       unitOfWork.tenant(input.scope, async () => {
         const documentType = typeOf(input.documentType);
@@ -192,7 +194,9 @@ export const createSharing = (options: SharingOptions): SharingService => {
         return { ...link, revokedAt: at, revokedBy: input.actorUserId };
       }),
 
-    openShared: async (input) => {
+    openShared: async (input) => (await service.openSharedPage(input)).html,
+
+    openSharedPage: async (input) => {
       const token = parseShareToken(input.token);
       if (!token.ok) throw token.error;
       const pointer = await unitOfWork.system(() =>
@@ -213,7 +217,7 @@ export const createSharing = (options: SharingOptions): SharingService => {
         // A document that is gone, or back to a draft, is not shown.
         if (!found || found.content.status === 'DRAFT') throw notFound();
         await shares.recordOpen(link.id, clock.now());
-        return layouts.renderDocument({
+        return layouts.renderPage({
           scope,
           content: found.content,
           locale: found.locale,
@@ -222,4 +226,5 @@ export const createSharing = (options: SharingOptions): SharingService => {
       });
     },
   };
+  return service;
 };

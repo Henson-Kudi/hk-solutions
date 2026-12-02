@@ -285,9 +285,11 @@ describe('rendering a document', () => {
         logoSrc: null,
         paper,
       });
-    expect(await render('sales.receipt')).toContain('size: 58mm auto');
+    expect(await render('sales.receipt')).toContain('data-paper="58mm"');
     expect(await render('sales.invoice')).toContain('size: A4');
-    expect(await render('sales.invoice', '80mm')).toContain('size: 80mm auto');
+    expect(await render('sales.invoice', '80mm')).toContain(
+      'data-paper="80mm"',
+    );
     expect(await errorOf(() => render('sales.invoice', 'letter'))).toBe(
       `${DOCUMENT_ERRORS.FIELD_INVALID} paper invalid`,
     );

@@ -434,8 +434,11 @@ describe('a till receipt', () => {
   it('fits the till’s paper, stacks each line, and leaves payment instructions off', () => {
     for (const paper of ['80mm', '58mm'] as const) {
       const html = renderDocumentHtml(receipt, options({ paper, rule: null }));
-      expect(html).toContain(`size: ${paper} auto`);
-      expect(html).toContain('<body class="receipt">');
+      expect(html).toContain(`data-paper="${paper}"`);
+      // No page size: Chromium refuses "80mm auto" and prints US Letter.
+      expect(html).not.toMatch(/@page \{ size/);
+      expect(html).toContain(paper === '80mm' ? 'width: 74mm' : 'width: 54mm');
+      expect(html).toContain(`<body class="receipt" data-paper="${paper}">`);
       const text = textOf(html);
       expect(text).toContain('Reçu');
       expect(text).toContain('N° provisoire POS-D07-000123');
