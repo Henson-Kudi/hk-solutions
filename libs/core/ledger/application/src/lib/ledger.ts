@@ -19,6 +19,7 @@ import {
   type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
 import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
+import { openMissingFiscalYears } from './open-fiscal-years';
 import { storeJournal } from './store-journal';
 import type {
   AccountBalance,
@@ -122,9 +123,6 @@ export interface LedgerOptions {
    *   year is in the list of fiscal years, like any other.
    *
    * Without it no year is opened but by hand.
-   *
-   * NOT BUILT YET: the implementation PR makes the tests in
-   * auto-fiscal-years.failure.spec.ts pass without changing them.
    */
   today?: () => string;
 }
@@ -293,6 +291,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     newId,
     audit,
     collectives,
+    today,
   } = options;
 
   const may = (actor: Actor, needed: LedgerPermission): boolean =>
@@ -371,6 +370,13 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     intent: JournalIntent,
     retrying: StoredException | null,
   ): Promise<PostEventResult> => {
+    // The year the event is dated in, when it follows the last one.
+    await openMissingFiscalYears(
+      { ledger, newId, today },
+      intent.postingDate === undefined
+        ? intent.documentDate
+        : intent.postingDate,
+    );
     // Many may post at once; none while a period is being closed.
     await ledger.lockCalendar('read');
     // An event is never an accountant: a period being closed refuses it.
@@ -541,6 +547,10 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
         return { journal: replayed, replayed: true };
       }
 
+      await openMissingFiscalYears(
+        { ledger, newId, today },
+        input.journal.postingDate,
+      );
       await ledger.lockCalendar('read');
       const { context } = await contextFor(
         may(input.actor, LEDGER_PERMISSIONS.softClosePeriods),
@@ -596,6 +606,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
         return { journal: replayed, replayed: true };
       }
 
+      await openMissingFiscalYears({ ledger, newId, today }, input.postingDate);
       await ledger.lockCalendar('read');
       const { context } = await contextFor(
         may(input.actor, LEDGER_PERMISSIONS.softClosePeriods),

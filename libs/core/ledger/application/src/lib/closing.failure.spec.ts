@@ -388,32 +388,26 @@ describe('the ledger, as the chart of accounts asks it', () => {
     expect(await snapshot(made)).toEqual(before);
   });
 
-  // Written before the code (ADR 0053): `it.failing` until the
-  // implementation PR, which turns it into `it` and changes nothing else.
-  it.failing(
-    'opens the new fiscal year when today is in the one after the last',
-    async () => {
-      const made = await owed();
-      made.setToday('2027-01-02');
-      await made.inShop(() => reclass(made));
-      const record = await made.inShop(() =>
-        made.store.ledger.findEvent(`core:account:${HEIR}:takeover:XTS`),
-      );
-      if (record?.status !== 'posted') throw new Error('not posted');
-      expect(
-        await made.inShop(() =>
-          made.store.ledger.findJournal(record.journalId),
-        ),
-      ).toMatchObject({ postingDate: '2027-01-02' });
-      expect(
-        await made.inShop(async () =>
-          (await made.store.ledger.listFiscalYears())
-            .map((year) => year.startDate)
-            .sort(),
-        ),
-      ).toEqual(['2026-01-01', '2027-01-01']);
-    },
-  );
+  // Written before the code (ADR 0053), and merged marked `it.failing`.
+  it('opens the new fiscal year when today is in the one after the last', async () => {
+    const made = await owed();
+    made.setToday('2027-01-02');
+    await made.inShop(() => reclass(made));
+    const record = await made.inShop(() =>
+      made.store.ledger.findEvent(`core:account:${HEIR}:takeover:XTS`),
+    );
+    if (record?.status !== 'posted') throw new Error('not posted');
+    expect(
+      await made.inShop(() => made.store.ledger.findJournal(record.journalId)),
+    ).toMatchObject({ postingDate: '2027-01-02' });
+    expect(
+      await made.inShop(async () =>
+        (await made.store.ledger.listFiscalYears())
+          .map((year) => year.startDate)
+          .sort(),
+      ),
+    ).toEqual(['2026-01-01', '2027-01-01']);
+  });
 
   it.each([
     ['is not in the chart', id(0xdead)],
