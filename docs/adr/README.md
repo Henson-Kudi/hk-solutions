@@ -59,6 +59,7 @@ these before proposing a change to how the repo is structured.
 | [0052](./0052-billing-on-postgresql.md)                             | Billing on PostgreSQL                                                | Accepted                  |
 | [0053](./0053-fiscal-years-opened-by-postings.md)                   | Fiscal years are opened by the postings that need them               | Accepted                  |
 | [0054](./0054-a-business-has-a-time-zone.md)                        | A business has a time zone                                           | Accepted                  |
+| [0055](./0055-onboarding-saga.md)                                   | Onboarding: from a person who signed up to a business on trial       | Accepted                  |
 | [0056](./0056-entitlements-inside-another-services-unit-of-work.md) | Entitlements can be asked from inside another service's unit of work | Accepted                  |
 
 ## Adding one

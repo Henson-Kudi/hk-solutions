@@ -108,6 +108,12 @@
         "./libs/core/billing/application/src/index.ts"
       ],
       "@hk/core/billing/domain": ["./libs/core/billing/domain/src/index.ts"],
+      "@hk/core/onboarding/application": [
+        "./libs/core/onboarding/application/src/index.ts"
+      ],
+      "@hk/core/onboarding/domain": [
+        "./libs/core/onboarding/domain/src/index.ts"
+      ],
       "@hk/core/billing/infra-pg": [
         "./libs/core/billing/infra-pg/src/index.ts"
       ],
