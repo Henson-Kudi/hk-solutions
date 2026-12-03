@@ -114,6 +114,9 @@
       "@hk/core/onboarding/domain": [
         "./libs/core/onboarding/domain/src/index.ts"
       ],
+      "@hk/core/onboarding/journey": [
+        "./libs/core/onboarding/journey/src/index.ts"
+      ],
       "@hk/core/billing/infra-pg": [
         "./libs/core/billing/infra-pg/src/index.ts"
       ],
