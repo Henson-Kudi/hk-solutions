@@ -117,6 +117,42 @@ export const planFiscalYear = (
 };
 
 /**
+ * The fiscal years to open so that a posting dated `date` has a period
+ * (ADR 0053): none, one, or several that follow one another.
+ *
+ * Years follow one another with no gap, each twelve months from where the
+ * last ended, so the next year asks nobody anything: it is opened when a
+ * posting first needs it.
+ *
+ * - Only forwards. With no fiscal year at all, nothing is opened: the
+ *   first is the business's to choose. A date before the first year opens
+ *   nothing either: a year before the books began changes what their
+ *   opening balances mean.
+ * - Up to the fiscal year after the one that holds `today`, and no
+ *   further (decided by Henson). The years are counted on from the last
+ *   one; when `today` is before the first year, the first counts as
+ *   today's. A date beyond that opens nothing, so a mistyped year is
+ *   refused as it always was.
+ * - Every year missing between the last and the one that holds `date` is
+ *   opened, oldest first, so that there is never a gap.
+ * - Each is what `planFiscalYear` plans: twelve monthly periods, all open.
+ *   Ids are taken from `newId` in that order: a year, its periods, the
+ *   next year.
+ * - A `date` or `today` that is not a date opens nothing: the posting is
+ *   judged, and refused, as before.
+ *
+ * THIS IS THE CONTRACT ONLY: it throws LEDGER_NOT_IMPLEMENTED until the
+ * implementation PR, which makes the tests in fiscal-years.failure.spec.ts
+ * pass without changing them.
+ */
+export const planMissingFiscalYears: (
+  existing: readonly FiscalYear[],
+  input: { date: unknown; today: unknown; newId: () => string },
+) => { fiscalYear: FiscalYear; periods: Period[] }[] = () => {
+  throw failure('LEDGER_NOT_IMPLEMENTED', 'Not built yet.');
+};
+
+/**
  * Plans a change of a period's status.
  *
  * Periods are closed in order: one is closed only when every period before

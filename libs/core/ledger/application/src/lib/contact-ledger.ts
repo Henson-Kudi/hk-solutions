@@ -26,7 +26,13 @@ export interface ContactLedgerOptions {
   profiles: LedgerProfiles;
   /** Makes ids: a UUID v7 generator in production. */
   newId: () => string;
-  /** Today's date where the business is: "2026-03-20". */
+  /**
+   * Today's date where the business is: "2026-03-20".
+   *
+   * An opening balance is dated that day, or the day asked. When it is in a fiscal year that
+   * follows the last one, that year is opened first, as the ledger's own
+   * postings do (ADR 0053, `LedgerOptions.today`). Not built yet.
+   */
   today: () => string;
 }
 

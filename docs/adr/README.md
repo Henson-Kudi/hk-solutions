@@ -33,7 +33,7 @@ these before proposing a change to how the repo is structured.
 | [0026](./0026-tenancy-settings.md)                                 | Tenancy: settings with branch overrides                              | Accepted                  |
 | [0027](./0027-chart-of-accounts-rules.md)                          | The rules of a chart of accounts                                     | Accepted                  |
 | [0028](./0028-chart-of-accounts-use-cases-and-storage.md)          | The chart of accounts: use cases and storage                         | Accepted                  |
-| [0029](./0029-ledger-rules.md)                                     | The rules of the ledger                                              | Accepted                  |
+| [0029](./0029-ledger-rules.md)                                     | The rules of the ledger                                              | Partly superseded by 0053 |
 | [0030](./0030-ledger-use-cases-and-storage.md)                     | The ledger: use cases and storage                                    | Accepted                  |
 | [0031](./0031-ledger-reclass-and-revaluation.md)                   | The ledger: moving a balance, and revaluing foreign money            | Accepted                  |
 | [0032](./0032-core-reports.md)                                     | The core reports                                                     | Accepted                  |
@@ -57,6 +57,7 @@ these before proposing a change to how the repo is structured.
 | [0050](./0050-billing-charges-and-payments.md)                     | Billing's use cases: a charge for a period, and what a payment does  | Accepted                  |
 | [0051](./0051-billing-changing-a-subscription.md)                  | Billing's use cases: changing a subscription                         | Accepted                  |
 | [0052](./0052-billing-on-postgresql.md)                            | Billing on PostgreSQL                                                | Accepted                  |
+| [0053](./0053-fiscal-years-opened-by-postings.md)                  | Fiscal years are opened by the postings that need them               | Accepted                  |
 
 ## Adding one
 

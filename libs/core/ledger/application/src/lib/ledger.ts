@@ -99,6 +99,34 @@ export interface LedgerOptions {
    * receivable and payable goes to its role's account.
    */
   collectives?: CollectiveAccountsReader;
+  /**
+   * Optional: the business's own date today. With it, a posting dated in
+   * a fiscal year that follows the last one opens that year first
+   * (ADR 0053):
+   *
+   * - an event, an exception tried again, a journal entered by hand and a
+   *   reversal each do, by `planMissingFiscalYears`: up to the fiscal year
+   *   after today's, never backwards, never the first year;
+   * - it needs no permission: the year follows from the last one, and
+   *   nobody chose anything. Adding a year by hand still takes
+   *   `periods:close`;
+   * - the year is opened in the unit of work of the posting. When the
+   *   journal is refused, the year is not kept; when an event becomes a
+   *   posting exception for another reason, it is, with the exception;
+   * - a date it does not open is judged as before: an event becomes an
+   *   exception (`period_missing`), anything else is refused
+   *   (LEDGER_PERIOD_NOT_FOUND);
+   * - revaluing does not open a year: it values what is held on a day
+   *   that the books already reach;
+   * - it is not in the audit trail, which records what people do. The
+   *   year is in the list of fiscal years, like any other.
+   *
+   * Without it no year is opened but by hand.
+   *
+   * NOT BUILT YET: the implementation PR makes the tests in
+   * auto-fiscal-years.failure.spec.ts pass without changing them.
+   */
+  today?: () => string;
 }
 
 interface InBusiness {
