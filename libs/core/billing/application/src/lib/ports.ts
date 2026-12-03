@@ -1,5 +1,9 @@
+import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
+  BillingCycle,
+  Charge,
   PriceBook,
+  Quote,
   Subscription,
   UsageCounts,
 } from '@hk/core/billing/domain';
@@ -108,6 +112,127 @@ export interface TrialStarter {
     days: number;
     included: Readonly<Record<string, number>>;
   }): Promise<{ started: boolean; endsAt: string | null }>;
+}
+
+/**
+ * What paying a period charge gives, fixed when the charge is issued
+ * (ADR 0050): a charge is paid as issued, so nothing here is worked out
+ * again when the money arrives.
+ */
+export interface ChargeTerms {
+  priceBookId: string;
+  priceBookVersion: number;
+  products: readonly ProductKey[];
+  cycle: BillingCycle;
+  /** What the business used when it was issued: the extras it pays for. */
+  usage: UsageCounts;
+  quote: Quote;
+}
+
+export interface StoredCharge {
+  charge: Charge;
+  terms: ChargeTerms;
+}
+
+/**
+ * The charges of the current business. Every implementation passes
+ * chargeRepositoryConformance. Calls run inside BillingUnitOfWork.tenant.
+ */
+export interface ChargeRepository {
+  /** Rejects with BILLING_FIELD_INVALID when the id is taken. */
+  insertCharge(stored: StoredCharge): Promise<void>;
+  findCharge(chargeId: string): Promise<StoredCharge | null>;
+  /** The business's open charge for a period, if it has one: there is at most one. */
+  findOpenCharge(): Promise<StoredCharge | null>;
+  /** Saves how a charge stands: its status and when it was paid. Its terms never change. */
+  saveCharge(charge: Charge): Promise<void>;
+  /** Every charge, newest first. */
+  listCharges(): Promise<StoredCharge[]>;
+}
+
+/** Why a business's credit changed. */
+export type CreditReason =
+  /** A payment that did not settle its charge. */
+  | 'payment_credited'
+  /** Credit used towards a charge when it was issued. Negative. */
+  | 'credit_applied'
+  /** Credit given back by a charge that expired or was cancelled. */
+  | 'credit_returned';
+
+export interface CreditEntry {
+  id: string;
+  currency: string;
+  /** Signed: what was added to the credit, or taken from it. */
+  amount: string;
+  reason: CreditReason;
+  chargeId: string | null;
+  paymentId: string | null;
+  at: string;
+}
+
+/**
+ * The credit of the current business: a line for every change, and a
+ * balance that is their sum. Every implementation passes
+ * creditLedgerConformance. Calls run inside BillingUnitOfWork.tenant.
+ */
+export interface CreditLedger {
+  /** The balance in a currency: "0" when it has none. Never negative. */
+  balance(currency: string): Promise<string>;
+  /** Rejects with BILLING_FIELD_INVALID when the id is taken, or the balance would go below zero. */
+  addEntry(entry: CreditEntry): Promise<void>;
+  /** Every line, oldest first. */
+  listEntries(): Promise<CreditEntry[]>;
+}
+
+/** A confirmed payment, and what it did. */
+export interface PaymentRecord {
+  /** The payment's id, from core/payments: one payment is counted once. */
+  paymentId: string;
+  chargeId: string;
+  amount: string;
+  currency: string;
+  receivedAt: string;
+  outcome: 'paid' | 'credited';
+  /** Why it was credited; null when it settled its charge. */
+  reason: 'expired' | 'amount_mismatch' | 'not_open' | null;
+}
+
+/**
+ * The payments billing has been told of. Every implementation passes
+ * paymentLogConformance. Calls run inside BillingUnitOfWork.tenant.
+ */
+export interface PaymentLog {
+  findPayment(paymentId: string): Promise<PaymentRecord | null>;
+  /** Rejects with BILLING_FIELD_INVALID when the payment was recorded already. */
+  insertPayment(record: PaymentRecord): Promise<void>;
+}
+
+/**
+ * Writing what a paid subscription gives: core/entitlements (ADR 0045).
+ * Called inside BillingUnitOfWork.tenant, in the unit of work that marks
+ * the charge paid.
+ */
+export interface SubscriptionClaims {
+  setSubscription(input: {
+    scope: BusinessScope;
+    items: readonly {
+      /** A product key, or "core". */
+      product: string;
+      included: Readonly<Record<string, number>>;
+      startsAt: string;
+      endsAt: string;
+    }[];
+  }): Promise<void>;
+}
+
+/** HK's settings that billing reads: the grace is entitlements' (ADR 0045). */
+export interface BillingPolicyReader {
+  policy(): Promise<{
+    graceDays: number;
+    priceMoveNoticeDays: number;
+    renewalLeadDays: number;
+    chargeValidDays: number;
+  }>;
 }
 
 export interface BillingClock {

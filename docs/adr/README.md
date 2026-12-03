@@ -54,6 +54,7 @@ these before proposing a change to how the repo is structured.
 | [0047](./0047-subscriptions.md)                                    | Subscriptions: periods, renewals and changes                         | Accepted                  |
 | [0048](./0048-charges-and-credit.md)                               | Charges, payments and credit                                         | Accepted                  |
 | [0049](./0049-billing-price-books-and-starting.md)                 | Billing's use cases: price books, quotes and starting a subscription | Accepted                  |
+| [0050](./0050-billing-charges-and-payments.md)                     | Billing's use cases: a charge for a period, and what a payment does  | Accepted                  |
 
 ## Adding one
 
