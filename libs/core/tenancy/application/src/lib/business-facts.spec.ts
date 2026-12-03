@@ -1,0 +1,258 @@
+import {
+  TENANCY_ERRORS,
+  TEST_PACK_COUNTRIES,
+  createTestBusinessPack,
+  type BusinessPack,
+} from '@hk/core/tenancy/domain';
+import { sequentialIds } from '@hk/platform/test-kit';
+import {
+  DomainError,
+  FixedClock,
+  err,
+  isDomainError,
+  ok,
+  type Result,
+} from '@hk/platform/universal';
+import {
+  createBusinessGate,
+  createBusinessProfiles,
+  type BusinessGateAdapter,
+  type BusinessProfilesAdapter,
+} from './business-facts';
+import { createBusinesses, type BusinessesService } from './businesses';
+import type { Actor } from './entry';
+import {
+  createInMemoryTenancyStore,
+  createRecordingBusinessAccess,
+  type InMemoryTenancyStore,
+} from './in-memory';
+import { createLocations, type LocationsService } from './locations';
+import type { BusinessScope } from './ports';
+
+// Every name, number and id in this file is invented.
+
+const ADA = '018f0000-0000-7000-8000-0000000000a1';
+const BEN = '018f0000-0000-7000-8000-0000000000a2';
+const COUNTRY = TEST_PACK_COUNTRIES[0] as string;
+
+const VALID = {
+  country: COUNTRY,
+  name: 'Ada Shop',
+  legalForm: 'ltd',
+  registration: { tax_id: '123456', regime: 'small' },
+} as const;
+
+const owner: Actor = { userId: ADA, isOwner: true, permissions: [] };
+const member: Actor = { userId: BEN, isOwner: false, permissions: [] };
+
+const codeOf = async (action: () => Promise<unknown>): Promise<string> => {
+  try {
+    await action();
+  } catch (error) {
+    if (isDomainError(error)) return error.code;
+    throw error;
+  }
+  return 'nothing was thrown';
+};
+
+describe('the business, as the other services of core need it', () => {
+  let store: InMemoryTenancyStore;
+  let businesses: BusinessesService;
+  let locations: LocationsService;
+  let gate: BusinessGateAdapter;
+  let profiles: BusinessProfilesAdapter;
+
+  const packs = {
+    find: (code: string): Result<BusinessPack> =>
+      code === COUNTRY
+        ? ok(createTestBusinessPack())
+        : err(
+            new DomainError('COUNTRY_NOT_SUPPORTED', 'Not served.', {
+              kind: 'validation',
+            }),
+          ),
+  };
+
+  const create = async (name = 'Ada Shop') => {
+    const made = await businesses.createBusiness({
+      ...VALID,
+      name,
+      userId: ADA,
+    });
+    const scope: BusinessScope = {
+      tenantId: made.business.tenantId,
+      businessId: made.business.id,
+    };
+    return { scope, main: made.mainBranch };
+  };
+
+  const finishSetup = async (scope: BusinessScope) => {
+    for (const step of ['chart', 'products']) {
+      await businesses.completeSetupStep({ scope, actor: owner, step });
+    }
+  };
+
+  /** As the asking service does: inside the unit of work it has open. */
+  const inside = <T>(scope: BusinessScope, action: () => Promise<T>) =>
+    store.unitOfWork.tenant(scope, action);
+
+  beforeEach(() => {
+    store = createInMemoryTenancyStore();
+    const clock = new FixedClock('2026-11-28T09:00:00.000Z');
+    const newId = sequentialIds(12);
+    businesses = createBusinesses({
+      tenants: store.tenants,
+      businesses: store.businesses,
+      branches: store.branches,
+      unitOfWork: store.unitOfWork,
+      packs,
+      access: createRecordingBusinessAccess(),
+      clock,
+      newId,
+    });
+    locations = createLocations({
+      businesses: store.businesses,
+      branches: store.branches,
+      warehouses: store.warehouses,
+      unitOfWork: store.unitOfWork,
+      clock,
+      newId,
+    });
+    gate = createBusinessGate({
+      businesses: store.businesses,
+      branches: store.branches,
+    });
+    profiles = createBusinessProfiles({ businesses: store.businesses, packs });
+  });
+
+  describe('the gate', () => {
+    it('lets only the owner in while the business is being set up', async () => {
+      const { scope } = await create();
+      await inside(scope, () => gate.enter(owner));
+      expect(await codeOf(() => inside(scope, () => gate.enter(member)))).toBe(
+        TENANCY_ERRORS.BUSINESS_IN_SETUP,
+      );
+    });
+
+    it('lets its people in once set-up is finished', async () => {
+      const { scope } = await create();
+      await finishSetup(scope);
+      await inside(scope, () => gate.enter(member));
+      await inside(scope, () => gate.enter(owner));
+    });
+
+    it('rejects when the unit of work is open for a business that does not exist', async () => {
+      const nowhere: BusinessScope = {
+        tenantId: '018f0000-0000-7000-8000-00000000f001',
+        businessId: '018f0000-0000-7000-8000-00000000b001',
+      };
+      expect(await codeOf(() => inside(nowhere, () => gate.enter(owner)))).toBe(
+        TENANCY_ERRORS.BUSINESS_NOT_FOUND,
+      );
+    });
+
+    it('says a branch is open until it is archived', async () => {
+      const { scope, main } = await create();
+      await finishSetup(scope);
+      const second = await locations.createBranch({
+        scope,
+        actor: owner,
+        name: 'Second',
+        code: 'TWO',
+      });
+      const open = (branchId: string) =>
+        inside(scope, () => gate.branchIsOpen(branchId));
+      expect(await open(main.id)).toBe(true);
+      expect(await open(second.id)).toBe(true);
+      await locations.archiveBranch({
+        scope,
+        actor: owner,
+        branchId: second.id,
+      });
+      expect(await open(second.id)).toBe(false);
+      expect(await open(main.id)).toBe(true);
+    });
+
+    it('says a branch of another business, or of none, is not open', async () => {
+      const shop = await create('Ada Shop');
+      const depot = await create('Ada Depot');
+      expect(
+        await inside(shop.scope, () => gate.branchIsOpen(depot.main.id)),
+      ).toBe(false);
+      expect(
+        await inside(shop.scope, () =>
+          gate.branchIsOpen('018f0000-0000-7000-8000-00000000dead'),
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('the profiles', () => {
+    it('give the business the unit of work is open for', async () => {
+      const { scope } = await create();
+      const business = await inside(scope, () => profiles.current());
+      expect(business.id).toBe(scope.businessId);
+      expect(business.country).toBe(COUNTRY);
+      expect(business.currency).toBe('XTS');
+    });
+
+    it('reject when there is no such business', async () => {
+      const nowhere: BusinessScope = {
+        tenantId: '018f0000-0000-7000-8000-00000000f001',
+        businessId: '018f0000-0000-7000-8000-00000000b001',
+      };
+      expect(
+        await codeOf(() => inside(nowhere, () => profiles.current())),
+      ).toBe(TENANCY_ERRORS.BUSINESS_NOT_FOUND);
+      expect(await inside(nowhere, () => profiles.profileOf(nowhere))).toBe(
+        null,
+      );
+    });
+
+    it('give billing the country and the time zone the business chose', async () => {
+      const made = await businesses.createBusiness({
+        ...VALID,
+        userId: ADA,
+        timeZone: 'Asia/Dubai',
+      });
+      const scope = {
+        tenantId: made.business.tenantId,
+        businessId: made.business.id,
+      };
+      expect(await inside(scope, () => profiles.profileOf(scope))).toEqual({
+        country: COUNTRY,
+        timeZone: 'Asia/Dubai',
+      });
+    });
+
+    it('give nothing for a business other than the one the unit of work is open for', async () => {
+      const shop = await create('Ada Shop');
+      const depot = await create('Ada Depot');
+      expect(
+        await inside(shop.scope, () => profiles.profileOf(depot.scope)),
+      ).toBe(null);
+      expect(
+        await inside(shop.scope, () =>
+          profiles.profileOf({
+            tenantId: '018f0000-0000-7000-8000-00000000f001',
+            businessId: shop.scope.businessId,
+          }),
+        ),
+      ).toBe(null);
+      // The same account, another business.
+      expect(
+        await inside(shop.scope, () =>
+          profiles.profileOf({
+            tenantId: shop.scope.tenantId,
+            businessId: depot.scope.businessId,
+          }),
+        ),
+      ).toBe(null);
+    });
+
+    it('give the currencies of a country from its pack, outside any unit of work', async () => {
+      expect(await profiles.currenciesOf(COUNTRY)).toEqual(['XTS', 'XXX']);
+      expect(await profiles.currenciesOf('ZZ')).toEqual([]);
+    });
+  });
+});

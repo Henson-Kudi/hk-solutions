@@ -1,0 +1,105 @@
+import type { Business } from '@hk/core/tenancy/domain';
+import { businessNotFound, enterBusiness, type Actor } from './entry';
+import type {
+  BranchRepository,
+  BusinessPacks,
+  BusinessRepository,
+  BusinessScope,
+} from './ports';
+
+/**
+ * The business, as the other services of core need it.
+ *
+ * The chart of accounts and the ledger each ask a `BusinessGate` whether a
+ * person may be in the business now. Billing asks a `BusinessProfiles` for
+ * its country and its time zone. The chart's and the ledger's profiles
+ * need its country and its currency. These are tenancy's answers. Each has
+ * the shape of the port it answers, and is given to that service where the
+ * server is put together.
+ *
+ * Every call that reads the business runs inside the unit of work the
+ * asking use case has open for it, and opens none of its own.
+ */
+
+export interface BusinessGateOptions {
+  businesses: BusinessRepository;
+  branches: BranchRepository;
+}
+
+export interface BusinessGateAdapter {
+  /**
+   * Rejects when the person may not be in the business now: while it is
+   * being set up, only its owner may (TENANCY_BUSINESS_IN_SETUP).
+   */
+  enter(actor: Actor): Promise<void>;
+  /** Whether the business has a branch with this id that is not archived. */
+  branchIsOpen(branchId: string): Promise<boolean>;
+}
+
+/** The gate of the chart of accounts (`enter`, `branchIsOpen`) and of the ledger (`enter`). */
+export const createBusinessGate = (
+  options: BusinessGateOptions,
+): BusinessGateAdapter => {
+  const { businesses, branches } = options;
+  return {
+    enter: async (actor) => {
+      await enterBusiness(businesses, actor);
+    },
+    branchIsOpen: async (branchId) =>
+      (await branches.findById(branchId))?.status === 'active',
+  };
+};
+
+export interface BusinessProfilesOptions {
+  businesses: BusinessRepository;
+  packs: BusinessPacks;
+}
+
+export interface BusinessProfilesAdapter {
+  /**
+   * The business the unit of work is open for. Rejects with
+   * TENANCY_BUSINESS_NOT_FOUND when there is none.
+   */
+  current(): Promise<Business>;
+  /**
+   * What billing needs to know of a business: null when there is no such
+   * business, or when the unit of work is open for another one.
+   */
+  profileOf(
+    scope: BusinessScope,
+  ): Promise<{ country: string; timeZone: string } | null>;
+  /**
+   * The currencies a country's businesses keep their books in, as its pack
+   * lists them. Empty for a country HK does not serve. Reads no business,
+   * so it needs no unit of work.
+   */
+  currenciesOf(country: string): Promise<readonly string[]>;
+}
+
+export const createBusinessProfiles = (
+  options: BusinessProfilesOptions,
+): BusinessProfilesAdapter => {
+  const { businesses, packs } = options;
+  return {
+    current: async () => {
+      const business = await businesses.find();
+      if (!business) throw businessNotFound();
+      return business;
+    },
+    profileOf: async (scope) => {
+      const business = await businesses.find();
+      if (
+        !business ||
+        business.id !== scope.businessId ||
+        business.tenantId !== scope.tenantId
+      ) {
+        return null;
+      }
+      return { country: business.country, timeZone: business.timeZone };
+    },
+    currenciesOf: async (country) => {
+      const pack = packs.find(country);
+      return pack.ok ? pack.value.currencies.functional : [];
+    },
+  };
+};

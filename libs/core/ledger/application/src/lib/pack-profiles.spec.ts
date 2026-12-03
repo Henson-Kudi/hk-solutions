@@ -1,0 +1,134 @@
+import {
+  TEST_FUNCTIONAL_CURRENCY,
+  TEST_POSTING_RULES,
+  testIntent,
+} from '@hk/core/ledger/domain';
+import { sequentialIds } from '@hk/platform/test-kit';
+import {
+  DomainError,
+  err,
+  isDomainError,
+  ok,
+  type Result,
+} from '@hk/platform/universal';
+import {
+  createFakeLedgerGate,
+  createInMemoryLedgerStore,
+  createTestChartReader,
+} from './in-memory';
+import { createLedger } from './ledger';
+import { createPackLedgerProfiles } from './pack-profiles';
+import type { Actor, BusinessScope } from './ports';
+
+// Every name, amount and id in this file is invented.
+
+const id = (n: number): string =>
+  `018f0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+const SHOP: BusinessScope = { tenantId: id(0xf001), businessId: id(0xb001) };
+const owner: Actor = { userId: id(0xa1), isOwner: true, permissions: [] };
+
+type Rules = typeof TEST_POSTING_RULES;
+
+const packs = {
+  find: (code: string): Result<{ postingRules: { rules: Rules } }> =>
+    code === 'XX'
+      ? ok({ postingRules: { rules: TEST_POSTING_RULES } })
+      : err(
+          new DomainError('COUNTRY_NOT_SUPPORTED', 'Not served.', {
+            kind: 'validation',
+          }),
+        ),
+};
+
+const profilesFor = (business: { country: string; currency: string }) =>
+  createPackLedgerProfiles({
+    business: { current: async () => business },
+    packs,
+  });
+
+const codeOf = async (action: () => Promise<unknown>): Promise<string> => {
+  try {
+    await action();
+  } catch (error) {
+    if (isDomainError(error)) return error.code;
+    throw error;
+  }
+  return 'nothing was thrown';
+};
+
+describe('the ledger’s profile, from the country pack', () => {
+  it('keeps the books in the business’s currency, by the pack’s rules', async () => {
+    const profile = await profilesFor({
+      country: 'XX',
+      currency: 'XTS',
+    }).current();
+    expect(profile.functionalCurrency).toBe('XTS');
+    expect(profile.rules).toEqual(TEST_POSTING_RULES);
+  });
+
+  it('has no lock date and does not move a posting out of a closed period', async () => {
+    const profile = await profilesFor({
+      country: 'XX',
+      currency: 'XTS',
+    }).current();
+    expect(profile.lockDate).toBe(null);
+    expect(profile.redirectClosedPeriods).toBe(false);
+  });
+
+  it('rejects, as the registry does, for a country that is not served', async () => {
+    expect(
+      await codeOf(() =>
+        profilesFor({ country: 'ZZ', currency: 'XTS' }).current(),
+      ),
+    ).toBe('COUNTRY_NOT_SUPPORTED');
+  });
+
+  describe('given to the ledger', () => {
+    const ledgerFor = (currency: string) => {
+      const store = createInMemoryLedgerStore();
+      return createLedger({
+        ...store,
+        chart: createTestChartReader(),
+        profiles: profilesFor({ country: 'XX', currency }),
+        gate: createFakeLedgerGate(),
+        newId: sequentialIds(0x7),
+      });
+    };
+
+    it('posts an event by the pack’s rules', async () => {
+      const ledger = ledgerFor(TEST_FUNCTIONAL_CURRENCY);
+      await ledger.openFiscalYear({
+        scope: SHOP,
+        actor: owner,
+        startDate: '2026-01-01',
+      });
+      const posted = await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent(),
+      });
+      expect(posted.outcome).toBe('posted');
+    });
+
+    it('converts an event in another currency into the business’s own', async () => {
+      // The books are in XXX; the sale is 100.00 XTS at 2 XXX for 1 XTS.
+      const ledger = ledgerFor('XXX');
+      await ledger.openFiscalYear({
+        scope: SHOP,
+        actor: owner,
+        startDate: '2026-01-01',
+      });
+      const posted = await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent({ exchangeRate: '2' }),
+      });
+      if (posted.outcome !== 'posted') {
+        throw new Error(`the event was not posted: ${posted.outcome}`);
+      }
+      // Debit and credit are in the business's currency: twice the sale.
+      expect(
+        posted.journal.lines.map((line) => `${line.debit} ${line.credit}`),
+      ).toEqual(['200 0', '0 200']);
+    });
+  });
+});
