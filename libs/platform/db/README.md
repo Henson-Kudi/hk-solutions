@@ -89,6 +89,39 @@ expect(findTenantSchemaViolations(tablesOf(schema), { exempt: ['core.countries']
 `findTenantCatalogViolations(transaction, 'sales')` asks the database the same question after
 migrations have run. It catches a migration that was never applied and a policy dropped by hand.
 
+## Migrations
+
+A migration is one SQL file, named with four digits and a short name: `0007_add_due_date.sql`.
+`runMigrations` applies the ones a database has not had yet (ADR 0061). `apps/migrator` calls it; a
+service never does.
+
+```ts
+const client = new Client({ connectionString: ownerUrl }); // the role that owns the schema
+await client.connect();
+const report = await runMigrations({
+  client,
+  schema: 'core',
+  migrations: await loadMigrations(directory),
+  logger,
+});
+// report.applied: ['0007_add_due_date']
+```
+
+- **Each migration commits with its history row, or not at all.** The first failure stops the run.
+  Fix it and run again: it carries on from there.
+- **One runner at a time per schema.** A second one waits, then finds nothing to do.
+- **An applied migration is never edited.** The runner compares each file with the checksum it
+  stored and refuses a changed one (`MIGRATION_CHANGED`). Line endings do not count.
+- **Only forward.** There is no "down". Rolling back is deploying the older code, which works
+  because a release only adds. A database that a newer release has migrated is left alone.
+- **A statement waits 10 seconds at most for a lock**, then the migration is given up, so it never
+  holds up the queries behind it for long.
+- **A migration file must not contain `COMMIT` or `ROLLBACK`.**
+- Give it one connection (`Client`), not a pool.
+
+`readMigrationStatus` compares without changing anything. A service calls it when it starts and
+refuses to serve while `pending` is not empty.
+
 ## Building a lib that exports Drizzle tables
 
 Its `tsconfig.lib.json` needs `"module": "nodenext"` and `"moduleResolution": "nodenext"`. With the

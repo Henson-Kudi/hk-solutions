@@ -65,6 +65,7 @@ these before proposing a change to how the repo is structured.
 | [0058](./0058-a-businesss-opening-balances.md)                      | A business's opening balances                                        | Accepted                  |
 | [0059](./0059-the-ledgers-today-is-each-businesss-own.md)           | The ledger's today is each business's own                            | Accepted                  |
 | [0060](./0060-what-billing-counts.md)                               | What billing counts                                                  | Accepted                  |
+| [0061](./0061-how-migrations-are-run.md)                            | How migrations are run                                               | Accepted                  |
 
 ## Adding one
 
