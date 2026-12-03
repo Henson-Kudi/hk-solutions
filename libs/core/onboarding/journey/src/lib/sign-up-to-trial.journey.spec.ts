@@ -21,11 +21,18 @@ import {
 import {
   BILLING_STAFF_PERMISSIONS,
   createBilling,
-  createFixedUsage,
+  createCharging,
+  createUsageReader,
   type BillingService,
+  type ChargingService,
+  type StoredCharge,
+  type UsageReader,
 } from '@hk/core/billing/application';
 import { AE_BOOK, CM_BOOK, type PriceBook } from '@hk/core/billing/domain';
 import {
+  PgChargeRepository,
+  PgCreditLedger,
+  PgPaymentLog,
   PgPriceBookStore,
   PgSubscriptionRepository,
   billingTables,
@@ -40,6 +47,7 @@ import {
 } from '@hk/core/comms/application';
 import {
   createBillingEntitlements,
+  createBillingPolicy,
   createEntitlements,
   type EntitlementsService,
 } from '@hk/core/entitlements/application';
@@ -54,6 +62,7 @@ import {
 import {
   createAccess,
   createAccounts,
+  createMemberCounts,
   type AccessService,
   type Accounts,
 } from '@hk/core/identity/application';
@@ -90,12 +99,16 @@ import {
   createBusinessProfiles,
   createBusinessToday,
   createBusinesses,
+  createLocationCounts,
+  createLocations,
   type BusinessesService,
+  type LocationsService,
 } from '@hk/core/tenancy/application';
 import {
   PgBranchRepository,
   PgBusinessRepository,
   PgTenantRepository,
+  PgWarehouseRepository,
   createPgTenancyUnitOfWork,
   tenancyTables,
   type TenancyTables,
@@ -116,6 +129,7 @@ import {
   type TestSchema,
 } from '@hk/platform/testing';
 import {
+  Decimal,
   FixedClock,
   createUuidV7Generator,
   isDomainError,
@@ -134,8 +148,8 @@ import {
  *
  * - the senders of messages, so that nothing leaves the machine;
  * - the price books, whose prices are invented;
- * - what a business uses of each meter, which no product counts yet and
- *   which starting a subscription does not read.
+ * - a payment's confirmation, which core/payments will send: the tests
+ *   send it as it will.
  *
  * There is no HTTP layer yet (row 3.11), so "end to end" means from the
  * use case a route will call, down to the database and back.
@@ -253,6 +267,11 @@ describeWithPostgres('from sign-up to a business on trial', () => {
   let onboarding: OnboardingService;
   /** Billing with a store that cannot save a subscription. */
   let brokenBilling: BillingService;
+  let charging: ChargingService;
+  /** Charging on a server that stops right after the claims are written. */
+  let stoppingCharging: ChargingService;
+  let usage: UsageReader;
+  let locations: LocationsService;
 
   let people = 0;
 
@@ -403,12 +422,14 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       newId,
       appName: 'HK',
     });
+    const membershipRows = new PgMembershipRepository(tables);
+    const accessUnitOfWork = createPgAccessUnitOfWork(database);
     access = createAccess({
       users,
       roles: new PgRoleRepository(tables),
-      memberships: new PgMembershipRepository(tables),
+      memberships: membershipRows,
       directory: new PgMembershipDirectory(tables),
-      unitOfWork: createPgAccessUnitOfWork(database),
+      unitOfWork: accessUnitOfWork,
       entitlements,
       clock,
       newId,
@@ -417,11 +438,21 @@ describeWithPostgres('from sign-up to a business on trial', () => {
     // Tenancy, and what it answers the others.
     const businessRows = new PgBusinessRepository(tables);
     const branchRows = new PgBranchRepository(tables);
+    const warehouseRows = new PgWarehouseRepository(tables);
+    const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
+    locations = createLocations({
+      businesses: businessRows,
+      branches: branchRows,
+      warehouses: warehouseRows,
+      unitOfWork: tenancyUnitOfWork,
+      clock,
+      newId,
+    });
     businesses = createBusinesses({
       tenants: new PgTenantRepository(tables),
       businesses: businessRows,
       branches: branchRows,
-      unitOfWork: createPgTenancyUnitOfWork(database),
+      unitOfWork: tenancyUnitOfWork,
       packs,
       access,
       clock,
@@ -479,13 +510,26 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       subscriptions: new PgSubscriptionRepository(tables),
       unitOfWork: createPgBillingUnitOfWork(database),
     };
+    // What a business uses: identity counts users, tenancy its places (ADR 0060).
+    usage = createUsageReader([
+      createMemberCounts({
+        memberships: membershipRows,
+        unitOfWork: accessUnitOfWork,
+      }),
+      createLocationCounts({
+        branches: branchRows,
+        warehouses: warehouseRows,
+        unitOfWork: tenancyUnitOfWork,
+      }),
+    ]);
+    const forBilling = createBillingEntitlements({
+      entitlements,
+      ...entitlementsStorage,
+    });
     const billingParts = {
       profiles: business,
-      usage: createFixedUsage(),
-      trials: createBillingEntitlements({
-        entitlements,
-        ...entitlementsStorage,
-      }),
+      usage,
+      trials: forBilling,
       clock: now,
       newId,
     };
@@ -499,6 +543,35 @@ describeWithPostgres('from sign-up to a business on trial', () => {
           billingStorage.subscriptions.saveSubscription(stored),
         insertSubscription: async () => {
           throw new Error('the subscription could not be saved');
+        },
+      },
+    });
+
+    const chargingParts = {
+      ...billingStorage,
+      charges: new PgChargeRepository(tables),
+      credit: new PgCreditLedger(tables),
+      payments: new PgPaymentLog(tables, newId),
+      profiles: business,
+      usage,
+      policy: createBillingPolicy({
+        entitlements,
+        settings: {
+          priceMoveNoticeDays: 30,
+          renewalLeadDays: 7,
+          chargeValidDays: 7,
+        },
+      }),
+      clock: now,
+      newId,
+    };
+    charging = createCharging({ ...chargingParts, claims: forBilling });
+    stoppingCharging = createCharging({
+      ...chargingParts,
+      claims: {
+        setSubscription: async (input) => {
+          await forBilling.setSubscription(input);
+          throw new Error('the server stopped after the claims were written');
         },
       },
     });
@@ -793,6 +866,191 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       }
     });
   });
+
+  describe.each(FIXTURES)(
+    'from a trial to a paid period, in $pack.code',
+    (fixture) => {
+      const { book } = fixture;
+      const DAY_MS = 86_400_000;
+      const paymentId = createUuidV7Generator()();
+      let scope: Scope;
+      let owner: Actor;
+      let first: StoredCharge;
+      /** The end of the period the first payment bought. */
+      let paidUntil: string;
+
+      const quote = () =>
+        billing.quote({
+          scope,
+          actor: owner,
+          products: fixture.products,
+          cycle: 'monthly',
+        });
+      const subscriptionClaims = async () =>
+        (await claimsOf(scope)).filter((claim) =>
+          claim.startsWith('SUBSCRIPTION '),
+        );
+      const confirm = (service: ChargingService) =>
+        service.confirmPayment({
+          scope,
+          chargeId: first.charge.id,
+          paymentId,
+          amount: first.charge.due,
+          currency: first.charge.currency,
+          receivedAt: clock.now().toISOString(),
+        });
+
+      it('counts what the business uses: its owner and its main branch', async () => {
+        const started = await start(fixture);
+        ({ scope } = started);
+        await onboarding.chooseProducts({
+          scope,
+          actor: started.owner,
+          products: fixture.products,
+          cycle: 'monthly',
+        });
+        // The products are on trial now: the owner holds their permissions.
+        owner = await actorIn(started.userId, scope);
+        expect(await usage.counts(scope)).toEqual({
+          users: 1,
+          branches: 1,
+          warehouses: 0,
+        });
+      });
+
+      it('is charged what its plan costs, with nothing extra, when it pays during its trial', async () => {
+        const priced = await quote();
+        expect(Object.values(priced.extras).every((extra) => extra === 0)).toBe(
+          true,
+        );
+        first = await charging.issuePeriodCharge({ scope });
+        expect(first.charge).toMatchObject({
+          currency: fixture.currency,
+          status: 'OPEN',
+        });
+        expect(Decimal.from(first.charge.creditApplied).isZero()).toBe(true);
+        expect(Decimal.from(first.charge.amount).equals(priced.total)).toBe(
+          true,
+        );
+        expect(Decimal.from(first.charge.due).equals(priced.total)).toBe(true);
+        expect(Decimal.from(first.charge.amount).isPositive()).toBe(true);
+        // Asked again, it is the same charge.
+        expect((await charging.issuePeriodCharge({ scope })).charge.id).toBe(
+          first.charge.id,
+        );
+        expect(await subscriptionClaims()).toEqual([]);
+      });
+
+      it('keeps nothing of a confirmation when the server stops after the claims were written', async () => {
+        expect(await errorOf(() => confirm(stoppingCharging))).toBe(
+          'the server stopped after the claims were written',
+        );
+        // Entitlements' rows were written in billing's transaction, and went with it.
+        expect(await subscriptionClaims()).toEqual([]);
+        const account = await charging.getAccount({ scope, actor: owner });
+        expect(account.openCharge?.charge).toMatchObject({
+          id: first.charge.id,
+          status: 'OPEN',
+        });
+        expect(account.subscription?.subscription.period).toBe(null);
+      });
+
+      it('gets its paid period and the access that goes with it, when the payment is confirmed', async () => {
+        // The same confirmation, sent again by core/payments.
+        const confirmed = await confirm(charging);
+        expect(confirmed.replayed).toBe(false);
+        const period = confirmed.subscription.subscription.period;
+        if (!period) throw new Error('the subscription has no period');
+        paidUntil = period.endsAt;
+        expect(paidUntil > clock.now().toISOString()).toBe(true);
+
+        // One claim per product for the period, written by entitlements itself.
+        expect(await subscriptionClaims()).toEqual(
+          ['core', ...fixture.products]
+            .sort()
+            .map((product) => `SUBSCRIPTION ${product} ${paidUntil}`),
+        );
+        const account = await charging.getAccount({ scope, actor: owner });
+        expect(account.openCharge).toBe(null);
+        expect(account.charges[0]?.charge).toMatchObject({
+          id: first.charge.id,
+          status: 'PAID',
+        });
+        // Until the trial ends, the trial is what gives full use; the paid
+        // period starts where it stops, in the business's own time zone.
+        const trialEnds = addDays(START, book.trialDays);
+        expect(period.startsAt).toBe(trialEnds);
+        const products = async () =>
+          (await entitlements.entitlements({ scope }))
+            .filter((each) => each.product !== 'core')
+            .map((each) => `${each.product} ${each.standing} ${each.endsAt}`);
+        expect(await products()).toEqual(
+          [...fixture.products]
+            .sort()
+            .map((product) => `${product} TRIAL ${trialEnds}`),
+        );
+        // The day after the trial ends, nothing has lapsed: the paid period carries on.
+        clock.set(addDays(trialEnds, 1));
+        try {
+          expect(await products()).toEqual(
+            [...fixture.products]
+              .sort()
+              .map((product) => `${product} ACTIVE ${paidUntil}`),
+          );
+          expect(
+            [...(await entitlements.enabledProducts(scope))].sort(),
+          ).toEqual([...fixture.products].sort());
+        } finally {
+          clock.set(START);
+        }
+      });
+
+      it('counts a payment once', async () => {
+        const again = await confirm(charging);
+        expect(again.replayed).toBe(true);
+        expect(await subscriptionClaims()).toHaveLength(
+          fixture.products.length + 1,
+        );
+        const account = await charging.getAccount({ scope, actor: owner });
+        expect(account.charges).toHaveLength(1);
+        expect(account.credit).toEqual({});
+      });
+
+      it('is charged for a branch more than its plan includes, where the plan counts branches', async () => {
+        await locations.createBranch({
+          scope,
+          actor: owner,
+          name: 'Second branch',
+          code: 'TWO',
+        });
+        expect(await usage.counts(scope)).toMatchObject({ branches: 2 });
+        // The renewal is not issued long before the period ends.
+        expect(await errorOf(() => charging.issuePeriodCharge({ scope }))).toBe(
+          'BILLING_CHARGE_TOO_EARLY',
+        );
+
+        clock.set(new Date(new Date(paidUntil).getTime() - 3 * DAY_MS));
+        try {
+          const priced = await quote();
+          const renewal = await charging.issuePeriodCharge({ scope });
+          expect(renewal.charge.id).not.toBe(first.charge.id);
+          expect(Decimal.from(renewal.charge.amount).equals(priced.total)).toBe(
+            true,
+          );
+          // Cameroon's book prices a branch past the one included; the UAE's counts none.
+          const countsBranches = book.meters['branches'] !== undefined;
+          expect(priced.extras['branches'] ?? 0).toBe(countsBranches ? 1 : 0);
+          expect(
+            Decimal.from(renewal.charge.amount).greaterThan(
+              first.charge.amount,
+            ),
+          ).toBe(countsBranches);
+        } finally {
+          clock.set(START);
+        }
+      });
+    },
+  );
 
   describe('when something goes wrong on the way', () => {
     const [cameroon] = FIXTURES as [Fixture, ...Fixture[]];
