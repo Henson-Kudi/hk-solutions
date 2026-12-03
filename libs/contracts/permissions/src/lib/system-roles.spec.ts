@@ -137,6 +137,22 @@ describe('system roles', () => {
     expect(has('cashier', 'documents:view')).toBe(false);
   });
 
+  it('lets the accountant, and nobody else but the owner, post the opening balances', () => {
+    const posting = SYSTEM_ROLE_KEYS.filter((role) =>
+      defaultPermissionsOf(role).includes('accounts:opening_balances'),
+    );
+    expect(posting).toEqual(['owner', 'accountant']);
+    // The manager still keeps the chart itself.
+    expect(defaultPermissionsOf('manager')).toEqual(
+      expect.arrayContaining([
+        'accounts:view',
+        'accounts:create',
+        'accounts:update',
+        'accounts:archive',
+      ]),
+    );
+  });
+
   it('lets nobody but the owner manage what the business pays HK', () => {
     expect(
       SYSTEM_ROLE_KEYS.filter((role) => has(role, 'billing:manage')),

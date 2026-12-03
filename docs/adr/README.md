@@ -39,7 +39,7 @@ these before proposing a change to how the repo is structured.
 | [0032](./0032-core-reports.md)                                      | The core reports                                                     | Accepted                  |
 | [0033](./0033-contacts-and-auxiliary-accounts.md)                   | Contacts, and the auxiliary accounts of customers and suppliers      | Partly superseded by 0035 |
 | [0034](./0034-third-party-accounts-in-the-ledger.md)                | Customers' and suppliers' accounts in the ledger                     | Accepted                  |
-| [0035](./0035-opening-balances.md)                                  | Opening balances                                                     | Accepted                  |
+| [0035](./0035-opening-balances.md)                                  | Opening balances                                                     | Partly superseded by 0058 |
 | [0036](./0036-catalog-units-and-categories.md)                      | The catalog: units of measure and categories                         | Accepted                  |
 | [0037](./0037-catalog-brands-and-attributes.md)                     | The catalog: brands, models and attributes                           | Accepted                  |
 | [0038](./0038-catalog-items.md)                                     | The catalog: items, codes, prices and packagings                     | Accepted                  |
@@ -61,6 +61,7 @@ these before proposing a change to how the repo is structured.
 | [0054](./0054-a-business-has-a-time-zone.md)                        | A business has a time zone                                           | Accepted                  |
 | [0055](./0055-onboarding-saga.md)                                   | Onboarding: from a person who signed up to a business on trial       | Accepted                  |
 | [0056](./0056-entitlements-inside-another-services-unit-of-work.md) | Entitlements can be asked from inside another service's unit of work | Accepted                  |
+| [0058](./0058-a-businesss-opening-balances.md)                      | A business's opening balances                                        | Accepted                  |
 
 ## Adding one
 

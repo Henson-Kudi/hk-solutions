@@ -5,6 +5,7 @@ export * from './lib/contact-ledger';
 export * from './lib/contact-balances-conformance';
 export * from './lib/in-memory';
 export * from './lib/ledger';
+export * from './lib/opening-balances';
 export * from './lib/ports';
 export * from './lib/reports';
 export * from './lib/reports-conformance';

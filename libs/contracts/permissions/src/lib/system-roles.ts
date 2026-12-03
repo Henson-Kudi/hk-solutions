@@ -78,7 +78,8 @@ const GRANTS: {
   >;
 } = {
   accounts: {
-    manager: 'all',
+    // Not the opening balances: those are the books' own, the accountant's.
+    manager: ['view', 'create', 'update', 'archive'],
     accountant: 'all',
     viewer: ['view'],
     external_accountant: ['view'],
