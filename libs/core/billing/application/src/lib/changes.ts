@@ -1,7 +1,25 @@
 import type { ProductKey } from '@hk/contracts/product-manifest';
-import type { BillingCycle, Collection } from '@hk/core/billing/domain';
-import { DomainError } from '@hk/platform/universal';
+import {
+  chargeExpiryOf,
+  issueCharge,
+  planAddition,
+  planCancel,
+  planCycleSwitch,
+  planPriceMove,
+  planRemoval,
+  type BillingCycle,
+  type Collection,
+  type PriceBook,
+  type Subscription,
+} from '@hk/core/billing/domain';
+import {
+  Decimal,
+  DomainError,
+  type DomainErrorKind,
+} from '@hk/platform/universal';
+import { BILLING_PERMISSIONS, BILLING_STAFF_PERMISSIONS } from './billing';
 import type { ChargingService } from './charging';
+import { cancelStoredCharge, giveWithinPeriod, valueOf } from './internal';
 import type {
   Actor,
   BillingAudit,
@@ -26,9 +44,8 @@ import type {
  * and removing products, switching between monthly and yearly, cancelling
  * and resuming, and HK moving a subscription to new prices. ⚑ Money path.
  *
- * THIS FILE IS THE CONTRACT ONLY. Every use case rejects with
- * BILLING_NOT_IMPLEMENTED until the implementation PR, which makes the
- * tests in changes.failure.spec.ts pass without changing them.
+ * The rules were fixed, with their tests, before this code: see
+ * changes.failure.spec.ts.
  */
 export const CHANGE_USE_CASES = {
   addProducts: { name: 'core.billing.add_products', offline: false },
@@ -46,7 +63,6 @@ export const CHANGE_USE_CASES = {
 } as const;
 
 export const CHANGE_ERRORS = {
-  NOT_IMPLEMENTED: 'BILLING_NOT_IMPLEMENTED',
   ACCESS_DENIED: 'BILLING_ACCESS_DENIED',
   SUBSCRIPTION_NOT_FOUND: 'BILLING_SUBSCRIPTION_NOT_FOUND',
   PRICE_BOOK_NOT_FOUND: 'BILLING_PRICE_BOOK_NOT_FOUND',
@@ -195,20 +211,419 @@ export interface ChangesService {
   }): Promise<SubscriptionChange>;
 }
 
-const notImplemented = (): Promise<never> =>
-  Promise.reject(
-    new DomainError(CHANGE_ERRORS.NOT_IMPLEMENTED, 'Not built yet.', {
-      kind: 'invariant',
-    }),
-  );
+const DAY_MS = 86_400_000;
 
-export const createChanges: (
-  options: ChangesOptions,
-) => ChangesService = () => ({
-  addProducts: notImplemented,
-  removeProducts: notImplemented,
-  switchCycle: notImplemented,
-  cancelSubscription: notImplemented,
-  resumeSubscription: notImplemented,
-  movePrices: notImplemented,
-});
+const failure = (
+  code: string,
+  message: string,
+  kind: DomainErrorKind,
+): DomainError => new DomainError(code, message, { kind });
+
+export const createChanges = (options: ChangesOptions): ChangesService => {
+  const {
+    priceBooks,
+    subscriptions,
+    charges,
+    credit,
+    claims,
+    usage,
+    trials,
+    policy,
+    charging,
+    unitOfWork,
+    clock,
+    newId,
+    audit,
+  } = options;
+  const chargePorts = { charges, credit, newId };
+
+  const need = (actor: Actor): void => {
+    if (
+      !actor.isOwner &&
+      !actor.permissions.includes(BILLING_PERMISSIONS.manage)
+    ) {
+      throw failure(
+        CHANGE_ERRORS.ACCESS_DENIED,
+        'You do not have access to do this.',
+        'forbidden',
+      );
+    }
+  };
+
+  const bookOf = async (id: string): Promise<PriceBook> => {
+    const book = await unitOfWork.system(() => priceBooks.findBook(id));
+    if (!book) {
+      throw failure(
+        CHANGE_ERRORS.PRICE_BOOK_NOT_FOUND,
+        'The price book was not found.',
+        'not-found',
+      );
+    }
+    return book;
+  };
+
+  const storedOf = async (
+    scope: BusinessScope,
+  ): Promise<StoredSubscription> => {
+    const stored = await unitOfWork.tenant(scope, () =>
+      subscriptions.getSubscription(),
+    );
+    if (!stored) {
+      throw failure(
+        CHANGE_ERRORS.SUBSCRIPTION_NOT_FOUND,
+        'The business has no subscription.',
+        'not-found',
+      );
+    }
+    return stored;
+  };
+
+  const same = (a: Subscription, b: Subscription): boolean =>
+    JSON.stringify(a) === JSON.stringify(b);
+
+  /** Cancels the open charge for a period; returns who was to start its payment. Inside a unit of work. */
+  const cancelPeriodCharge = async (
+    now: string,
+  ): Promise<Collection | null> => {
+    const open = await charges.findOpenCharge();
+    if (!open) return null;
+    await cancelStoredCharge(chargePorts, open, now);
+    return open.charge.collection;
+  };
+
+  /**
+   * Saves a changed subscription. With `replace`, the open charge for a
+   * period is cancelled in the same unit of work, and issued again after it.
+   */
+  const apply = async (input: {
+    scope: BusinessScope;
+    stored: StoredSubscription;
+    next: Subscription;
+    actorId: string;
+    details: Record<string, string>;
+    replace: 'reissue' | 'cancel-all' | 'none';
+    /** More to do in the unit of work, before the subscription is saved. */
+    first?: () => Promise<void>;
+    /** Saves the subscription itself, when more goes with it. */
+    save?: () => Promise<StoredSubscription>;
+  }): Promise<SubscriptionChange> => {
+    const { scope, stored, next } = input;
+    if (same(stored.subscription, next)) {
+      return { subscription: stored, addition: null, periodCharge: null };
+    }
+    const now = clock.now();
+    const done = await unitOfWork.tenant(scope, async () => {
+      await input.first?.();
+      const saved = input.save
+        ? await input.save()
+        : await subscriptions.saveSubscription({
+            ...stored,
+            subscription: next,
+          });
+      const collection =
+        input.replace === 'none' ? null : await cancelPeriodCharge(now);
+      if (input.replace === 'cancel-all') {
+        const addition = await charges.findOpenAddition();
+        if (addition) await cancelStoredCharge(chargePorts, addition, now);
+      }
+      await audit?.record({
+        scope,
+        actorId: input.actorId,
+        action: 'update',
+        entityType: 'core.subscription',
+        entityId: next.id,
+        details: input.details,
+      });
+      return { saved, collection };
+    });
+    const periodCharge =
+      input.replace === 'reissue' && done.collection
+        ? await charging.issuePeriodCharge({
+            scope,
+            collection: done.collection,
+          })
+        : null;
+    return { subscription: done.saved, addition: null, periodCharge };
+  };
+
+  return {
+    addProducts: async ({ scope, actor, products, collection = 'manual' }) => {
+      need(actor);
+      const stored = await storedOf(scope);
+      const { subscription } = stored;
+      const now = clock.now();
+      const book = await bookOf(subscription.priceBookId);
+      const counts = await usage.counts(scope);
+      const settings = await policy.policy();
+      const { period } = subscription;
+      const running =
+        period !== null &&
+        new Date(now).getTime() < new Date(period.endsAt).getTime();
+
+      // An addition already asked for and not yet paid is asked for again, with these.
+      const waiting = running
+        ? await unitOfWork.tenant(scope, () => charges.findOpenAddition())
+        : null;
+      const has = new Set<ProductKey>(subscription.products);
+      const wanted = [
+        ...new Set([
+          ...(waiting?.terms.products.filter((product) => !has.has(product)) ??
+            []),
+          ...products,
+        ]),
+      ];
+      // Using more is not charged here: the same usage on both sides.
+      const plan = valueOf(
+        planAddition({
+          subscription,
+          addProducts: wanted,
+          usageBefore: counts,
+          usageAfter: counts,
+          at: now,
+          book,
+        }),
+      );
+      const details = { change: 'add_products', products: products.join(',') };
+
+      if (!running || !period) {
+        // On trial, or its period has ended: on the subscription now, and on its next charge.
+        const trialEnds =
+          stored.trialEndsAt === null
+            ? 0
+            : new Date(stored.trialEndsAt).getTime();
+        const daysLeft = Math.ceil(
+          (trialEnds - new Date(now).getTime()) / DAY_MS,
+        );
+        return apply({
+          scope,
+          stored,
+          next: plan.subscription,
+          actorId: actor.userId,
+          details,
+          replace: 'reissue',
+          first: async () => {
+            if (daysLeft <= 0) return;
+            for (const product of wanted) {
+              await trials.startTrial({
+                scope,
+                product,
+                days: daysLeft,
+                included: book.products[product]?.included ?? {},
+              });
+            }
+          },
+        });
+      }
+
+      if (Decimal.from(plan.charge).isZero()) {
+        // The days left cost nothing: given at once.
+        return apply({
+          scope,
+          stored,
+          next: plan.subscription,
+          actorId: actor.userId,
+          details,
+          replace: 'reissue',
+          save: () =>
+            giveWithinPeriod(
+              { subscriptions, claims },
+              scope,
+              stored,
+              plan.subscription,
+              book,
+              period,
+            ),
+        });
+      }
+
+      const expiresAt = valueOf(
+        chargeExpiryOf({
+          kind: 'addition',
+          issuedAt: now,
+          previousEndsAt: null,
+          periodEndsAt: period.endsAt,
+          policy: settings,
+        }),
+      );
+      const done = await unitOfWork.tenant(scope, async () => {
+        const open = await charges.findOpenAddition();
+        if (open) await cancelStoredCharge(chargePorts, open, now);
+        const issued = valueOf(
+          issueCharge({
+            id: newId(),
+            kind: 'addition',
+            currency: book.currency,
+            amount: plan.charge,
+            credit: await credit.balance(book.currency),
+            collection,
+            issuedAt: now,
+            expiresAt,
+          }),
+        );
+        const addition: StoredCharge = {
+          charge: issued.charge,
+          terms: {
+            priceBookId: book.id,
+            priceBookVersion: book.version,
+            products: plan.subscription.products,
+            cycle: subscription.cycle,
+            usage: counts,
+            quote: plan.after,
+          },
+        };
+        await charges.insertCharge(addition);
+        if (Decimal.from(issued.charge.creditApplied).isPositive()) {
+          await credit.addEntry({
+            id: newId(),
+            currency: book.currency,
+            amount: Decimal.from(issued.charge.creditApplied)
+              .negated()
+              .toString(),
+            reason: 'credit_applied',
+            chargeId: issued.charge.id,
+            paymentId: null,
+            at: now,
+          });
+        }
+        // A product that was to be removed and is asked for again is kept: that costs nothing.
+        const kept: Subscription = {
+          ...subscription,
+          pending: plan.subscription.pending,
+        };
+        let saved = same(kept, subscription)
+          ? stored
+          : await subscriptions.saveSubscription({
+              ...stored,
+              subscription: kept,
+            });
+        let replaced: Collection | null = null;
+        if (issued.charge.status === 'PAID') {
+          // Covered by credit: given now.
+          saved = await giveWithinPeriod(
+            { subscriptions, claims },
+            scope,
+            saved,
+            plan.subscription,
+            book,
+            period,
+          );
+          replaced = await cancelPeriodCharge(now);
+        }
+        await audit?.record({
+          scope,
+          actorId: actor.userId,
+          action: 'create',
+          entityType: 'core.charge',
+          entityId: issued.charge.id,
+          details: {
+            kind: 'addition',
+            collection,
+            status: issued.charge.status,
+            products: products.join(','),
+          },
+        });
+        return { saved, addition, replaced };
+      });
+      const periodCharge = done.replaced
+        ? await charging.issuePeriodCharge({ scope, collection: done.replaced })
+        : null;
+      return {
+        subscription: done.saved,
+        addition: done.addition,
+        periodCharge,
+      };
+    },
+
+    removeProducts: async ({ scope, actor, products }) => {
+      need(actor);
+      const stored = await storedOf(scope);
+      return apply({
+        scope,
+        stored,
+        next: valueOf(
+          planRemoval({
+            subscription: stored.subscription,
+            removeProducts: products,
+          }),
+        ),
+        actorId: actor.userId,
+        details: { change: 'remove_products', products: products.join(',') },
+        replace: 'reissue',
+      });
+    },
+
+    switchCycle: async ({ scope, actor, cycle }) => {
+      need(actor);
+      const stored = await storedOf(scope);
+      return apply({
+        scope,
+        stored,
+        next: valueOf(
+          planCycleSwitch({ subscription: stored.subscription, cycle }),
+        ),
+        actorId: actor.userId,
+        details: { change: 'switch_cycle', cycle },
+        replace: 'reissue',
+      });
+    },
+
+    cancelSubscription: async ({ scope, actor }) => {
+      need(actor);
+      const stored = await storedOf(scope);
+      return apply({
+        scope,
+        stored,
+        next: valueOf(planCancel({ subscription: stored.subscription })),
+        actorId: actor.userId,
+        details: { change: 'cancel' },
+        replace: 'cancel-all',
+      });
+    },
+
+    resumeSubscription: async ({ scope, actor }) => {
+      need(actor);
+      const stored = await storedOf(scope);
+      return apply({
+        scope,
+        stored,
+        next: valueOf(
+          planCancel({ subscription: stored.subscription, resume: true }),
+        ),
+        actorId: actor.userId,
+        details: { change: 'resume' },
+        replace: 'none',
+      });
+    },
+
+    movePrices: async ({ staff, scope, priceBookId, from }) => {
+      if (!staff.permissions.includes(BILLING_STAFF_PERMISSIONS.priceBooks)) {
+        throw failure(
+          CHANGE_ERRORS.ACCESS_DENIED,
+          'You do not have access to do this.',
+          'forbidden',
+        );
+      }
+      const stored = await storedOf(scope);
+      const held = await bookOf(stored.subscription.priceBookId);
+      const to = await bookOf(priceBookId);
+      const settings = await policy.policy();
+      return apply({
+        scope,
+        stored,
+        next: valueOf(
+          planPriceMove({
+            subscription: stored.subscription,
+            held,
+            to,
+            from,
+            now: clock.now(),
+            policy: settings,
+          }),
+        ),
+        actorId: staff.staffId,
+        details: { change: 'move_prices', priceBookId, from },
+        replace: 'none',
+      });
+    },
+  };
+};
