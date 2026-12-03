@@ -1,5 +1,6 @@
 export * from './lib/advisory-lock';
 export * from './lib/columns';
+export * from './lib/contract-statements';
 export * from './lib/database';
 export * from './lib/migrate';
 export * from './lib/schema-check';

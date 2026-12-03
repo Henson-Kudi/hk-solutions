@@ -5,6 +5,8 @@ name: pr-checks
 
 on:
   pull_request:
+    # labeled and unlabeled: the migrations check reads the pull request's labels.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -82,6 +84,15 @@ jobs:
 
       - name: Lint files outside Nx projects
         run: pnpm lint:root
+
+      # A merged migration is never changed, and a new one that drops or
+      # renames needs the contract-migration label (docs/adr/0061).
+      - name: Migrations
+        if: github.event_name == 'pull_request'
+        run: node tools/scripts/check-migrations.mjs "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HK_CONTRACT_MIGRATION: ${{ contains(github.event.pull_request.labels.*.name, 'contract-migration') }}
 
       - name: Lint, typecheck, test, build (affected projects)
         run: pnpm nx affected -t lint typecheck test build

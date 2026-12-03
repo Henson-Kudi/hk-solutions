@@ -122,7 +122,8 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
       await admin.query(`drop database if exists ${name} with (force)`);
     }
     await admin.end();
-  });
+    // Dropping a database is slow when the server is busy with other suites.
+  }, 120_000);
 
   it('apply to a database that has only the roles and the empty schema', () => {
     expect(firstRun.applied[0]).toBe('0001_initial');
