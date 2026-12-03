@@ -23,6 +23,7 @@ import type {
   LedgerProfiles,
   LedgerRepository,
   LedgerUnitOfWork,
+  Today,
 } from './ports';
 
 /**
@@ -61,9 +62,9 @@ export interface OpeningBalancesOptions {
   audit?: LedgerAudit;
   /**
    * Optional: the business's own date today, as for the ledger's other
-   * postings (ADR 0053, `LedgerOptions.today`).
+   * postings (ADR 0053, `LedgerOptions.today`; `Today`).
    */
-  today?: () => string;
+  today?: Today;
 }
 
 interface InBusiness {

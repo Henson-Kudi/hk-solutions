@@ -61,8 +61,9 @@ these before proposing a change to how the repo is structured.
 | [0054](./0054-a-business-has-a-time-zone.md)                        | A business has a time zone                                           | Accepted                  |
 | [0055](./0055-onboarding-saga.md)                                   | Onboarding: from a person who signed up to a business on trial       | Accepted                  |
 | [0056](./0056-entitlements-inside-another-services-unit-of-work.md) | Entitlements can be asked from inside another service's unit of work | Accepted                  |
-| [0057](./0057-how-the-services-of-core-answer-one-another.md)       | How the services of core answer one another                          | Accepted                  |
+| [0057](./0057-how-the-services-of-core-answer-one-another.md)       | How the services of core answer one another                          | Partly superseded by 0059 |
 | [0058](./0058-a-businesss-opening-balances.md)                      | A business's opening balances                                        | Accepted                  |
+| [0059](./0059-the-ledgers-today-is-each-businesss-own.md)           | The ledger's today is each business's own                            | Accepted                  |
 
 ## Adding one
 
