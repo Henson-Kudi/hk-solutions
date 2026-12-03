@@ -57,11 +57,10 @@ import {
 /**
  * ⚑ Money path: billing on PostgreSQL (ADR 0052).
  *
- * The tests of the tables pass now: the tables are in this PR. The tests
- * of the repositories were written before their code, against the ports
- * and the conformance suites merged with the use cases. Each is marked
- * `it.failing` until the implementation PR, which turns it into `it` and
- * changes nothing else here.
+ * The tests of the repositories were written before their code, against
+ * the ports and the conformance suites merged with the use cases, and
+ * merged marked `it.failing`. The implementation PR turned each into `it`
+ * and changed nothing else here.
  *
  * Every id, price and name here is invented.
  */
@@ -423,92 +422,84 @@ describeWithPostgres('billing on PostgreSQL', () => {
       ...creditLedgerConformance,
       ...paymentLogConformance,
     ]) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
     }
   });
 
   describe('the use cases', () => {
-    it.failing(
-      'answer on PostgreSQL exactly as they do in memory',
-      async () => {
-        const inMemory = await lifeOfABusiness(createInMemoryBillingStore());
-        expect(await lifeOfABusiness(storage)).toEqual(inMemory);
-        // And what is kept is what was answered.
-        const rows = await inBusiness<{ status: string; kind: string }>(
-          SHOP,
-          sql`select kind, status from ${table('billing_charges')} order by issued_at, id`,
-        );
-        expect(rows.map((row) => `${row.kind} ${row.status}`).sort()).toEqual([
-          'addition PAID',
-          'renewal CANCELLED',
-          'renewal CANCELLED',
-          'renewal PAID',
-        ]);
-      },
-    );
+    it('answer on PostgreSQL exactly as they do in memory', async () => {
+      const inMemory = await lifeOfABusiness(createInMemoryBillingStore());
+      expect(await lifeOfABusiness(storage)).toEqual(inMemory);
+      // And what is kept is what was answered.
+      const rows = await inBusiness<{ status: string; kind: string }>(
+        SHOP,
+        sql`select kind, status from ${table('billing_charges')} order by issued_at, id`,
+      );
+      expect(rows.map((row) => `${row.kind} ${row.status}`).sort()).toEqual([
+        'addition PAID',
+        'renewal CANCELLED',
+        'renewal CANCELLED',
+        'renewal PAID',
+      ]);
+    });
   });
 
   describe('two requests at the same moment', () => {
-    it.failing(
-      'count one payment once: one confirmation settles, the other does nothing',
-      async () => {
-        const { billing, charging, claims } = servicesOver(storage);
-        await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
-        await billing.startSubscription({
-          scope: SHOP,
-          actor: owner,
-          products: ['sales'],
-          cycle: 'monthly',
-        });
-        const { charge } = await charging.issuePeriodCharge({ scope: SHOP });
-        const confirm = () =>
-          outcomeOf(
-            charging.confirmPayment({
-              scope: SHOP,
-              chargeId: charge.id,
-              paymentId: 'pay-1',
-              amount: '15000',
-              currency: 'XAF',
-              receivedAt: '2026-03-25T12:00:00.000Z',
-            }),
-            (done) =>
-              done.replayed ? 'replayed' : `first: ${done.record.outcome}`,
-          );
-        const outcomes = await Promise.all([confirm(), confirm(), confirm()]);
-        // One settled it. Each other was refused, or came after and found it done.
-        expect(outcomes.filter((each) => each === 'first: paid')).toHaveLength(
-          1,
+    it('count one payment once: one confirmation settles, the other does nothing', async () => {
+      const { billing, charging, claims } = servicesOver(storage);
+      await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
+      await billing.startSubscription({
+        scope: SHOP,
+        actor: owner,
+        products: ['sales'],
+        cycle: 'monthly',
+      });
+      const { charge } = await charging.issuePeriodCharge({ scope: SHOP });
+      const confirm = () =>
+        outcomeOf(
+          charging.confirmPayment({
+            scope: SHOP,
+            chargeId: charge.id,
+            paymentId: 'pay-1',
+            amount: '15000',
+            currency: 'XAF',
+            receivedAt: '2026-03-25T12:00:00.000Z',
+          }),
+          (done) =>
+            done.replayed ? 'replayed' : `first: ${done.record.outcome}`,
         );
-        for (const other of outcomes.filter((each) => each !== 'first: paid')) {
-          expect([
-            'replayed',
-            'BILLING_CHANGED_MEANWHILE',
-            'BILLING_FIELD_INVALID',
-          ]).toContain(other);
-        }
-        const account = await charging.getAccount({
-          scope: SHOP,
-          actor: owner,
-        });
-        expect(account.credit).toEqual({});
-        expect(account.creditEntries).toEqual([]);
-        expect(account.subscription?.version).toBe(2);
-        expect(account.charges.map((each) => each.charge.status)).toEqual([
-          'PAID',
-        ]);
-        expect(
-          await inBusiness(
-            SHOP,
-            sql`select payment_id from ${table('billing_payments')}`,
-          ),
-        ).toEqual([{ payment_id: 'pay-1' }]);
-        expect(claims.written).toHaveLength(1);
-        // Sent again afterwards, it is a replay.
-        expect(await confirm()).toBe('replayed');
-      },
-    );
+      const outcomes = await Promise.all([confirm(), confirm(), confirm()]);
+      // One settled it. Each other was refused, or came after and found it done.
+      expect(outcomes.filter((each) => each === 'first: paid')).toHaveLength(1);
+      for (const other of outcomes.filter((each) => each !== 'first: paid')) {
+        expect([
+          'replayed',
+          'BILLING_CHANGED_MEANWHILE',
+          'BILLING_FIELD_INVALID',
+        ]).toContain(other);
+      }
+      const account = await charging.getAccount({
+        scope: SHOP,
+        actor: owner,
+      });
+      expect(account.credit).toEqual({});
+      expect(account.creditEntries).toEqual([]);
+      expect(account.subscription?.version).toBe(2);
+      expect(account.charges.map((each) => each.charge.status)).toEqual([
+        'PAID',
+      ]);
+      expect(
+        await inBusiness(
+          SHOP,
+          sql`select payment_id from ${table('billing_payments')}`,
+        ),
+      ).toEqual([{ payment_id: 'pay-1' }]);
+      expect(claims.written).toHaveLength(1);
+      // Sent again afterwards, it is a replay.
+      expect(await confirm()).toBe('replayed');
+    });
 
-    it.failing('issue one charge for a period, not two', async () => {
+    it('issue one charge for a period, not two', async () => {
       const { billing, charging } = servicesOver(storage);
       await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
       await billing.startSubscription({
@@ -537,7 +528,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
       ).toHaveLength(1);
     });
 
-    it.failing('issue one charge for an addition, not two', async () => {
+    it('issue one charge for an addition, not two', async () => {
       const { billing, charging, changes, clock } = servicesOver(storage);
       await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
       await billing.startSubscription({
@@ -585,7 +576,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
       ).toEqual(['sales']);
     });
 
-    it.failing('never take credit below zero between them', async () => {
+    it('never take credit below zero between them', async () => {
       await inBusiness(SHOP, insertCharge(SHOP, id(0xc1)));
       await storage.unitOfWork.tenant(SHOP, () =>
         storage.credit.addEntry({
