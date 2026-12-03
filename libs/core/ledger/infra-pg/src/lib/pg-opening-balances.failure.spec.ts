@@ -216,117 +216,103 @@ describeWithPostgres('opening balances, on PostgreSQL', () => {
     return 'nothing was thrown';
   };
 
-  it.failing(
-    'stores one OPENING journal, and the balances agree with its lines',
-    async () => {
-      const { ledger, opening, post } = await books();
-      const posted = await post();
-      expect(posted).toMatchObject({ replacements: 0, replayed: false });
-      expect(await journals()).toHaveLength(1);
-      expect(await inTheBank()).toBe('500.00');
-      expect(await ledger.verifyBalances({ scope: SHOP })).toMatchObject({
-        matches: true,
-      });
-      // Read back from the database, and only by its own business.
-      expect(
-        (await opening.getOpeningBalances({ scope: SHOP, actor: owner }))
-          ?.journal.id,
-      ).toBe(posted.journal.id);
-      expect(
-        await opening.getOpeningBalances({ scope: DEPOT, actor: owner }),
-      ).toBe(null);
-      expect(await journals(DEPOT)).toEqual([]);
-    },
-  );
+  it('stores one OPENING journal, and the balances agree with its lines', async () => {
+    const { ledger, opening, post } = await books();
+    const posted = await post();
+    expect(posted).toMatchObject({ replacements: 0, replayed: false });
+    expect(await journals()).toHaveLength(1);
+    expect(await inTheBank()).toBe('500.00');
+    expect(await ledger.verifyBalances({ scope: SHOP })).toMatchObject({
+      matches: true,
+    });
+    // Read back from the database, and only by its own business.
+    expect(
+      (await opening.getOpeningBalances({ scope: SHOP, actor: owner }))?.journal
+        .id,
+    ).toBe(posted.journal.id);
+    expect(
+      await opening.getOpeningBalances({ scope: DEPOT, actor: owner }),
+    ).toBe(null);
+    expect(await journals(DEPOT)).toEqual([]);
+  });
 
-  it.failing(
-    'replaces in one transaction: the undoing and the new opening, or neither',
-    async () => {
-      const { ledger, post } = await books();
-      const first = await post();
+  it('replaces in one transaction: the undoing and the new opening, or neither', async () => {
+    const { ledger, post } = await books();
+    const first = await post();
 
-      // The new opening is refused after the old one was undone: all of it is rolled back.
-      expect(
-        await errorOf(() =>
-          post({ lines: CORRECTED.slice(0, 2), replaces: first.journal.id }),
-        ),
-      ).toBe(`${LEDGER_ERRORS.OPENING_INVALID} unbalanced`);
-      expect(await journals()).toHaveLength(1);
-      expect(await inTheBank()).toBe('500.00');
+    // The new opening is refused after the old one was undone: all of it is rolled back.
+    expect(
+      await errorOf(() =>
+        post({ lines: CORRECTED.slice(0, 2), replaces: first.journal.id }),
+      ),
+    ).toBe(`${LEDGER_ERRORS.OPENING_INVALID} unbalanced`);
+    expect(await journals()).toHaveLength(1);
+    expect(await inTheBank()).toBe('500.00');
 
-      const second = await post({
-        lines: CORRECTED,
-        replaces: first.journal.id,
-      });
-      expect(second).toMatchObject({ replacements: 1, mayReplace: false });
-      expect(await journals()).toHaveLength(3);
-      expect(await inTheBank()).toBe('650.00');
-      expect(await ledger.verifyBalances({ scope: SHOP })).toMatchObject({
-        matches: true,
-      });
+    const second = await post({
+      lines: CORRECTED,
+      replaces: first.journal.id,
+    });
+    expect(second).toMatchObject({ replacements: 1, mayReplace: false });
+    expect(await journals()).toHaveLength(3);
+    expect(await inTheBank()).toBe('650.00');
+    expect(await ledger.verifyBalances({ scope: SHOP })).toMatchObject({
+      matches: true,
+    });
 
-      expect(
-        await errorOf(() =>
-          post({ lines: FIRST, replaces: second.journal.id }),
-        ),
-      ).toBe(LEDGER_ERRORS.OPENING_NOT_REPLACEABLE);
-      expect(await journals()).toHaveLength(3);
-    },
-  );
+    expect(
+      await errorOf(() => post({ lines: FIRST, replaces: second.journal.id })),
+    ).toBe(LEDGER_ERRORS.OPENING_NOT_REPLACEABLE);
+    expect(await journals()).toHaveLength(3);
+  });
 
-  it.failing(
-    'posts one opening when the same request arrives twice at once',
-    async () => {
-      const { post } = await books();
-      const answers = await Promise.all([post(), post()]);
-      expect(answers.map((answer) => answer.replayed).sort()).toEqual([
-        false,
-        true,
-      ]);
-      expect(answers[0]?.journal.id).toBe(answers[1]?.journal.id);
-      expect(await journals()).toHaveLength(1);
-      expect(await inTheBank()).toBe('500.00');
-    },
-  );
+  it('posts one opening when the same request arrives twice at once', async () => {
+    const { post } = await books();
+    const answers = await Promise.all([post(), post()]);
+    expect(answers.map((answer) => answer.replayed).sort()).toEqual([
+      false,
+      true,
+    ]);
+    expect(answers[0]?.journal.id).toBe(answers[1]?.journal.id);
+    expect(await journals()).toHaveLength(1);
+    expect(await inTheBank()).toBe('500.00');
+  });
 
-  it.failing(
-    'refuses an opening dated after what the books already hold',
-    async () => {
-      const { ledger, post } = await books();
-      const bank = IDS.bank;
-      await ledger.postManualJournal({
-        scope: SHOP,
-        actor: owner,
-        requestId: 'deposit-1',
-        journal: {
-          journalType: 'GENERAL',
-          postingDate: '2026-03-05',
-          currency: 'XTS',
-          exchangeRate: '1',
-          lines: [
-            {
-              accountId: bank,
-              debit: '40.00',
-              credit: '0',
-              amountTxn: '40.00',
-              branchId: TEST_BRANCH_1,
-            },
-            {
-              accountId: CAPITAL,
-              debit: '0',
-              credit: '40.00',
-              amountTxn: '-40.00',
-              branchId: TEST_BRANCH_1,
-            },
-          ],
-        },
-      });
-      expect(await errorOf(() => post())).toBe(
-        `${LEDGER_ERRORS.OPENING_INVALID} held_before`,
-      );
-      expect(await journals()).toHaveLength(1);
-      // Dated the day the business started recording, it goes through.
-      expect((await post({ asOf: '2026-03-05' })).replayed).toBe(false);
-    },
-  );
+  it('refuses an opening dated after what the books already hold', async () => {
+    const { ledger, post } = await books();
+    const bank = IDS.bank;
+    await ledger.postManualJournal({
+      scope: SHOP,
+      actor: owner,
+      requestId: 'deposit-1',
+      journal: {
+        journalType: 'GENERAL',
+        postingDate: '2026-03-05',
+        currency: 'XTS',
+        exchangeRate: '1',
+        lines: [
+          {
+            accountId: bank,
+            debit: '40.00',
+            credit: '0',
+            amountTxn: '40.00',
+            branchId: TEST_BRANCH_1,
+          },
+          {
+            accountId: CAPITAL,
+            debit: '0',
+            credit: '40.00',
+            amountTxn: '-40.00',
+            branchId: TEST_BRANCH_1,
+          },
+        ],
+      },
+    });
+    expect(await errorOf(() => post())).toBe(
+      `${LEDGER_ERRORS.OPENING_INVALID} held_before`,
+    );
+    expect(await journals()).toHaveLength(1);
+    // Dated the day the business started recording, it goes through.
+    expect((await post({ asOf: '2026-03-05' })).replayed).toBe(false);
+  });
 });
