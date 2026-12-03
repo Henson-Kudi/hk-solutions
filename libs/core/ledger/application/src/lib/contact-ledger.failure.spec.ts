@@ -218,9 +218,42 @@ describe('posting a contact’s opening balance', () => {
 
   it('refuses a date no period holds, and posts nothing', async () => {
     const made = await world();
-    expect(await errorOf(() => made.post({ asOf: '2027-02-01' }))).toBe(
+    // Today is in 2026. The date was 2027-02-01 until ADR 0053, which has
+    // the next fiscal year opened by the posting; 2028 is beyond it.
+    expect(await errorOf(() => made.post({ asOf: '2028-02-01' }))).toBe(
       LEDGER_ERRORS.PERIOD_NOT_FOUND,
     );
     expect(await made.nextOpeningNumber()).toBe('OPENING-000001');
   });
+
+  // Written before the code (ADR 0053): `it.failing` until the
+  // implementation PR, which turns it into `it` and changes nothing else.
+  it.failing(
+    'opens the next fiscal year for a balance dated in it',
+    async () => {
+      const made = await world();
+      expect(await made.post({ asOf: '2027-02-01' })).toMatchObject({
+        journalNumber: 'OPENING-000001',
+        replayed: false,
+      });
+      expect(
+        await made.inShop(async () =>
+          (await made.store.ledger.listFiscalYears())
+            .map((year) => year.startDate)
+            .sort(),
+        ),
+      ).toEqual(['2026-01-01', '2027-01-01']);
+      // A date before the books began still opens nothing.
+      expect(
+        await errorOf(() =>
+          made.post({
+            contactId: SUPPLIER,
+            kind: 'supplier',
+            side: 'owed_by_us',
+            asOf: '2025-12-31',
+          }),
+        ),
+      ).toBe(LEDGER_ERRORS.PERIOD_NOT_FOUND);
+    },
+  );
 });
