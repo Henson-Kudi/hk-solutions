@@ -133,6 +133,42 @@ export const priceBookStoreConformance: readonly BillingCase[] = [
     },
   },
   {
+    name: 'gives a tenant its own latest book, to nobody else, and refuses it a version twice',
+    run: async ({ priceBooks, unitOfWork }) => {
+      const tenant = id(0xf001);
+      const newer = book({ id: 'book-t2', tenantId: tenant, version: 2 });
+      await unitOfWork.system(async () => {
+        await priceBooks.insertBook(book());
+        await priceBooks.insertBook(book({ id: 'book-t1', tenantId: tenant }));
+        await priceBooks.insertBook(newer);
+      });
+      await unitOfWork.system(async () => {
+        expectEqual(
+          await priceBooks.latestBook('XX', tenant),
+          newer,
+          'its own',
+        );
+        // The tenant's version 2 is newer than the public version 1, and is not public.
+        expectEqual(await priceBooks.latestBook('XX', null), book(), 'public');
+      });
+      await expectDomainError(
+        () =>
+          unitOfWork.system(() =>
+            priceBooks.insertBook(
+              book({ id: 'book-t3', tenantId: tenant, version: 2 }),
+            ),
+          ),
+        BILLING_APP_ERRORS.PRICE_BOOK_EXISTS,
+      );
+      // Another tenant may have a version 2 of its own.
+      await unitOfWork.system(() =>
+        priceBooks.insertBook(
+          book({ id: 'book-u2', tenantId: id(0xf002), version: 2 }),
+        ),
+      );
+    },
+  },
+  {
     name: 'refuses an id twice, and a version twice for a country and tenant',
     run: async ({ priceBooks, unitOfWork }) => {
       await unitOfWork.system(() => priceBooks.insertBook(book()));
@@ -453,12 +489,14 @@ export const additionChargeConformance: readonly BillingCase[] = [
 export const creditLedgerConformance: readonly BillingCase[] = [
   {
     name: 'adds its lines up into a balance per currency, and lists them oldest first',
-    run: async ({ credit, unitOfWork }) => {
+    run: async ({ charges, credit, unitOfWork }) => {
       expectEqual(
         await unitOfWork.tenant(A, () => credit.balance('XAF')),
         '0',
         'nothing yet',
       );
+      // Every line names a charge of the business, as the use cases' do.
+      await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
       const lines = [
         entry(1, '23000'),
         entry(2, '-5000', { reason: 'credit_applied', paymentId: null }),
@@ -476,12 +514,16 @@ export const creditLedgerConformance: readonly BillingCase[] = [
   },
   {
     name: 'never goes below zero, and takes a line once',
-    run: async ({ credit, unitOfWork }) => {
-      await unitOfWork.tenant(A, () => credit.addEntry(entry(1, '5000')));
+    run: async ({ charges, credit, unitOfWork }) => {
+      const applied = { reason: 'credit_applied', paymentId: null } as const;
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(charge(1));
+        await credit.addEntry(entry(1, '5000'));
+      });
       await expectDomainError(
         () =>
           unitOfWork.tenant(A, () =>
-            credit.addEntry(entry(2, '-5001', { reason: 'credit_applied' })),
+            credit.addEntry(entry(2, '-5001', applied)),
           ),
         'BILLING_FIELD_INVALID',
       );
@@ -490,7 +532,7 @@ export const creditLedgerConformance: readonly BillingCase[] = [
         'BILLING_FIELD_INVALID',
       );
       await unitOfWork.tenant(A, () =>
-        credit.addEntry(entry(3, '-5000', { reason: 'credit_applied' })),
+        credit.addEntry(entry(3, '-5000', applied)),
       );
       expectEqual(
         await unitOfWork.tenant(A, () => credit.balance('XAF')),
@@ -501,8 +543,11 @@ export const creditLedgerConformance: readonly BillingCase[] = [
   },
   {
     name: 'keeps each business’s credit apart, and forgets what a failed unit of work added',
-    run: async ({ credit, unitOfWork }) => {
-      await unitOfWork.tenant(A, () => credit.addEntry(entry(1, '5000')));
+    run: async ({ charges, credit, unitOfWork }) => {
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(charge(1));
+        await credit.addEntry(entry(1, '5000'));
+      });
       expectEqual(
         await unitOfWork.tenant(B, () => credit.balance('XAF')),
         '0',
@@ -541,13 +586,16 @@ const payment = (overrides: Partial<PaymentRecord> = {}): PaymentRecord => ({
 export const paymentLogConformance: readonly BillingCase[] = [
   {
     name: 'records a payment once, and finds it by its id',
-    run: async ({ payments, unitOfWork }) => {
+    run: async ({ charges, payments, unitOfWork }) => {
       expectEqual(
         await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
         null,
         'not yet',
       );
-      await unitOfWork.tenant(A, () => payments.insertPayment(payment()));
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(charge(1));
+        await payments.insertPayment(payment());
+      });
       expectEqual(
         await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
         payment(),
@@ -570,12 +618,21 @@ export const paymentLogConformance: readonly BillingCase[] = [
   },
   {
     name: 'keeps each business’s payments apart',
-    run: async ({ payments, unitOfWork }) => {
-      await unitOfWork.tenant(A, () => payments.insertPayment(payment()));
+    run: async ({ charges, payments, unitOfWork }) => {
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(charge(1));
+        await payments.insertPayment(payment());
+      });
+      // The same payment id, in another business, for a charge of its own.
       await unitOfWork.tenant(B, async () => {
         expectEqual(await payments.findPayment('payment-1'), null, 'hidden');
+        await charges.insertCharge(charge(2));
         await payments.insertPayment(
-          payment({ outcome: 'credited', reason: 'expired' }),
+          payment({
+            chargeId: charge(2).charge.id,
+            outcome: 'credited',
+            reason: 'expired',
+          }),
         );
       });
       expectEqual(
