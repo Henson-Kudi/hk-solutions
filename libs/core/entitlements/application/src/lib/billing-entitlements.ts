@@ -1,5 +1,5 @@
 import { ENTITLEMENT_ERRORS } from '@hk/core/entitlements/domain';
-import { isDomainError } from '@hk/platform/universal';
+import { DomainError, isDomainError } from '@hk/platform/universal';
 import type { EntitlementsService } from './entitlements';
 import type {
   BusinessScope,
@@ -89,5 +89,54 @@ export const createBillingEntitlements = (
     setSubscription: async (input) => {
       await entitlements.setSubscription(input);
     },
+  };
+};
+
+/** HK's own billing settings, in whole days: set where the server is put together. */
+export interface BillingSettings {
+  /** How long before a new price applies a business is told. */
+  priceMoveNoticeDays: number;
+  /** How long before a period ends its renewal charge is issued. */
+  renewalLeadDays: number;
+  /** How long an issued charge can be paid. */
+  chargeValidDays: number;
+}
+
+/**
+ * HK's settings that billing reads (its `BillingPolicyReader` port): the
+ * grace is entitlements' own policy, as HK's staff set it (ADR 0045); the
+ * rest are billing's, given here.
+ *
+ * Billing asks outside any unit of work, and entitlements opens its own
+ * to read the policy. The settings are checked once, when this is made: a
+ * setting that is not a whole number of days, zero or more, is a mistake
+ * in the server's configuration and stops it starting.
+ */
+export const createBillingPolicy = (options: {
+  entitlements: Pick<EntitlementsService, 'getPolicy'>;
+  settings: BillingSettings;
+}): {
+  policy(): Promise<BillingSettings & { graceDays: number }>;
+} => {
+  const { entitlements } = options;
+  const settings: BillingSettings = {
+    priceMoveNoticeDays: options.settings.priceMoveNoticeDays,
+    renewalLeadDays: options.settings.renewalLeadDays,
+    chargeValidDays: options.settings.chargeValidDays,
+  };
+  for (const [name, days] of Object.entries(settings)) {
+    if (!Number.isInteger(days) || days < 0) {
+      throw new DomainError(
+        ENTITLEMENT_ERRORS.FIELD_INVALID,
+        'A billing setting is not a whole number of days.',
+        { kind: 'invariant', details: { field: name } },
+      );
+    }
+  }
+  return {
+    policy: async () => ({
+      graceDays: (await entitlements.getPolicy()).policy.graceDays,
+      ...settings,
+    }),
   };
 };

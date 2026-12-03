@@ -1,7 +1,10 @@
 import { ENTITLEMENT_ERRORS, addDays } from '@hk/core/entitlements/domain';
 import { sequentialIds } from '@hk/platform/test-kit';
 import { isDomainError } from '@hk/platform/universal';
-import { createBillingEntitlements } from './billing-entitlements';
+import {
+  createBillingEntitlements,
+  createBillingPolicy,
+} from './billing-entitlements';
 import { STAFF_PERMISSIONS, createEntitlements } from './entitlements';
 import {
   createFixedEntitlementsClock,
@@ -25,7 +28,11 @@ const NOW = '2026-03-15T09:00:00.000Z';
 
 const support: StaffActor = {
   staffId: id(0x5a1),
-  permissions: [STAFF_PERMISSIONS.viewClaims, STAFF_PERMISSIONS.grant],
+  permissions: [
+    STAFF_PERMISSIONS.viewClaims,
+    STAFF_PERMISSIONS.grant,
+    STAFF_PERMISSIONS.setPolicy,
+  ],
 };
 
 const world = () => {
@@ -278,5 +285,79 @@ describe('entitlements, as billing needs it', () => {
       ).toBe(ENTITLEMENT_ERRORS.REQUIREMENT_MISSING);
       expect(await made.claims()).toEqual([]);
     });
+  });
+});
+
+describe('HK’s settings, as billing reads them', () => {
+  const SETTINGS = {
+    priceMoveNoticeDays: 30,
+    renewalLeadDays: 7,
+    chargeValidDays: 5,
+  };
+
+  it('gives billing’s own settings, and the grace from entitlements’ policy', async () => {
+    const made = world();
+    const reader = createBillingPolicy({
+      entitlements: made.service,
+      settings: SETTINGS,
+    });
+    // The default grace, until HK's staff set another.
+    expect(await reader.policy()).toEqual({ ...SETTINGS, graceDays: 7 });
+    await made.service.setPolicy({
+      staff: support,
+      graceDays: 14,
+      readOnlyDays: 90,
+      version: 0,
+    });
+    // Read each time it is asked: the change is seen at once.
+    expect(await reader.policy()).toEqual({ ...SETTINGS, graceDays: 14 });
+  });
+
+  it('keeps nothing but the three settings it was given', async () => {
+    const made = world();
+    const reader = createBillingPolicy({
+      entitlements: made.service,
+      settings: { ...SETTINGS, graceDays: 99 } as typeof SETTINGS,
+    });
+    expect(await reader.policy()).toEqual({ ...SETTINGS, graceDays: 7 });
+  });
+
+  it('refuses, when it is made, a setting that is not a whole number of days', () => {
+    const made = world();
+    for (const [field, value] of [
+      ['priceMoveNoticeDays', -1],
+      ['renewalLeadDays', 1.5],
+      ['chargeValidDays', Number.NaN],
+      ['chargeValidDays', '5'],
+    ] as const) {
+      let thrown: unknown = null;
+      try {
+        createBillingPolicy({
+          entitlements: made.service,
+          settings: { ...SETTINGS, [field]: value },
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(isDomainError(thrown) ? thrown.code : 'nothing was thrown').toBe(
+        ENTITLEMENT_ERRORS.FIELD_INVALID,
+      );
+      expect(isDomainError(thrown) ? thrown.details : null).toEqual({
+        field,
+      });
+    }
+  });
+
+  it('takes zero days', async () => {
+    const made = world();
+    const reader = createBillingPolicy({
+      entitlements: made.service,
+      settings: {
+        priceMoveNoticeDays: 0,
+        renewalLeadDays: 0,
+        chargeValidDays: 0,
+      },
+    });
+    expect((await reader.policy()).renewalLeadDays).toBe(0);
   });
 });

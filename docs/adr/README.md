@@ -64,6 +64,7 @@ these before proposing a change to how the repo is structured.
 | [0057](./0057-how-the-services-of-core-answer-one-another.md)       | How the services of core answer one another                          | Partly superseded by 0059 |
 | [0058](./0058-a-businesss-opening-balances.md)                      | A business's opening balances                                        | Accepted                  |
 | [0059](./0059-the-ledgers-today-is-each-businesss-own.md)           | The ledger's today is each business's own                            | Accepted                  |
+| [0060](./0060-what-billing-counts.md)                               | What billing counts                                                  | Accepted                  |
 
 ## Adding one
 

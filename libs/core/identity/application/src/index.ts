@@ -9,6 +9,7 @@ export * from './lib/in-memory-access';
 export * from './lib/invite-conformance';
 export * from './lib/invite-messages';
 export * from './lib/invites';
+export * from './lib/member-counts';
 export * from './lib/otp-flow';
 export * from './lib/otp-messages';
 export * from './lib/passkeys';
