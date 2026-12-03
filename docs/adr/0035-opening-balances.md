@@ -1,6 +1,6 @@
 # ADR 0035: Opening balances
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0058
 - **Date:** 2026-11-29
 - **Decided by:** Henson
 - **Supersedes:** ADR 0033, Consequences, "Opening balances … against a new system role for

@@ -35,10 +35,20 @@ export const LEDGER_ERRORS = {
   REPORT_INVALID: 'LEDGER_REPORT_INVALID',
   /** Balances in foreign money cannot be revalued as asked. Details say why. */
   REVALUATION_INVALID: 'LEDGER_REVALUATION_INVALID',
-  /** A contact's opening balance cannot be recorded as asked. Details say why. */
+  /**
+   * An opening balance, a contact's or the business's, cannot be recorded
+   * as asked. Details say why.
+   */
   OPENING_INVALID: 'LEDGER_OPENING_INVALID',
   /** The contact already has an opening balance of this kind. */
   OPENING_EXISTS: 'LEDGER_OPENING_EXISTS',
+  /**
+   * The business already has opening balances, and the request does not
+   * name them as what it replaces. Details carry the journal's id.
+   */
+  OPENING_BALANCES_EXIST: 'LEDGER_OPENING_BALANCES_EXIST',
+  /** The opening balances have been replaced as often as is allowed. */
+  OPENING_NOT_REPLACEABLE: 'LEDGER_OPENING_NOT_REPLACEABLE',
 } as const;
 
 export type LedgerErrorCode =

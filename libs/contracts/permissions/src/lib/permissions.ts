@@ -23,7 +23,15 @@ export interface ResourceDef {
  * belongs to exactly one product.
  */
 export const RESOURCES = {
-  accounts: { product: CORE, actions: ['view', 'create', 'update', 'archive'] },
+  /**
+   * The chart of accounts. `opening_balances` posts what the accounts held
+   * when the business began on HK (ADR 0058): it belongs to core, so that a
+   * business without the Accounting product can be given its opening.
+   */
+  accounts: {
+    product: CORE,
+    actions: ['view', 'create', 'update', 'archive', 'opening_balances'],
+  },
   journals: {
     product: 'accounting',
     actions: ['view', 'create', 'reverse', 'approve'],
