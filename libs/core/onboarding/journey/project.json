@@ -1,0 +1,30 @@
+{
+  "name": "core-onboarding-journey",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/core/onboarding/journey/src",
+  "projectType": "library",
+  "tags": ["scope:core", "type:test"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/libs/core/onboarding/journey",
+        "main": "libs/core/onboarding/journey/src/index.ts",
+        "tsConfig": "libs/core/onboarding/journey/tsconfig.lib.json",
+        "assets": ["libs/core/onboarding/journey/*.md"]
+      }
+    },
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        "{workspaceRoot}/tools/jest/**/*",
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}

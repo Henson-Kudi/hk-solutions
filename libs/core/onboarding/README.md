@@ -27,5 +27,9 @@ const progress = await onboarding.getProgress({ scope, actor }); // steps, next,
 
 ## Still to come
 
-The same journey through the real services with the real country packs, for Cameroon and the UAE.
-Then posting the opening balance sheet (ADR 0035).
+Posting the opening balance sheet (ADR 0035).
+
+## The whole journey
+
+`core/onboarding/journey` runs it from sign-up to a business on trial, for Cameroon and the UAE,
+through the real services and the real country packs on PostgreSQL (ADR 0057).
