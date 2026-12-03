@@ -1,5 +1,22 @@
-import type { Collection } from '@hk/core/billing/domain';
-import { DomainError } from '@hk/platform/universal';
+import {
+  chargeAt,
+  chargeExpiryOf,
+  issueCharge,
+  planRenewal,
+  renewalIssueAt,
+  settleCharge,
+  timingOf,
+  type ChargeKind,
+  type Collection,
+  type PriceBook,
+  type Subscription,
+} from '@hk/core/billing/domain';
+import {
+  Decimal,
+  DomainError,
+  type DomainErrorKind,
+  type Result,
+} from '@hk/platform/universal';
 import type {
   Actor,
   BillingAudit,
@@ -26,9 +43,8 @@ import type {
  * and what a confirmed payment does. ⚑ Money path: this is where a
  * payment becomes access.
  *
- * THIS FILE IS THE CONTRACT ONLY. Every use case rejects with
- * BILLING_NOT_IMPLEMENTED until the implementation PR, which makes the
- * tests in charging.failure.spec.ts pass without changing them.
+ * The rules were fixed, with their tests, before this code: see
+ * charging.failure.spec.ts.
  */
 export const CHARGING_USE_CASES = {
   issuePeriodCharge: {
@@ -41,7 +57,6 @@ export const CHARGING_USE_CASES = {
 } as const;
 
 export const CHARGING_ERRORS = {
-  NOT_IMPLEMENTED: 'BILLING_NOT_IMPLEMENTED',
   ACCESS_DENIED: 'BILLING_ACCESS_DENIED',
   SUBSCRIPTION_NOT_FOUND: 'BILLING_SUBSCRIPTION_NOT_FOUND',
   CHARGE_NOT_FOUND: 'BILLING_CHARGE_NOT_FOUND',
@@ -162,18 +177,473 @@ export interface ChargingService {
   }): Promise<BillingAccount>;
 }
 
-const notImplemented = (): Promise<never> =>
-  Promise.reject(
-    new DomainError(CHARGING_ERRORS.NOT_IMPLEMENTED, 'Not built yet.', {
-      kind: 'invariant',
-    }),
-  );
+const failure = (
+  code: string,
+  message: string,
+  kind: DomainErrorKind,
+): DomainError => new DomainError(code, message, { kind });
 
-export const createCharging: (
-  options: ChargingOptions,
-) => ChargingService = () => ({
-  issuePeriodCharge: notImplemented,
-  confirmPayment: notImplemented,
-  sweepCharges: notImplemented,
-  getAccount: notImplemented,
-});
+const valueOf = <T>(result: Result<T>): T => {
+  if (!result.ok) throw result.error;
+  return result.value;
+};
+
+export const createCharging = (options: ChargingOptions): ChargingService => {
+  const {
+    priceBooks,
+    subscriptions,
+    charges,
+    credit,
+    payments,
+    claims,
+    profiles,
+    usage,
+    policy,
+    unitOfWork,
+    clock,
+    newId,
+    audit,
+  } = options;
+
+  const bookOf = async (id: string): Promise<PriceBook> => {
+    const book = await unitOfWork.system(() => priceBooks.findBook(id));
+    if (!book) {
+      throw failure(
+        'BILLING_PRICE_BOOK_NOT_FOUND',
+        'The price book was not found.',
+        'not-found',
+      );
+    }
+    return book;
+  };
+
+  /** The book a new start is priced from: the tenant's negotiated one, else the public one. */
+  const currentBook = (country: string, tenantId: string): Promise<PriceBook> =>
+    unitOfWork.system(async () => {
+      const book =
+        (await priceBooks.latestBook(country, tenantId)) ??
+        (await priceBooks.latestBook(country, null));
+      if (!book) {
+        throw failure(
+          'BILLING_PRICE_BOOK_NOT_FOUND',
+          'No price book is published for this country.',
+          'not-found',
+        );
+      }
+      return book;
+    });
+
+  const profileOf = async (scope: BusinessScope) => {
+    const profile = await unitOfWork.tenant(scope, () =>
+      profiles.profileOf(scope),
+    );
+    if (!profile) {
+      throw failure(
+        'BILLING_BUSINESS_NOT_FOUND',
+        'There is no such business.',
+        'not-found',
+      );
+    }
+    return profile;
+  };
+
+  /** Expires a charge whose time has passed, and gives back the credit it had used. Inside a tenant unit of work. */
+  const expireIfDue = async (
+    stored: StoredCharge,
+    now: string,
+  ): Promise<StoredCharge | null> => {
+    const stands = valueOf(chargeAt({ charge: stored.charge, now }));
+    if (stands.charge.status === stored.charge.status) return null;
+    await charges.saveCharge(stands.charge);
+    if (Decimal.from(stands.creditReturned).isPositive()) {
+      await credit.addEntry({
+        id: newId(),
+        currency: stored.charge.currency,
+        amount: stands.creditReturned,
+        reason: 'credit_returned',
+        chargeId: stored.charge.id,
+        paymentId: null,
+        at: now,
+      });
+    }
+    return { ...stored, charge: stands.charge };
+  };
+
+  /**
+   * Gives a paid charge's terms to the subscription, with its period counted
+   * from `paidAt`, and writes its claims. Inside a tenant unit of work.
+   */
+  const give = async (
+    scope: BusinessScope,
+    stored: StoredSubscription,
+    paid: StoredCharge,
+    paidAt: string,
+    book: PriceBook,
+    timeZone: string,
+    graceDays: number,
+  ): Promise<StoredSubscription> => {
+    const { terms } = paid;
+    const before = stored.subscription;
+    // The charge's own terms, as issued: nothing is worked out again but the period.
+    const asIssued: Subscription = {
+      ...before,
+      priceBookId: terms.priceBookId,
+      priceBookVersion: terms.priceBookVersion,
+      products: terms.products,
+      cycle: terms.cycle,
+      pending: { removeProducts: [], cycle: null, priceBook: null },
+      cancelled: false,
+    };
+    const plan = valueOf(
+      planRenewal({
+        subscription: asIssued,
+        trialEndsAt: stored.trialEndsAt,
+        paidAt,
+        held: book,
+        current: book,
+        usage: terms.usage,
+        policy: { graceDays, priceMoveNoticeDays: 0 },
+        timeZone,
+      }),
+    );
+    // What was asked after the charge was issued stays pending.
+    const kept = new Set(terms.products);
+    const move = before.pending.priceBook;
+    const subscription: Subscription = {
+      ...plan.subscription,
+      pending: {
+        removeProducts: before.pending.removeProducts.filter((product) =>
+          kept.has(product),
+        ),
+        cycle:
+          before.pending.cycle === terms.cycle ? null : before.pending.cycle,
+        priceBook: move && move.id === terms.priceBookId ? null : move,
+      },
+    };
+    const saved = await subscriptions.saveSubscription({
+      ...stored,
+      subscription,
+    });
+    const period = subscription.period;
+    if (period) {
+      await claims.setSubscription({
+        scope,
+        items: [
+          { product: 'core', included: book.base.included, ...period },
+          ...terms.products.map((product) => ({
+            product,
+            included: book.products[product]?.included ?? {},
+            ...period,
+          })),
+        ],
+      });
+    }
+    return saved;
+  };
+
+  return {
+    issuePeriodCharge: async ({ scope, collection = 'manual' }) => {
+      const profile = await profileOf(scope);
+      const settings = await policy.policy();
+      const now = clock.now();
+      const stored = await unitOfWork.tenant(scope, () =>
+        subscriptions.getSubscription(),
+      );
+      if (!stored) {
+        throw failure(
+          CHARGING_ERRORS.SUBSCRIPTION_NOT_FOUND,
+          'The business has no subscription.',
+          'not-found',
+        );
+      }
+      const { subscription } = stored;
+      const held = await bookOf(subscription.priceBookId);
+      const current = await currentBook(profile.country, scope.tenantId);
+      const counts = await usage.counts(scope);
+
+      return unitOfWork.tenant(scope, async () => {
+        const open = await charges.findOpenCharge();
+        if (open && !(await expireIfDue(open, now))) return open;
+
+        const previousEndsAt =
+          subscription.period?.endsAt ?? stored.trialEndsAt;
+        const timing = valueOf(
+          timingOf({
+            previousEndsAt,
+            paidAt: now,
+            graceDays: settings.graceDays,
+          }),
+        );
+        const kind: ChargeKind =
+          timing.kind === 'renewal'
+            ? 'renewal'
+            : previousEndsAt === null
+              ? 'first'
+              : 'restart';
+        if (kind === 'renewal' && subscription.period) {
+          const from = valueOf(
+            renewalIssueAt({
+              periodEndsAt: subscription.period.endsAt,
+              renewalLeadDays: settings.renewalLeadDays,
+            }),
+          );
+          if (new Date(now).getTime() < new Date(from).getTime()) {
+            throw failure(
+              CHARGING_ERRORS.CHARGE_TOO_EARLY,
+              'The renewal charge is not issued yet.',
+              'conflict',
+            );
+          }
+        }
+        const plan = valueOf(
+          planRenewal({
+            subscription,
+            trialEndsAt: stored.trialEndsAt,
+            paidAt: now,
+            held,
+            current,
+            usage: counts,
+            policy: settings,
+            timeZone: profile.timeZone,
+          }),
+        );
+        const book = plan.priceBook.id === held.id ? held : current;
+        const expiresAt = valueOf(
+          chargeExpiryOf({
+            kind,
+            issuedAt: now,
+            previousEndsAt,
+            periodEndsAt: null,
+            policy: settings,
+          }),
+        );
+        const issued = valueOf(
+          issueCharge({
+            id: newId(),
+            kind,
+            currency: book.currency,
+            amount: plan.quote.total,
+            credit: await credit.balance(book.currency),
+            collection,
+            issuedAt: now,
+            expiresAt,
+          }),
+        );
+        const charge: StoredCharge = {
+          charge: issued.charge,
+          terms: {
+            priceBookId: book.id,
+            priceBookVersion: book.version,
+            products: plan.subscription.products,
+            cycle: plan.subscription.cycle,
+            usage: counts,
+            quote: plan.quote,
+          },
+        };
+        await charges.insertCharge(charge);
+        if (Decimal.from(issued.charge.creditApplied).isPositive()) {
+          await credit.addEntry({
+            id: newId(),
+            currency: book.currency,
+            amount: Decimal.from(issued.charge.creditApplied)
+              .negated()
+              .toString(),
+            reason: 'credit_applied',
+            chargeId: issued.charge.id,
+            paymentId: null,
+            at: now,
+          });
+        }
+        // Covered by credit: what it gives is given now.
+        if (issued.charge.status === 'PAID') {
+          await give(
+            scope,
+            stored,
+            charge,
+            now,
+            book,
+            profile.timeZone,
+            settings.graceDays,
+          );
+        }
+        await audit?.record({
+          scope,
+          actorId: null,
+          action: 'create',
+          entityType: 'core.charge',
+          entityId: issued.charge.id,
+          details: { kind, collection, status: issued.charge.status },
+        });
+        return charge;
+      });
+    },
+
+    confirmPayment: async (input) => {
+      const { scope } = input;
+      const profile = await profileOf(scope);
+      const settings = await policy.policy();
+
+      // One payment is counted once.
+      const seen = await unitOfWork.tenant(scope, async () => {
+        const record = await payments.findPayment(input.paymentId);
+        return record
+          ? { record, stored: await subscriptions.getSubscription() }
+          : null;
+      });
+      if (seen) {
+        if (
+          seen.record.chargeId !== input.chargeId ||
+          seen.record.amount !== input.amount ||
+          seen.record.currency !== input.currency
+        ) {
+          throw failure(
+            CHARGING_ERRORS.PAYMENT_MISMATCH,
+            'This payment was confirmed before, for something else.',
+            'conflict',
+          );
+        }
+        if (!seen.stored) {
+          throw failure(
+            CHARGING_ERRORS.SUBSCRIPTION_NOT_FOUND,
+            'The business has no subscription.',
+            'not-found',
+          );
+        }
+        return {
+          record: seen.record,
+          replayed: true,
+          subscription: seen.stored,
+        };
+      }
+
+      const found = await unitOfWork.tenant(scope, () =>
+        charges.findCharge(input.chargeId),
+      );
+      if (!found) {
+        throw failure(
+          CHARGING_ERRORS.CHARGE_NOT_FOUND,
+          'The charge was not found.',
+          'not-found',
+        );
+      }
+      const book = await bookOf(found.terms.priceBookId);
+
+      return unitOfWork.tenant(scope, async () => {
+        const stored = await subscriptions.getSubscription();
+        const paid = await charges.findCharge(input.chargeId);
+        if (!stored || !paid) {
+          throw failure(
+            CHARGING_ERRORS.SUBSCRIPTION_NOT_FOUND,
+            'The business has no subscription.',
+            'not-found',
+          );
+        }
+        const settlement = valueOf(
+          settleCharge({
+            charge: paid.charge,
+            payment: {
+              amount: input.amount,
+              currency: input.currency,
+              receivedAt: input.receivedAt,
+            },
+          }),
+        );
+        await charges.saveCharge(settlement.charge);
+        let subscription = stored;
+        if (settlement.outcome === 'paid') {
+          subscription = await give(
+            scope,
+            stored,
+            { ...paid, charge: settlement.charge },
+            settlement.charge.paidAt ?? input.receivedAt,
+            book,
+            profile.timeZone,
+            settings.graceDays,
+          );
+        } else {
+          // A charge found expired gives back the credit it had used, on its own line.
+          const returned =
+            settlement.reason === 'expired'
+              ? Decimal.from(paid.charge.creditApplied)
+              : Decimal.ZERO;
+          if (returned.isPositive()) {
+            await credit.addEntry({
+              id: newId(),
+              currency: paid.charge.currency,
+              amount: returned.toString(),
+              reason: 'credit_returned',
+              chargeId: paid.charge.id,
+              paymentId: null,
+              at: clock.now(),
+            });
+          }
+          await credit.addEntry({
+            id: newId(),
+            currency: paid.charge.currency,
+            amount: Decimal.from(settlement.credit).minus(returned).toString(),
+            reason: 'payment_credited',
+            chargeId: paid.charge.id,
+            paymentId: input.paymentId,
+            at: clock.now(),
+          });
+        }
+        const record: PaymentRecord = {
+          paymentId: input.paymentId,
+          chargeId: input.chargeId,
+          amount: input.amount,
+          currency: input.currency,
+          receivedAt: input.receivedAt,
+          outcome: settlement.outcome,
+          reason: settlement.outcome === 'paid' ? null : settlement.reason,
+        };
+        await payments.insertPayment(record);
+        await audit?.record({
+          scope,
+          actorId: null,
+          action: 'create',
+          entityType: 'core.payment',
+          entityId: input.paymentId,
+          details: {
+            chargeId: input.chargeId,
+            outcome: record.outcome,
+            reason: record.reason,
+          },
+        });
+        return { record, replayed: false, subscription };
+      });
+    },
+
+    sweepCharges: ({ scope }) =>
+      unitOfWork.tenant(scope, async () => {
+        const open = await charges.findOpenCharge();
+        return open ? expireIfDue(open, clock.now()) : null;
+      }),
+
+    getAccount: async ({ scope, actor }) => {
+      if (!actor.isOwner && !actor.permissions.includes('billing:view')) {
+        throw failure(
+          CHARGING_ERRORS.ACCESS_DENIED,
+          'You do not have access to do this.',
+          'forbidden',
+        );
+      }
+      return unitOfWork.tenant(scope, async () => {
+        const creditEntries = await credit.listEntries();
+        const balances: Record<string, string> = {};
+        for (const currency of new Set(
+          creditEntries.map((entry) => entry.currency),
+        )) {
+          const balance = await credit.balance(currency);
+          if (Decimal.from(balance).isPositive()) balances[currency] = balance;
+        }
+        return {
+          subscription: await subscriptions.getSubscription(),
+          openCharge: await charges.findOpenCharge(),
+          credit: balances,
+          charges: await charges.listCharges(),
+          creditEntries,
+        };
+      });
+    },
+  };
+};
