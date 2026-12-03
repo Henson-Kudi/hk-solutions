@@ -13,7 +13,13 @@ import {
   type RowPatch,
 } from './scoped-repository';
 import { runWithTenantContext, type TenantContext } from './tenant-context';
-import { withSystemTransaction, withTenantTransaction } from './transaction';
+import {
+  requireOpenTransaction,
+  requireSystemTransaction,
+  requireTenantTransaction,
+  withSystemTransaction,
+  withTenantTransaction,
+} from './transaction';
 
 /**
  * These tests need a real PostgreSQL and a superuser URL, because they create
@@ -555,6 +561,34 @@ describeWithPostgres('against a real PostgreSQL', () => {
         ),
       ).toBe('TRANSACTION_KIND_MISMATCH');
     });
+
+    // Written before the code (ADR 0056): `it.failing` until the
+    // implementation PR, which turns it into `it` and changes nothing else.
+    it.failing(
+      'gives the open transaction of either kind to what belongs to no business',
+      async () => {
+        // In a business's transaction it is that transaction, also when joined.
+        await as(BUSINESS_A, async () => {
+          expect(requireOpenTransaction()).toBe(requireTenantTransaction());
+          await withTenantTransaction(database, async () => {
+            expect(requireOpenTransaction()).toBe(requireTenantTransaction());
+          });
+          // A table with no tenant policy can be read through it.
+          const read = await requireOpenTransaction().execute(
+            sql`select 1 as one`,
+          );
+          expect(read.rows).toEqual([{ one: 1 }]);
+        });
+        // In a system transaction it is that one.
+        await withSystemTransaction(database, async () => {
+          expect(requireOpenTransaction()).toBe(requireSystemTransaction());
+        });
+        // Outside any, there is none.
+        expect(await codeOf(async () => requireOpenTransaction())).toBe(
+          'TRANSACTION_MISSING',
+        );
+      },
+    );
 
     it('rejects a write in a read-only transaction', async () => {
       const state = await sqlStateOf(() =>

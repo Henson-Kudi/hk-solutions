@@ -165,6 +165,16 @@ const instantOf = (field: string, value: unknown): string => {
   return new Date(time).toISOString();
 };
 
+/**
+ * Every use case for a business may be called from inside a unit of work
+ * that another service of core has open for that business (ADR 0056):
+ * billing starts trials and writes claims in the unit of work that saves
+ * the subscription or marks the charge paid; identity asks which products
+ * are enabled while it authorises. What is written then commits, or is
+ * rolled back, with the caller's work. The policy is read in that unit of
+ * work. NOT BUILT YET: today each use case opens a system unit of work
+ * first, which the caller's refuses.
+ */
 export const createEntitlements = (
   options: EntitlementsOptions,
 ): EntitlementsService => {
