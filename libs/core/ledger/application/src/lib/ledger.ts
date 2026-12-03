@@ -33,6 +33,7 @@ import type {
   LedgerRepository,
   LedgerUnitOfWork,
   StoredException,
+  Today,
 } from './ports';
 
 /**
@@ -123,8 +124,11 @@ export interface LedgerOptions {
    *   year is in the list of fiscal years, like any other.
    *
    * Without it no year is opened but by hand.
+   *
+   * It is asked inside the posting's unit of work, and may read the
+   * business there (`Today`, ADR 0059).
    */
-  today?: () => string;
+  today?: Today;
 }
 
 interface InBusiness {

@@ -1,6 +1,6 @@
 # ADR 0057: How the services of core answer one another
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0059
 - **Date:** 2026-12-03
 - **Decided by:** Henson
 - **Relates to:** ADR 0024 (accounts and businesses), ADR 0027 (the chart of accounts), ADR 0029

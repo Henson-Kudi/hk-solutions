@@ -186,6 +186,20 @@ export interface LedgerRepository {
   }): Promise<AccountOpening[]>;
 }
 
+/**
+ * Today's date where the business is: "2026-03-20" (ADR 0059).
+ *
+ * It is asked inside the unit of work the ledger has open for the
+ * business, every time it is needed, so it may read that business: its
+ * time zone decides the date. One function then serves every business,
+ * and one ledger does. On the server it is core/tenancy's
+ * `createBusinessToday`.
+ *
+ * It may answer at once or with a promise. When it rejects, the posting
+ * that asked is refused with that error and nothing is stored.
+ */
+export type Today = () => string | Promise<string>;
+
 /** What a business's country, settings and clock say about its books. */
 export interface LedgerProfile {
   /** The currency the business keeps its books in. */

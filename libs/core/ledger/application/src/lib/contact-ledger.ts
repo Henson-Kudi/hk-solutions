@@ -8,8 +8,13 @@ import {
   type PartyKind,
 } from '@hk/core/ledger/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
-import { openMissingFiscalYears } from './open-fiscal-years';
-import type { ChartReader, LedgerProfiles, LedgerRepository } from './ports';
+import { dayOf, openMissingFiscalYears } from './open-fiscal-years';
+import type {
+  ChartReader,
+  LedgerProfiles,
+  LedgerRepository,
+  Today,
+} from './ports';
 import { storeJournal } from './store-journal';
 
 /**
@@ -32,9 +37,10 @@ export interface ContactLedgerOptions {
    *
    * An opening balance is dated that day, or the day asked. When it is in a fiscal year that
    * follows the last one, that year is opened first, as the ledger's own
-   * postings do (ADR 0053, `LedgerOptions.today`).
+   * postings do (ADR 0053, `LedgerOptions.today`). Asked inside the
+   * contacts' unit of work, and only when no day was given (`Today`).
    */
-  today: () => string;
+  today: Today;
 }
 
 export interface ContactOpeningRequest {
@@ -98,10 +104,8 @@ export const createContactLedger = (
       // Two requests for the same contact wait for each other here.
       await ledger.lockEvent(eventId);
       // The year the balance is dated in, when it follows the last one.
-      await openMissingFiscalYears(
-        { ledger, newId, today },
-        request.asOf ?? today(),
-      );
+      const day = request.asOf ?? (await dayOf(today));
+      await openMissingFiscalYears({ ledger, newId, today }, day);
       // A posting like any other: it waits for a period that is closing.
       await ledger.lockCalendar('read');
       const profile = await profiles.current();
@@ -113,7 +117,7 @@ export const createContactLedger = (
         functionalCurrency: profile.functionalCurrency,
       };
       const plan = planContactOpening(
-        { ...request, postingDate: request.asOf ?? today() },
+        { ...request, postingDate: day },
         context,
       );
       if (!plan.ok) throw plan.error;

@@ -1,4 +1,5 @@
 import type { Business } from '@hk/core/tenancy/domain';
+import { toLocalDate, type Clock } from '@hk/platform/universal';
 import { businessNotFound, enterBusiness, type Actor } from './entry';
 import type {
   BranchRepository,
@@ -101,5 +102,30 @@ export const createBusinessProfiles = (
       const pack = packs.find(country);
       return pack.ok ? pack.value.currencies.functional : [];
     },
+  };
+};
+
+export interface BusinessTodayOptions {
+  businesses: BusinessRepository;
+  clock: Clock;
+}
+
+/**
+ * Today's date where the business is: "2027-01-01". At 23:30 UTC on 31
+ * December it is already the new year in Douala and in Dubai (ADR 0054).
+ *
+ * It reads the business the unit of work is open for, so it is asked
+ * inside that unit of work, and one function serves every business. It is
+ * the ledger's `today`. Rejects with TENANCY_BUSINESS_NOT_FOUND when there
+ * is no such business.
+ */
+export const createBusinessToday = (
+  options: BusinessTodayOptions,
+): (() => Promise<string>) => {
+  const { businesses, clock } = options;
+  return async () => {
+    const business = await businesses.find();
+    if (!business) throw businessNotFound();
+    return toLocalDate(clock.now(), business.timeZone);
   };
 };

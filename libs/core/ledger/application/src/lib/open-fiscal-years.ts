@@ -1,5 +1,24 @@
 import { planMissingFiscalYears } from '@hk/core/ledger/domain';
-import type { LedgerRepository } from './ports';
+import { DomainError } from '@hk/platform/universal';
+import type { LedgerRepository, Today } from './ports';
+
+/**
+ * Today's date, as `today` gives it (`Today`, ADR 0059).
+ *
+ * THIS IS THE CONTRACT ONLY: an answer given as a promise is not waited
+ * for yet. Its tests are merged first and it is built in the next PR.
+ */
+export const dayOf = async (today: Today): Promise<string> => {
+  const day = today();
+  if (typeof day !== 'string') {
+    // Not waited for, and not left to fail unheard either.
+    day.catch(() => undefined);
+    throw new DomainError('LEDGER_NOT_IMPLEMENTED', 'Not built yet.', {
+      kind: 'invariant',
+    });
+  }
+  return day;
+};
 
 /**
  * Opens the fiscal years a posting dated `date` needs, when they follow
@@ -14,13 +33,13 @@ export const openMissingFiscalYears = async (
   deps: {
     ledger: LedgerRepository;
     newId: () => string;
-    today?: () => string;
+    today?: Today;
   },
   date: unknown,
 ): Promise<void> => {
   const { ledger, newId } = deps;
   if (!deps.today) return;
-  const today = deps.today();
+  const today = await dayOf(deps.today);
   // Looked at first without the lock, and without using an id: nearly
   // every posting has its period already.
   const missing = planMissingFiscalYears(await ledger.listFiscalYears(), {

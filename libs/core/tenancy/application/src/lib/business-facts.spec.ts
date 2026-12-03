@@ -16,6 +16,7 @@ import {
 import {
   createBusinessGate,
   createBusinessProfiles,
+  createBusinessToday,
   type BusinessGateAdapter,
   type BusinessProfilesAdapter,
 } from './business-facts';
@@ -253,6 +254,52 @@ describe('the business, as the other services of core need it', () => {
     it('give the currencies of a country from its pack, outside any unit of work', async () => {
       expect(await profiles.currenciesOf(COUNTRY)).toEqual(['XTS', 'XXX']);
       expect(await profiles.currenciesOf('ZZ')).toEqual([]);
+    });
+  });
+  describe('today, where the business is', () => {
+    const inZone = async (timeZone: string) => {
+      const made = await businesses.createBusiness({
+        ...VALID,
+        name: `Shop in ${timeZone}`,
+        userId: ADA,
+        timeZone,
+      });
+      return {
+        tenantId: made.business.tenantId,
+        businessId: made.business.id,
+      };
+    };
+
+    it('is the business’s own date, whatever the date is in UTC', async () => {
+      const douala = await inZone('Africa/Douala');
+      const dubai = await inZone('Asia/Dubai');
+      // One function for every business, as one ledger serves them all.
+      const clock = new FixedClock('2026-12-31T22:30:00.000Z');
+      const today = createBusinessToday({
+        businesses: store.businesses,
+        clock,
+      });
+      // Half past ten at night in UTC: still the 31st in Douala (UTC+1),
+      // already the 1st in Dubai (UTC+4).
+      expect(await inside(douala, today)).toBe('2026-12-31');
+      expect(await inside(dubai, today)).toBe('2027-01-01');
+      // An hour later it is the new year in Douala too.
+      clock.advance(60 * 60 * 1000);
+      expect(await inside(douala, today)).toBe('2027-01-01');
+    });
+
+    it('rejects when there is no such business', async () => {
+      const today = createBusinessToday({
+        businesses: store.businesses,
+        clock: new FixedClock('2026-12-31T22:30:00.000Z'),
+      });
+      const nowhere: BusinessScope = {
+        tenantId: '018f0000-0000-7000-8000-00000000f001',
+        businessId: '018f0000-0000-7000-8000-00000000b001',
+      };
+      expect(await codeOf(() => inside(nowhere, today))).toBe(
+        TENANCY_ERRORS.BUSINESS_NOT_FOUND,
+      );
     });
   });
 });
