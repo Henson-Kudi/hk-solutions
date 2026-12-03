@@ -8,6 +8,7 @@ import {
 import {
   Decimal,
   LOCALES,
+  isTimeZone,
   minorUnitsOf,
   parseCurrencyCode,
   parseLocalizedText,
@@ -40,6 +41,7 @@ export const PACK_AREAS = [
   'identity',
   'currencies',
   'locales',
+  'timeZones',
   'fiscal',
   'business',
   'documents',
@@ -190,6 +192,25 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
       report(
         'locales',
         `"${String(locale)}" must be a supported language and this country, like "en-${String(pack.code)}"`,
+      );
+    }
+  }
+
+  // ── time zones ──
+  const timeZones: readonly unknown[] = Array.isArray(pack.timeZones)
+    ? pack.timeZones
+    : [];
+  if (timeZones.length === 0) {
+    report('timeZones', 'must list at least one time zone');
+  }
+  if (new Set(timeZones).size !== timeZones.length) {
+    report('timeZones', 'must not list a time zone twice');
+  }
+  for (const zone of timeZones) {
+    if (!isTimeZone(zone)) {
+      report(
+        'timeZones',
+        `"${String(zone)}" must be an IANA name such as Africa/Douala`,
       );
     }
   }

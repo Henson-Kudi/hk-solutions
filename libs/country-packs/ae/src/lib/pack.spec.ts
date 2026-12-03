@@ -80,6 +80,10 @@ describe('ae pack', () => {
     expect(aePack.locales).toEqual(['en-AE']);
   });
 
+  it('counts its days in the country’s one time zone', () => {
+    expect(aePack.timeZones).toEqual(['Asia/Dubai']);
+  });
+
   it('starts the fiscal year in January and numbers invoices without gaps', () => {
     expect(aePack.fiscal.defaultYearStartMonth).toBe(1);
     expect(

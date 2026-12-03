@@ -68,6 +68,7 @@ const businessOf = (
   legalName: null,
   legalForm: 'ltd',
   currency: 'XTS',
+  timeZone: 'Africa/Douala',
   fiscalYearStartMonth: 7,
   accountingBasis: 'accrual',
   registration: { tax_id: '123456', regime: 'small' },
@@ -277,6 +278,8 @@ export const businessRepositoryConformance: readonly TenancyCase[] = [
         name: 'Ada Stores',
         legalName: 'Ada Stores Limited',
         legalForm: 'sole',
+        // Another zone than it was created in: what is stored is what was given.
+        timeZone: 'Asia/Dubai',
         fiscalYearStartMonth: 1,
         accountingBasis: 'cash',
         registration: { tax_id: '654321', regime: 'standard' },

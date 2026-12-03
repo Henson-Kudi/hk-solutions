@@ -127,6 +127,7 @@ const identityOf = (business: Business): BusinessIdentity => ({
   legalName: business.legalName,
   legalForm: business.legalForm,
   currency: business.currency,
+  timeZone: business.timeZone,
   fiscalYearStartMonth: business.fiscalYearStartMonth,
   accountingBasis: business.accountingBasis,
   registration: business.registration,

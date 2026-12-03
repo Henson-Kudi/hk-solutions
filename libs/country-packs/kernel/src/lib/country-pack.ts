@@ -26,6 +26,12 @@ export interface CountryPack {
   readonly currencies: PackCurrencies;
   /** BCP 47 tags, the default first: "fr-CM", "en-CM". */
   readonly locales: readonly string[];
+  /**
+   * The IANA time zones of the country, the default first: "Africa/Douala".
+   * A business's days, and so its "today", its fiscal periods and its
+   * billing periods, are counted in one of them.
+   */
+  readonly timeZones: readonly string[];
   readonly fiscal: PackFiscal;
   readonly business: PackBusiness;
   /** What the law makes documents show. Absent: nothing beyond HK's own layouts. */

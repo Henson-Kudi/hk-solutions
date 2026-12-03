@@ -218,6 +218,7 @@ export const createFixturePack = (): CountryPack => {
     name: text('Fixture country'),
     currencies: { functional: ['XAF'], minorUnits: { XAF: 0 } },
     locales: ['fr-CM', 'en-CM'],
+    timeZones: ['Africa/Douala'],
     fiscal: {
       defaultYearStartMonth: 1,
       legalNumbering: [

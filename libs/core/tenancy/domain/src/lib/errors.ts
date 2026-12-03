@@ -9,6 +9,8 @@ export const TENANCY_ERRORS = {
   LEGAL_FORM_INVALID: 'TENANCY_LEGAL_FORM_INVALID',
   /** The currency is not one a business in that country may keep its books in. */
   CURRENCY_INVALID: 'TENANCY_CURRENCY_INVALID',
+  /** The time zone is not one of the country's. */
+  TIME_ZONE_INVALID: 'TENANCY_TIME_ZONE_INVALID',
   /** The fiscal year must start in a month from 1 to 12. */
   FISCAL_YEAR_INVALID: 'TENANCY_FISCAL_YEAR_INVALID',
   /** The accounting basis is "accrual" or "cash". */

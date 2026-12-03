@@ -22,6 +22,8 @@ export const aePack: CountryPack = {
   currencies: { functional: ['AED'], minorUnits: { AED: 2 } },
   // Arabic (ar-AE, right to left) is added when the app has Arabic text.
   locales: ['en-AE'],
+  // One zone for the whole country: Gulf Standard Time, UTC+4, no summer time.
+  timeZones: ['Asia/Dubai'],
   fiscal: {
     defaultYearStartMonth: 1,
     legalNumbering: [

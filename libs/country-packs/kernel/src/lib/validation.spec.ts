@@ -215,6 +215,31 @@ describe('findPackIssues', () => {
       'locales',
       '"fr" must be a supported language',
     ],
+    // time zones
+    [
+      'no time zone',
+      (d) => {
+        d.timeZones = [];
+      },
+      'timeZones',
+      'must list at least one time zone',
+    ],
+    [
+      'a time zone that is not one',
+      (d) => {
+        d.timeZones = ['Douala'];
+      },
+      'timeZones',
+      '"Douala" must be an IANA name',
+    ],
+    [
+      'a time zone twice',
+      (d) => {
+        d.timeZones = ['Africa/Douala', 'Africa/Douala'];
+      },
+      'timeZones',
+      'must not list a time zone twice',
+    ],
     // fiscal
     [
       'a month that does not exist',
@@ -932,6 +957,7 @@ describe('findPackIssues', () => {
         'products',
         'reports',
         'tax',
+        'timeZones',
       ].sort(),
     );
   });

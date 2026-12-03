@@ -72,6 +72,12 @@ export interface BusinessIdentity {
   legalForm: string;
   /** The currency its books are kept in. */
   currency: string;
+  /**
+   * The IANA time zone its days are counted in: "Africa/Douala". It says
+   * what "today" is for the business, and where its fiscal and billing
+   * periods begin and end.
+   */
+  timeZone: string;
   /** 1 for January to 12 for December. */
   fiscalYearStartMonth: number;
   /** How its reports are drawn up: as earned, or as paid. */
@@ -99,7 +105,7 @@ export interface Business extends BusinessIdentity {
 /** The parts of a country pack a business's identity is checked against. */
 export type BusinessPack = Pick<
   CountryPack,
-  'code' | 'currencies' | 'fiscal' | 'business'
+  'code' | 'currencies' | 'timeZones' | 'fiscal' | 'business'
 >;
 
 const fail = (
@@ -205,6 +211,8 @@ export interface BusinessIdentityInput {
   legalForm?: unknown;
   /** Left out: the country's default currency. */
   currency?: unknown;
+  /** Left out: the country's default time zone. */
+  timeZone?: unknown;
   /** Left out: the country's usual start of the fiscal year. */
   fiscalYearStartMonth?: unknown;
   /** Left out: accrual. */
@@ -258,6 +266,19 @@ export const parseBusinessIdentity = (
     );
   }
 
+  const timeZone =
+    input.timeZone === undefined || input.timeZone === null
+      ? pack.timeZones[0]
+      : pack.timeZones.find((zone) => zone === input.timeZone);
+  if (timeZone === undefined) {
+    return err(
+      fail(
+        TENANCY_ERRORS.TIME_ZONE_INVALID,
+        'Choose one of the time zones of the country.',
+      ),
+    );
+  }
+
   const month =
     input.fiscalYearStartMonth === undefined ||
     input.fiscalYearStartMonth === null
@@ -301,6 +322,7 @@ export const parseBusinessIdentity = (
     legalName,
     legalForm: legalForm.key,
     currency,
+    timeZone,
     fiscalYearStartMonth: month,
     accountingBasis: basis,
     registration: registration.value,
@@ -350,9 +372,9 @@ export const mayEnterBusiness = (
 
 /**
  * The fields of an identity that may no longer change, given the business
- * as it stands. The currency never changes: the books are in it. The fiscal
- * year and the accounting basis are fixed once set-up is finished, because
- * periods and reports are built on them.
+ * as it stands. The currency never changes: the books are in it. The time
+ * zone, the fiscal year and the accounting basis are fixed once set-up is
+ * finished, because periods and reports are built on them.
  */
 export const lockedIdentityChanges = (
   business: Business,
@@ -361,6 +383,7 @@ export const lockedIdentityChanges = (
   const locked: string[] = [];
   if (next.currency !== business.currency) locked.push('currency');
   if (business.status === 'ACTIVE') {
+    if (next.timeZone !== business.timeZone) locked.push('timeZone');
     if (next.fiscalYearStartMonth !== business.fiscalYearStartMonth) {
       locked.push('fiscalYearStartMonth');
     }

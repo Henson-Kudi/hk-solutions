@@ -58,6 +58,7 @@ these before proposing a change to how the repo is structured.
 | [0051](./0051-billing-changing-a-subscription.md)                  | Billing's use cases: changing a subscription                         | Accepted                  |
 | [0052](./0052-billing-on-postgresql.md)                            | Billing on PostgreSQL                                                | Accepted                  |
 | [0053](./0053-fiscal-years-opened-by-postings.md)                  | Fiscal years are opened by the postings that need them               | Accepted                  |
+| [0054](./0054-a-business-has-a-time-zone.md)                       | A business has a time zone                                           | Accepted                  |
 
 ## Adding one
 
