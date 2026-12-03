@@ -1,0 +1,21 @@
+{
+  "name": "@hk/core/onboarding/application",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "tslib": "^2.3.0",
+    "@hk/contracts/product-manifest": "0.0.1",
+    "@hk/core/accounts/application": "0.0.1",
+    "@hk/core/billing/application": "0.0.1",
+    "@hk/core/billing/domain": "0.0.1",
+    "@hk/core/ledger/application": "0.0.1",
+    "@hk/core/ledger/domain": "0.0.1",
+    "@hk/core/onboarding/domain": "0.0.1",
+    "@hk/core/tenancy/application": "0.0.1",
+    "@hk/core/tenancy/domain": "0.0.1",
+    "@hk/platform/universal": "0.0.1"
+  }
+}
