@@ -7,6 +7,7 @@ pricing decisions, ADR 0047 the subscription ones and ADR 0048 the charge ones.
 | ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                                                                                                       |
 | `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; `createCharging`: charges and payments; `createChanges`: changing a subscription; ports, in-memory storage |
+| `@hk/core/billing/infra-pg`    | the server | the tables, and (next PR) the repositories on PostgreSQL                                                                                                                  |
 
 ## A quote
 
@@ -110,6 +111,28 @@ await changes.movePrices({ staff, scope, priceBookId, from }); // HK's staff, wi
 
 ADR 0051 has the decisions.
 
+## On PostgreSQL (the tables; the repositories follow)
+
+```ts
+export const billing = billingTables(core); // five tables
+const storage = {
+  priceBooks: new PgPriceBookStore(billing),
+  subscriptions: new PgSubscriptionRepository(billing),
+  charges: new PgChargeRepository(billing),
+  credit: new PgCreditLedger(billing),
+  payments: new PgPaymentLog(billing, newId),
+  unitOfWork: createPgBillingUnitOfWork(database),
+};
+```
+
+- **The database refuses what must never happen**: a second subscription, a second open charge,
+  the same payment twice, a payment for another business's charge.
+- **Of two requests at the same moment, one is refused** and changed nothing; it can be sent again.
+- **Price books are the one table outside row-level security**: they are HK's, not a business's.
+
+ADR 0052 has the decisions. Until the implementation PR, every repository method rejects with
+`BILLING_NOT_IMPLEMENTED`.
+
 ## Still to come
 
-PostgreSQL storage. Then collecting the money through core/payments (plan row 7.1).
+The repositories on PostgreSQL. Then collecting the money through core/payments (plan row 7.1).
