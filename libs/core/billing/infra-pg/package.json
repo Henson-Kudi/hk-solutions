@@ -7,6 +7,7 @@
   "types": "./src/index.d.ts",
   "dependencies": {
     "tslib": "^2.3.0",
+    "@hk/core/billing/domain": "0.0.1",
     "@hk/core/billing/application": "0.0.1",
     "@hk/platform/db": "0.0.1",
     "@hk/platform/universal": "0.0.1",
