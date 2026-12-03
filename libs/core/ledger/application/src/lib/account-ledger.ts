@@ -3,6 +3,7 @@ import {
   planReclass,
   type LedgerContext,
 } from '@hk/core/ledger/domain';
+import { openMissingFiscalYears } from './open-fiscal-years';
 import type { ChartReader, LedgerProfiles, LedgerRepository } from './ports';
 import { storeJournal } from './store-journal';
 
@@ -30,7 +31,7 @@ export interface AccountLedgerOptions {
    *
    * A balance is moved on that day. When it is in a fiscal year that
    * follows the last one, that year is opened first, as the ledger's own
-   * postings do (ADR 0053, `LedgerOptions.today`). Not built yet.
+   * postings do (ADR 0053, `LedgerOptions.today`).
    */
   today: () => string;
 }
@@ -63,6 +64,8 @@ export const createAccountLedger = (
     balanceIsZero: async (accountId) =>
       isZeroBalance(await ledger.sumBalances({ accountId })),
     reclassBalance: async (input) => {
+      // Today's year, when it follows the last one.
+      await openMissingFiscalYears({ ledger, newId, today }, today());
       // A posting like any other: it waits for a period that is closing.
       await ledger.lockCalendar('read');
       const profile = await profiles.current();

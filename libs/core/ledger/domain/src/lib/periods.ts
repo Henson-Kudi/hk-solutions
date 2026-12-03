@@ -140,16 +140,51 @@ export const planFiscalYear = (
  *   next year.
  * - A `date` or `today` that is not a date opens nothing: the posting is
  *   judged, and refused, as before.
- *
- * THIS IS THE CONTRACT ONLY: it throws LEDGER_NOT_IMPLEMENTED until the
- * implementation PR, which makes the tests in fiscal-years.failure.spec.ts
- * pass without changing them.
  */
-export const planMissingFiscalYears: (
+export const planMissingFiscalYears = (
   existing: readonly FiscalYear[],
   input: { date: unknown; today: unknown; newId: () => string },
-) => { fiscalYear: FiscalYear; periods: Period[] }[] = () => {
-  throw failure('LEDGER_NOT_IMPLEMENTED', 'Not built yet.');
+): { fiscalYear: FiscalYear; periods: Period[] }[] => {
+  const date =
+    typeof input.date === 'string' ? parseLocalDate(input.date) : null;
+  const today =
+    typeof input.today === 'string' ? parseLocalDate(input.today) : null;
+  if (!date || !date.ok || !today || !today.ok) return [];
+  const sorted = [...existing].sort((a, b) =>
+    a.startDate < b.startDate ? -1 : 1,
+  );
+  const last = sorted[sorted.length - 1];
+  if (!last || date.value <= last.endDate) return [];
+
+  // The years counted on from the last one: the first of them is year 1.
+  const startOf = (n: number): LocalDate =>
+    addMonths(addDays(last.endDate as LocalDate, 1), 12 * (n - 1));
+  const endOf = (n: number): LocalDate => addDays(startOf(n + 1), -1);
+
+  // Which year holds today, counted the same way: 0 is the last on the
+  // books, less is an earlier one. Before the books began, the first.
+  const held = sorted.findIndex((year) => today.value <= year.endDate);
+  let todays = held === -1 ? 1 : held - (sorted.length - 1);
+  if (held === -1) {
+    while (today.value > endOf(todays)) todays += 1;
+  }
+  // No further than the year after today's.
+  const furthest = todays + 1;
+
+  const opened: { fiscalYear: FiscalYear; periods: Period[] }[] = [];
+  const years = [...existing];
+  for (let n = 1; n <= furthest; n += 1) {
+    const plan = planFiscalYear(years, {
+      startDate: startOf(n),
+      newId: input.newId,
+    });
+    if (!plan.ok) return [];
+    opened.push(plan.value);
+    years.push(plan.value.fiscalYear);
+    if (date.value <= plan.value.fiscalYear.endDate) return opened;
+  }
+  // The date is beyond the furthest year: nothing is opened.
+  return [];
 };
 
 /**

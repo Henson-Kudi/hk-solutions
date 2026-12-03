@@ -110,8 +110,8 @@ fail the checks above.
    closed ones.
 7. **A fiscal year** is twelve months from the first day of a month, right after or right before
    the years that exist.
-   A posting dated in a year that follows the last one will open it, up to the fiscal year after
-   today's (ADR 0053: the rule and its tests are merged; the code follows).
+   A posting dated in a year that follows the last one opens it, up to the fiscal year after
+   today's (ADR 0053). Nothing else is opened but by hand.
 8. **A journal is reversed once**, by a journal dated on or after it. A reversal is not itself
    reversed. A reversal is checked as any journal is, so it is refused when one of its accounts
    has since been archived.

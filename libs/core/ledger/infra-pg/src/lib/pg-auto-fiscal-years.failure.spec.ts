@@ -21,9 +21,9 @@ import { ledgerTables, type LedgerTables } from './schema';
 
 /**
  * ⚑ The ledger on PostgreSQL: a posting opens the fiscal year it is dated
- * in (ADR 0053). Written before the code: each test is marked `it.failing`
- * until the implementation PR, which turns it into `it` and changes
- * nothing else here.
+ * in (ADR 0053). Written before the code, and merged marked
+ * `it.failing`: the implementation PR turned each test into `it` and
+ * changed nothing else here.
  *
  * Every name, amount and id here is invented.
  */
@@ -122,72 +122,66 @@ describeWithPostgres('fiscal years opened by postings, on PostgreSQL', () => {
     return { ledger, yearsOf };
   };
 
-  it.failing(
-    'opens the year in the database, with its twelve periods',
-    async () => {
-      const { ledger, yearsOf } = await books();
-      expect(
-        await ledger.postEvent({
+  it('opens the year in the database, with its twelve periods', async () => {
+    const { ledger, yearsOf } = await books();
+    expect(
+      await ledger.postEvent({
+        scope: SHOP,
+        intent: testIntent({ documentDate: '2027-01-05' }),
+      }),
+    ).toMatchObject({
+      outcome: 'posted',
+      journal: { postingDate: '2027-01-05' },
+    });
+    expect(await yearsOf(SHOP)).toEqual([
+      '2026-01-01 to 2026-12-31',
+      '2027-01-01 to 2027-12-31',
+    ]);
+    expect(
+      await ledger.listPeriods({ scope: SHOP, actor: owner }),
+    ).toHaveLength(24);
+    // Another business's books are its own.
+    expect(await yearsOf(DEPOT)).toEqual(['2026-01-01 to 2026-12-31']);
+    expect(await ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
+
+  it('opens it once when several postings need it at the same moment, and posts them all', async () => {
+    const { ledger, yearsOf } = await books();
+    const post = (n: number) =>
+      ledger
+        .postEvent({
           scope: SHOP,
-          intent: testIntent({ documentDate: '2027-01-05' }),
-        }),
-      ).toMatchObject({
-        outcome: 'posted',
-        journal: { postingDate: '2027-01-05' },
-      });
-      expect(await yearsOf(SHOP)).toEqual([
-        '2026-01-01 to 2026-12-31',
-        '2027-01-01 to 2027-12-31',
-      ]);
-      expect(
-        await ledger.listPeriods({ scope: SHOP, actor: owner }),
-      ).toHaveLength(24);
-      // Another business's books are its own.
-      expect(await yearsOf(DEPOT)).toEqual(['2026-01-01 to 2026-12-31']);
-      expect(await ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
+          intent: testIntent({
+            eventId: id(0xe100 + n),
+            documentId: id(0xe200 + n),
+            documentDate: '2027-01-02',
+          }),
+        })
+        .then(
+          (result) => result.outcome,
+          (error: unknown) =>
+            isDomainError(error) ? error.code : `failed: ${String(error)}`,
+        );
+    expect(
+      await Promise.all([post(1), post(2), post(3), post(4), post(5)]),
+    ).toEqual(['posted', 'posted', 'posted', 'posted', 'posted']);
+    expect(await yearsOf(SHOP)).toEqual([
+      '2026-01-01 to 2026-12-31',
+      '2027-01-01 to 2027-12-31',
+    ]);
+    expect(
+      await ledger.listPeriods({ scope: SHOP, actor: owner }),
+    ).toHaveLength(24);
+    expect(await ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 
-  it.failing(
-    'opens it once when several postings need it at the same moment, and posts them all',
-    async () => {
-      const { ledger, yearsOf } = await books();
-      const post = (n: number) =>
-        ledger
-          .postEvent({
-            scope: SHOP,
-            intent: testIntent({
-              eventId: id(0xe100 + n),
-              documentId: id(0xe200 + n),
-              documentDate: '2027-01-02',
-            }),
-          })
-          .then(
-            (result) => result.outcome,
-            (error: unknown) =>
-              isDomainError(error) ? error.code : `failed: ${String(error)}`,
-          );
-      expect(
-        await Promise.all([post(1), post(2), post(3), post(4), post(5)]),
-      ).toEqual(['posted', 'posted', 'posted', 'posted', 'posted']);
-      expect(await yearsOf(SHOP)).toEqual([
-        '2026-01-01 to 2026-12-31',
-        '2027-01-01 to 2027-12-31',
-      ]);
-      expect(
-        await ledger.listPeriods({ scope: SHOP, actor: owner }),
-      ).toHaveLength(24);
-      expect(await ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
-
-  it.failing('keeps no year when the journal is refused', async () => {
+  it('keeps no year when the journal is refused', async () => {
     const { ledger, yearsOf } = await books();
     const refused = await ledger
       .postManualJournal({
