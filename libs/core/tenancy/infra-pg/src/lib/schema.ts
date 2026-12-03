@@ -77,6 +77,8 @@ export const tenancyTables = (schema: PgSchema) => {
       legalForm: text('legal_form').notNull(),
       /** ISO 4217. The currency the books are kept in. Never changes. */
       currency: text('currency').notNull(),
+      /** IANA: "Africa/Douala". The zone the business's days are counted in. */
+      timeZone: text('time_zone').notNull(),
       /** 1 for January to 12 for December. */
       fiscalYearStartMonth: integer('fiscal_year_start_month').notNull(),
       /** "accrual" or "cash". */
@@ -102,6 +104,12 @@ export const tenancyTables = (schema: PgSchema) => {
       check('businesses_status', sql`${table.status} in ('SETUP', 'ACTIVE')`),
       check('businesses_country', sql`${table.country} ~ '^[A-Z]{2}$'`),
       check('businesses_currency', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+      // An area and a place, as IANA writes them. Which zones a country has
+      // is the pack's to say.
+      check(
+        'businesses_time_zone',
+        sql`${table.timeZone} ~ '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$' and char_length(${table.timeZone}) <= 64`,
+      ),
       check(
         'businesses_fiscal_year',
         sql`${table.fiscalYearStartMonth} between 1 and 12`,

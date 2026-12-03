@@ -314,6 +314,7 @@ export const runSettingsParityScenario = async (
       legalName: null,
       legalForm: 'ltd',
       currency: 'XTS',
+      timeZone: 'Africa/Douala',
       fiscalYearStartMonth: 7,
       accountingBasis: 'accrual',
       registration: {},

@@ -123,8 +123,10 @@ it from that layer. Use cases: `readSetting` (runs offline), `changeBusinessSett
   owner, and the audit event. Do not move any of them out of it.
 - **Registration values are ID numbers.** They never go in an error, a log or the audit trail.
   Errors carry the field's key and a reason; the audit trail carries which fields changed.
-- **The country and the currency never change. The fiscal year and the accounting basis change
-  only during set-up.**
+- **The country and the currency never change. The time zone, the fiscal year and the accounting
+  basis change only during set-up.**
+- **A business counts its days in one time zone**, the country's default unless it picks another
+  the country pack lists (ADR 0054). Billing's periods and the ledger's "today" come from it.
 - **Tenancy trusts the `Actor` it is given.** It must come from identity's `authorize`, never
   from the request.
 - **Every business has exactly one main branch, and it is never archived.** It is created with

@@ -13,6 +13,7 @@ import {
   localDateParts,
   parseLocalDate,
   startOfMonth,
+  isTimeZone,
   toLocalDate,
 } from './local-date';
 
@@ -184,6 +185,22 @@ describe('LocalDate', () => {
   });
 
   describe('time zones', () => {
+    it('knows an IANA time zone from anything else', () => {
+      for (const zone of ['Africa/Douala', 'Asia/Dubai', 'UTC']) {
+        expect(isTimeZone(zone)).toBe(true);
+      }
+      for (const other of [
+        'Douala',
+        'Africa/Nowhere',
+        '',
+        1,
+        null,
+        undefined,
+      ]) {
+        expect(isTimeZone(other)).toBe(false);
+      }
+    });
+
     it('gives the business date of an instant', () => {
       const lateOnNewYearsEve = new Date('2026-12-31T23:30:00Z');
       expect(toLocalDate(lateOnNewYearsEve, 'UTC')).toBe('2026-12-31');

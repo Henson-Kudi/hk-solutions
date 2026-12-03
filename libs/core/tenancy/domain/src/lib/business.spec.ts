@@ -176,6 +176,8 @@ describe('parseBusinessIdentity', () => {
         legalName: null,
         legalForm: 'ltd',
         currency: 'XTS',
+        // The first of the country's time zones.
+        timeZone: 'Africa/Douala',
         fiscalYearStartMonth: 7,
         accountingBasis: 'accrual',
         registration: { tax_id: '123456', regime: 'small' },
@@ -191,6 +193,7 @@ describe('parseBusinessIdentity', () => {
           legalName: ' Ada  Trading Limited ',
           legalForm: 'sole',
           currency: 'XXX',
+          timeZone: 'Asia/Dubai',
           fiscalYearStartMonth: 1,
           accountingBasis: 'cash',
         },
@@ -202,6 +205,7 @@ describe('parseBusinessIdentity', () => {
         legalName: 'Ada Trading Limited',
         legalForm: 'sole',
         currency: 'XXX',
+        timeZone: 'Asia/Dubai',
         fiscalYearStartMonth: 1,
         accountingBasis: 'cash',
       },
@@ -229,6 +233,16 @@ describe('parseBusinessIdentity', () => {
       'a currency the country does not allow',
       { currency: 'USD' },
       TENANCY_ERRORS.CURRENCY_INVALID,
+    ],
+    [
+      'a time zone of another country',
+      { timeZone: 'Europe/Paris' },
+      TENANCY_ERRORS.TIME_ZONE_INVALID,
+    ],
+    [
+      'a time zone that is not text',
+      { timeZone: 1 },
+      TENANCY_ERRORS.TIME_ZONE_INVALID,
     ],
     [
       'month 0',
@@ -330,6 +344,7 @@ describe('lockedIdentityChanges', () => {
     legalName: null,
     legalForm: 'ltd',
     currency: 'XTS',
+    timeZone: 'Africa/Douala',
     fiscalYearStartMonth: 7,
     accountingBasis: 'accrual',
     registration: { tax_id: '123456', regime: 'small' },
@@ -349,6 +364,7 @@ describe('lockedIdentityChanges', () => {
     name: 'Ada Stores',
     legalForm: 'sole',
     currency: 'XXX',
+    timeZone: 'Asia/Dubai',
     fiscalYearStartMonth: 1,
     accountingBasis: 'cash',
     registration: { tax_id: '654321', regime: 'standard' },
@@ -360,9 +376,10 @@ describe('lockedIdentityChanges', () => {
     ]);
   });
 
-  it('fixes the fiscal year and the basis once set-up is finished', () => {
+  it('fixes the time zone, the fiscal year and the basis once set-up is finished', () => {
     expect(lockedIdentityChanges(business('ACTIVE'), changed)).toEqual([
       'currency',
+      'timeZone',
       'fiscalYearStartMonth',
       'accountingBasis',
     ]);

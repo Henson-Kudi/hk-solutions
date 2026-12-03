@@ -18,6 +18,8 @@ export const cmPack: CountryPack = {
   currencies: { functional: ['XAF'], minorUnits: { XAF: 0 } },
   // French first: it is the language of most tax and accounting documents.
   locales: ['fr-CM', 'en-CM'],
+  // One zone for the whole country: West Africa Time, UTC+1, no summer time.
+  timeZones: ['Africa/Douala'],
   fiscal: {
     // The OHADA accounting year is the calendar year.
     defaultYearStartMonth: 1,

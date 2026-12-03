@@ -285,6 +285,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
         status: string;
         country: string;
         currency: string;
+        zone: string;
         month: number;
         basis: string;
         steps: string;
@@ -298,6 +299,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
         status: 'SETUP',
         country: COUNTRY,
         currency: 'XTS',
+        zone: 'Africa/Douala',
         month: 7,
         basis: 'accrual',
         steps: '{}',
@@ -308,10 +310,10 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
         scope,
         sql`insert into ${table('businesses')}
               (id, tenant_id, business_id, name, country, legal_form, currency,
-               fiscal_year_start_month, accounting_basis, registration, status,
-               setup_steps_done, registered_at)
+               time_zone, fiscal_year_start_month, accounting_basis, registration,
+               status, setup_steps_done, registered_at)
             values (${row.id}, ${row.tenantId}, ${row.businessId}, 'Ada Shop',
-                    ${row.country}, 'ltd', ${row.currency}, ${row.month},
+                    ${row.country}, 'ltd', ${row.currency}, ${row.zone}, ${row.month},
                     ${row.basis}, ${row.registration}::jsonb, ${row.status},
                     ${row.steps}::text[], ${START})`,
       );
@@ -366,6 +368,12 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
         { currency: 'xts' },
         /businesses_currency/,
       ],
+      [
+        'a time zone that is not an area and a place',
+        { zone: 'Douala' },
+        /businesses_time_zone/,
+      ],
+      ['no time zone', { zone: '' }, /businesses_time_zone/],
       ['month 13', { month: 13 }, /businesses_fiscal_year/],
       ['an unknown basis', { basis: 'hybrid' }, /businesses_accounting_basis/],
       [

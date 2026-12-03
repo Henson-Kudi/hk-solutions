@@ -40,6 +40,8 @@ export const createTestBusinessPack = (
 ): BusinessPack => ({
   code,
   currencies: { functional: ['XTS', 'XXX'], minorUnits: { XTS: 2, XXX: 0 } },
+  // Two zones, so that the default and a choice can be told apart.
+  timeZones: ['Africa/Douala', 'Asia/Dubai'],
   fiscal: { defaultYearStartMonth: 7, legalNumbering: [] },
   business: {
     legalForms: [

@@ -235,6 +235,17 @@ const formatterFor = (timeZone: string): Intl.DateTimeFormat => {
   return formatter;
 };
 
+/** Whether a value names an IANA time zone this runtime knows: "Africa/Douala". */
+export const isTimeZone = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value === '') return false;
+  try {
+    formatterFor(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * The calendar date of an instant, as seen in an IANA time zone. This is how a
  * business gets "today": 23:30 UTC on 31 December is already 1 January in

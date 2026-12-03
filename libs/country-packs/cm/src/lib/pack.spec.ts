@@ -91,6 +91,10 @@ describe('cm pack', () => {
     expect(cmPack.locales).toEqual(['fr-CM', 'en-CM']);
   });
 
+  it('counts its days in the country’s one time zone', () => {
+    expect(cmPack.timeZones).toEqual(['Africa/Douala']);
+  });
+
   it('starts the fiscal year in January and numbers invoices without gaps', () => {
     expect(cmPack.fiscal.defaultYearStartMonth).toBe(1);
     expect(

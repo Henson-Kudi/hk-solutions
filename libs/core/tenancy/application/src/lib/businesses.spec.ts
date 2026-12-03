@@ -180,6 +180,7 @@ describe('businesses', () => {
         legalForm: 'ltd',
         // The country's defaults.
         currency: 'XTS',
+        timeZone: 'Africa/Douala',
         fiscalYearStartMonth: 7,
         accountingBasis: 'accrual',
         registration: { tax_id: '123456', regime: 'small' },
@@ -248,6 +249,11 @@ describe('businesses', () => {
         'a currency the country does not allow',
         { currency: 'USD' },
         TENANCY_ERRORS.CURRENCY_INVALID,
+      ],
+      [
+        'a time zone the country does not have',
+        { timeZone: 'Europe/Paris' },
+        TENANCY_ERRORS.TIME_ZONE_INVALID,
       ],
       [
         'a registration the country refuses',
@@ -655,6 +661,42 @@ describe('businesses', () => {
       );
       expect(refusedBy.code).toBe(TENANCY_ERRORS.FIELD_LOCKED);
       expect(refusedBy.details).toEqual({ field: 'currency' });
+    });
+
+    it('takes the time zone chosen, and fixes it once set-up is finished', async () => {
+      const { business } = await service.createBusiness({
+        ...VALID,
+        userId: ADA,
+        timeZone: 'Asia/Dubai',
+      });
+      expect(business.timeZone).toBe('Asia/Dubai');
+      const scope = scopeOf(business);
+      expect(
+        await service.updateBusiness({
+          scope,
+          actor: owner(),
+          changes: { timeZone: 'Africa/Douala' },
+        }),
+      ).toMatchObject({ timeZone: 'Africa/Douala' });
+      await service.completeSetupStep({ scope, actor: owner(), step: 'chart' });
+      await service.completeSetupStep({
+        scope,
+        actor: owner(),
+        step: 'products',
+      });
+      const refusedBy = await failure(() =>
+        service.updateBusiness({
+          scope,
+          actor: owner(),
+          changes: { timeZone: 'Asia/Dubai' },
+        }),
+      );
+      expect(refusedBy.code).toBe(TENANCY_ERRORS.FIELD_LOCKED);
+      expect(refusedBy.details).toEqual({ field: 'timeZone' });
+      // What it is stays what it was.
+      expect(
+        await service.openBusiness({ scope, actor: owner() }),
+      ).toMatchObject({ timeZone: 'Africa/Douala' });
     });
 
     it('lets the fiscal year and the basis change during set-up, and not after', async () => {
