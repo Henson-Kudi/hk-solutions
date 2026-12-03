@@ -115,9 +115,11 @@ export interface TrialStarter {
 }
 
 /**
- * What paying a period charge gives, fixed when the charge is issued
- * (ADR 0050): a charge is paid as issued, so nothing here is worked out
- * again when the money arrives.
+ * What paying a charge gives, fixed when the charge is issued (ADR 0050):
+ * a charge is paid as issued, so nothing here is worked out again when the
+ * money arrives. For an `addition` charge (ADR 0051), `products` is every
+ * product the business has once it is paid, and `quote` is what its
+ * period costs with them.
  */
 export interface ChargeTerms {
   priceBookId: string;
@@ -142,8 +144,13 @@ export interface ChargeRepository {
   /** Rejects with BILLING_FIELD_INVALID when the id is taken. */
   insertCharge(stored: StoredCharge): Promise<void>;
   findCharge(chargeId: string): Promise<StoredCharge | null>;
-  /** The business's open charge for a period, if it has one: there is at most one. */
+  /**
+   * The business's open charge for a period (`first`, `renewal` or
+   * `restart`), if it has one: there is at most one. Never an `addition`.
+   */
   findOpenCharge(): Promise<StoredCharge | null>;
+  /** The business's open `addition` charge, if it has one: there is at most one. */
+  findOpenAddition(): Promise<StoredCharge | null>;
   /** Saves how a charge stands: its status and when it was paid. Its terms never change. */
   saveCharge(charge: Charge): Promise<void>;
   /** Every charge, newest first. */

@@ -90,7 +90,28 @@ const account = await charging.getAccount({ scope, actor }); // subscription, op
 
 ADR 0050 has the decisions.
 
+## Changing a subscription (the contract; the code follows)
+
+```ts
+const changes = createChanges({ ...storage, claims, usage, trials, policy, charging, clock, newId, audit });
+
+const { addition } = await changes.addProducts({ scope, actor, products }); // a charge to pay, or null
+await changes.removeProducts({ scope, actor, products }); // from the next period
+await changes.switchCycle({ scope, actor, cycle }); // from the next period
+await changes.cancelSubscription({ scope, actor }); // and resumeSubscription
+await changes.movePrices({ staff, scope, priceBookId, from }); // HK's staff, with notice
+```
+
+- **A product added during a paid period is given when its charge is paid**, for the days left.
+- **Using more is charged at the next renewal**, never during the period.
+- **The open charge for a period is replaced** when what it is for changes: cancelled, its credit
+  given back, and issued again.
+- **Cancelling cancels the open charges.** A payment that arrives afterwards becomes credit.
+
+ADR 0051 has the decisions. Until the implementation PR, every use case rejects with
+`BILLING_NOT_IMPLEMENTED`.
+
 ## Still to come
 
-Changes to a subscription, then PostgreSQL storage. Then collecting the money through core/payments
-(plan row 7.1).
+The code for changes to a subscription, then PostgreSQL storage. Then collecting the money through
+core/payments (plan row 7.1).

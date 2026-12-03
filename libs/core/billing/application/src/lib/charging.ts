@@ -95,8 +95,10 @@ export interface ConfirmedPayment {
 /** What a business owes and has, for its billing screen. */
 export interface BillingAccount {
   subscription: StoredSubscription | null;
-  /** The charge waiting to be paid, if any. */
+  /** The charge for a period waiting to be paid, if any. */
   openCharge: StoredCharge | null;
+  /** The charge for added products waiting to be paid, if any (ADR 0051). */
+  openAddition: StoredCharge | null;
   /** Its credit, by currency: only those with a balance. */
   credit: Readonly<Record<string, string>>;
   /** Every charge, newest first. */
@@ -151,6 +153,11 @@ export interface ChargingService {
    * - Everything is one unit of work: the charge, the subscription, the
    *   claims, the credit and the payment's record are all written, or none
    *   is, so that a confirmation that fails can be sent again.
+   * - An `addition` charge that is paid (ADR 0051) gives the business the
+   *   products on it for the rest of its period: the subscription gets
+   *   them, its period does not move, and its claims are written again for
+   *   that period. An open charge for the next period is then cancelled,
+   *   its credit given back, and issued again with them.
    * - Rejects with BILLING_CHARGE_NOT_FOUND, and as `settleCharge` refuses
    *   (another currency, an amount that is not one).
    */
@@ -165,8 +172,9 @@ export interface ChargingService {
   }): Promise<ConfirmedPayment>;
 
   /**
-   * Expires the business's open charge when its time has passed, and gives
-   * back the credit it had used. Returns the charge it expired, or null.
+   * Expires the business's open charges when their time has passed, and
+   * gives back the credit they had used. Returns the charge for a period
+   * it expired; else the addition it expired; else null.
    */
   sweepCharges(input: { scope: BusinessScope }): Promise<StoredCharge | null>;
 
@@ -639,6 +647,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
         return {
           subscription: await subscriptions.getSubscription(),
           openCharge: await charges.findOpenCharge(),
+          openAddition: await charges.findOpenAddition(),
           credit: balances,
           charges: await charges.listCharges(),
           creditEntries,
