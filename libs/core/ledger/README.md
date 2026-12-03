@@ -319,6 +319,26 @@ and their reasons: `docs/adr/0035`.
   is refused (`LEDGER_OPENING_EXISTS`).
 - Dated today unless asked otherwise, in the functional currency.
 
+## A business's opening balances
+
+`domain/src/lib/opening-balances.ts` plans them (`planOpeningBalances`);
+`application/src/lib/opening-balances.ts` (`createOpeningBalances`) posts and replaces them.
+Decisions and their reasons: `docs/adr/0058`.
+
+- **One OPENING journal**, dated the first day the business keeps its books on HK, with every
+  balance as it stood at the start of that day.
+- **On the first day of a fiscal year, a balance sheet only.** On any other day it may also hold
+  the year's income and expenses so far.
+- **A line on a customers' or suppliers' account names the contact.**
+- **A difference goes to the equity account the business names, or the opening is refused**, and
+  the refusal says how much and on which side. Never the result of the year.
+- **Before that day the accounts must hold nothing** (`held_before`).
+- **Replaced once, while its period is open** (`OPENING_RULES.replacements`, HK's rule and not a
+  business's setting): the old journal is reversed on its own date and the new one posted, in one
+  unit of work. The request names the journal it replaces.
+- **The same balances sent again post nothing.**
+- **Who:** the owner, or `accounts:opening_balances`, for the whole business.
+
 ## Not here yet
 
 - The cash flow statement: a pack must first classify its subtypes into cash, operating,

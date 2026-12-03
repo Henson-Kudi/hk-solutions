@@ -1,5 +1,19 @@
-import type { JournalEntry, OpeningBalanceLine } from '@hk/core/ledger/domain';
-import { DomainError } from '@hk/platform/universal';
+import {
+  LEDGER_ERRORS,
+  OPENING_RULES,
+  judgePostingDate,
+  openingBalancesEventId,
+  openingReversalEventId,
+  planOpeningBalances,
+  planReversal,
+  type JournalDraft,
+  type JournalEntry,
+  type LedgerContext,
+  type OpeningBalanceLine,
+} from '@hk/core/ledger/domain';
+import { Decimal, DomainError, parseLocalDate } from '@hk/platform/universal';
+import { openMissingFiscalYears } from './open-fiscal-years';
+import { storeJournal } from './store-journal';
 import type {
   Actor,
   BusinessGate,
@@ -15,9 +29,6 @@ import type {
  * A business's opening balances (ADR 0035, ADR 0058): what its accounts
  * held on the first day it kept its books on HK, posted as one OPENING
  * journal. The rules are core/ledger/domain's (`planOpeningBalances`).
- *
- * THIS IS THE CONTRACT ONLY: the use cases are not built yet. Their tests
- * are merged first and they are built in the next PR.
  */
 
 export const OPENING_BALANCES_USE_CASES = {
@@ -129,14 +140,214 @@ export interface OpeningBalancesService {
   ): Promise<PostedOpeningBalances>;
 }
 
+const denied = (): DomainError =>
+  new DomainError(
+    LEDGER_ERRORS.ACCESS_DENIED,
+    'You do not have access to do this.',
+    { kind: 'forbidden' },
+  );
+
+/** Whether a stored opening is the one these balances would post. */
+const sameBalances = (journal: JournalEntry, draft: JournalDraft): boolean =>
+  journal.postingDate === draft.postingDate &&
+  journal.lines.length === draft.lines.length &&
+  journal.lines.every((line, index) => {
+    const other = draft.lines[index];
+    return (
+      other !== undefined &&
+      line.accountId === other.accountId &&
+      line.branchId === other.branchId &&
+      (line.contactId ?? null) === (other.contactId ?? null) &&
+      Decimal.from(line.debit).equals(other.debit) &&
+      Decimal.from(line.credit).equals(other.credit)
+    );
+  });
+
 export const createOpeningBalances = (
   options: OpeningBalancesOptions,
 ): OpeningBalancesService => {
-  void options;
-  const notBuilt = async (): Promise<never> => {
-    throw new DomainError('LEDGER_NOT_IMPLEMENTED', 'Not built yet.', {
-      kind: 'invariant',
-    });
+  const { ledger, chart, profiles, gate, unitOfWork, newId, audit, today } =
+    options;
+
+  const may = (actor: Actor, needed: string): boolean =>
+    actor.isOwner || actor.permissions.includes(needed);
+
+  const contextNow = async (): Promise<LedgerContext> => {
+    const profile = await profiles.current();
+    return {
+      chart: await chart.chart(),
+      periods: await ledger.listPeriods(),
+      lockDate: profile.lockDate,
+      mayPostToSoftClosed: false,
+      functionalCurrency: profile.functionalCurrency,
+    };
   };
-  return { getOpeningBalances: notBuilt, postOpeningBalances: notBuilt };
+
+  /** The opening that stands, and its place in the sequence; null for none. */
+  const standing = async (): Promise<{
+    journal: JournalEntry;
+    sequence: number;
+  } | null> => {
+    let found: { journal: JournalEntry; sequence: number } | null = null;
+    for (let n = 1; n <= OPENING_RULES.replacements + 1; n += 1) {
+      const event = await ledger.findEvent(openingBalancesEventId(n));
+      if (event?.status !== 'posted') break;
+      const journal = await ledger.findJournal(event.journalId);
+      if (!journal) break;
+      found = { journal, sequence: n };
+    }
+    return found;
+  };
+
+  const stateOf = (
+    found: { journal: JournalEntry; sequence: number },
+    context: LedgerContext,
+  ): OpeningBalancesState => ({
+    journal: found.journal,
+    replacements: found.sequence - 1,
+    mayReplace:
+      found.sequence <= OPENING_RULES.replacements &&
+      judgePostingDate(found.journal.postingDate, context).block === null,
+  });
+
+  /** Whether any account holds a balance from before a day. */
+  const holdsBefore = async (asOf: unknown): Promise<boolean> => {
+    // A day that is not a date is refused by the plan, not looked up.
+    if (typeof asOf !== 'string' || !parseLocalDate(asOf).ok) return false;
+    const earlier = await ledger.sumLinesBefore({ before: asOf });
+    return earlier.some(
+      (account) => !Decimal.from(account.debit).equals(account.credit),
+    );
+  };
+
+  return {
+    getOpeningBalances: (input) =>
+      unitOfWork.tenant(input.scope, async () => {
+        await gate.enter(input.actor);
+        if (!may(input.actor, 'accounts:view')) throw denied();
+        const found = await standing();
+        return found ? stateOf(found, await contextNow()) : null;
+      }),
+
+    postOpeningBalances: (input) =>
+      unitOfWork.tenant(input.scope, async () => {
+        await gate.enter(input.actor);
+        // An opening is the whole business's: not for someone limited to branches.
+        if (
+          !may(input.actor, OPENING_BALANCES_PERMISSION) ||
+          (input.actor.branchIds ?? null) !== null
+        ) {
+          throw denied();
+        }
+        // Two requests for the same business wait for each other here.
+        await ledger.lockEvent(openingBalancesEventId(1));
+        if (typeof input.asOf === 'string') {
+          await openMissingFiscalYears({ ledger, newId, today }, input.asOf);
+        }
+        // A posting like any other: it waits for a period that is closing.
+        await ledger.lockCalendar('read');
+        const context = await contextNow();
+        const plan = (sequence: number, heldBefore: boolean) =>
+          planOpeningBalances(
+            {
+              asOf: input.asOf,
+              lines: input.lines,
+              difference: input.difference,
+              sequence,
+              heldBefore,
+            },
+            context,
+          );
+        const summary = {
+          asOf: String(input.asOf),
+          lines: input.lines.length,
+        };
+
+        const current = await standing();
+        if (!current) {
+          if (input.replaces !== null) {
+            throw new DomainError(
+              LEDGER_ERRORS.JOURNAL_NOT_FOUND,
+              'The journal was not found.',
+              { kind: 'not-found' },
+            );
+          }
+          const first = plan(1, await holdsBefore(input.asOf));
+          if (!first.ok) throw first.error;
+          const journal = await storeJournal(ledger, newId, first.value.draft);
+          await audit?.record(input.scope, {
+            actorUserId: input.actor.userId,
+            action: 'create',
+            entityType: 'core.opening_balances',
+            entityId: journal.id,
+            details: summary,
+          });
+          return {
+            ...stateOf({ journal, sequence: 1 }, context),
+            difference: first.value.difference,
+            reversal: null,
+            replayed: false,
+          };
+        }
+
+        // The balances that stand, sent again: nothing to do.
+        const again = plan(current.sequence, false);
+        if (again.ok && sameBalances(current.journal, again.value.draft)) {
+          return {
+            ...stateOf(current, context),
+            difference: again.value.difference,
+            reversal: null,
+            replayed: true,
+          };
+        }
+        if (input.replaces !== current.journal.id) {
+          throw new DomainError(
+            LEDGER_ERRORS.OPENING_BALANCES_EXIST,
+            'The business already has opening balances.',
+            { kind: 'conflict', details: { journalId: current.journal.id } },
+          );
+        }
+        if (current.sequence > OPENING_RULES.replacements) {
+          throw new DomainError(
+            LEDGER_ERRORS.OPENING_NOT_REPLACEABLE,
+            'The opening balances can no longer be replaced.',
+            { kind: 'conflict' },
+          );
+        }
+
+        // Undone on its own date, so that nothing of it stands on any day.
+        const undo = planReversal(
+          current.journal,
+          {
+            postingDate: current.journal.postingDate,
+            eventId: openingReversalEventId(current.sequence),
+            reversedBy: await ledger.findReversalOf(current.journal.id),
+          },
+          context,
+        );
+        if (!undo.ok) throw undo.error;
+        const reversal = await storeJournal(ledger, newId, undo.value);
+        // Looked at after the undoing: the old opening no longer counts.
+        const next = plan(current.sequence + 1, await holdsBefore(input.asOf));
+        if (!next.ok) throw next.error;
+        const journal = await storeJournal(ledger, newId, next.value.draft);
+        await audit?.record(input.scope, {
+          actorUserId: input.actor.userId,
+          action: 'update',
+          entityType: 'core.opening_balances',
+          entityId: journal.id,
+          details: {
+            ...summary,
+            replaces: current.journal.id,
+            reversal: reversal.id,
+          },
+        });
+        return {
+          ...stateOf({ journal, sequence: current.sequence + 1 }, context),
+          difference: next.value.difference,
+          reversal,
+          replayed: false,
+        };
+      }),
+  };
 };
