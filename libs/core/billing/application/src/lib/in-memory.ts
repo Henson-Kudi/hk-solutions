@@ -154,7 +154,15 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     findOpenCharge: async () =>
       copy(
         here('findOpenCharge').charges.find(
-          (each) => each.charge.status === 'OPEN',
+          (each) =>
+            each.charge.status === 'OPEN' && each.charge.kind !== 'addition',
+        ) ?? null,
+      ),
+    findOpenAddition: async () =>
+      copy(
+        here('findOpenAddition').charges.find(
+          (each) =>
+            each.charge.status === 'OPEN' && each.charge.kind === 'addition',
         ) ?? null,
       ),
     saveCharge: async (charge) => {

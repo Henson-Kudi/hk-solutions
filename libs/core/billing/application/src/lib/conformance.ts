@@ -420,6 +420,36 @@ const entry = (
   ...overrides,
 });
 
+/** Charges for additions (ADR 0051): they are open beside a period's charge. */
+export const additionChargeConformance: readonly BillingCase[] = [
+  {
+    name: 'keeps an open addition apart from the open charge for a period',
+    run: async ({ charges, unitOfWork }) => {
+      const addition = charge(2, { kind: 'addition' });
+      await unitOfWork.tenant(A, () => charges.insertCharge(addition));
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(await charges.findOpenCharge(), null, 'no period charge');
+        expectEqual(await charges.findOpenAddition(), addition, 'the addition');
+      });
+      await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(await charges.findOpenCharge(), charge(1), 'the renewal');
+        expectEqual(await charges.findOpenAddition(), addition, 'still there');
+        await charges.saveCharge({ ...addition.charge, status: 'CANCELLED' });
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(await charges.findOpenAddition(), null, 'cancelled');
+        expectEqual(await charges.findOpenCharge(), charge(1), 'untouched');
+      });
+      expectEqual(
+        await unitOfWork.tenant(B, () => charges.findOpenAddition()),
+        null,
+        'another business',
+      );
+    },
+  },
+];
+
 export const creditLedgerConformance: readonly BillingCase[] = [
   {
     name: 'adds its lines up into a balance per currency, and lists them oldest first',
