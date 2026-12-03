@@ -1,0 +1,29 @@
+{
+  "name": "@hk/core/schema",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "tslib": "^2.3.0",
+    "@hk/core/accounts/infra-pg": "0.0.1",
+    "@hk/core/audit/infra-pg": "0.0.1",
+    "@hk/core/billing/infra-pg": "0.0.1",
+    "@hk/core/catalog/infra-pg": "0.0.1",
+    "@hk/core/contacts/infra-pg": "0.0.1",
+    "@hk/core/documents/infra-pg": "0.0.1",
+    "@hk/core/entitlements/infra-pg": "0.0.1",
+    "@hk/core/files/infra-pg": "0.0.1",
+    "@hk/core/identity/infra-pg": "0.0.1",
+    "@hk/core/ledger/infra-pg": "0.0.1",
+    "@hk/core/tenancy/infra-pg": "0.0.1",
+    "@hk/platform/db": "0.0.1",
+    "@hk/platform/idempotency": "0.0.1",
+    "@hk/platform/inbox": "0.0.1",
+    "@hk/platform/outbox": "0.0.1",
+    "drizzle-orm": "^0.45.4",
+    "drizzle-kit": "^0.31.11",
+    "pg": "^8.23.1"
+  }
+}
