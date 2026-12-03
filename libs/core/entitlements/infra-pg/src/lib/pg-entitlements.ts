@@ -12,6 +12,7 @@ import {
 } from '@hk/core/entitlements/domain';
 import {
   ScopedRepository,
+  requireOpenTransaction,
   requireSystemTransaction,
   requireTenantContext,
   runWithTenantContext,
@@ -203,7 +204,9 @@ export class PgPolicyStore implements PolicyStore {
 
   async getPolicy(): Promise<StoredPolicy | null> {
     const { entitlementPolicy } = this.tables;
-    const [row] = await requireSystemTransaction()
+    // The policy has no tenant policy on it: a business's transaction
+    // reads it as a system one does (ADR 0056).
+    const [row] = await requireOpenTransaction()
       .select()
       .from(entitlementPolicy)
       .where(eq(entitlementPolicy.key, POLICY_KEY))

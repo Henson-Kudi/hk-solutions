@@ -229,8 +229,8 @@ export const claimRepositoryConformance: readonly EntitlementsCase[] = [
 ];
 
 /**
- * The policy inside a business's unit of work (ADR 0056). Apart from
- * policyStoreConformance until every storage passes it.
+ * The policy inside a business's unit of work (ADR 0056). Every storage
+ * passes it, as it passes policyStoreConformance.
  */
 export const policyInsideABusinessConformance: readonly EntitlementsCase[] = [
   {

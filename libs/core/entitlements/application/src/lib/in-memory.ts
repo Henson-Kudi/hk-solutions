@@ -116,7 +116,8 @@ export const createInMemoryEntitlementsStore =
 
     const policies: PolicyStore = {
       getPolicy: async () => {
-        if (!inSystem) throw outside('getPolicy');
+        // Read in a unit of work of either kind: it belongs to no business.
+        if (!inSystem && !place) throw outside('getPolicy');
         return copy(stored);
       },
       savePolicy: async (policy: AccessPolicy, version) => {

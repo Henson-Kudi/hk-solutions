@@ -140,9 +140,8 @@ describe('transactions, without a database', () => {
 });
 
 describe('the open transaction of either kind, without a database', () => {
-  // Written before the code (ADR 0056): `it.failing` until the
-  // implementation PR, which turns it into `it` and changes nothing else.
-  it.failing('is missing by default, like the others', () => {
+  // Written before the code (ADR 0056), and merged marked `it.failing`.
+  it('is missing by default, like the others', () => {
     expect(code(requireOpenTransaction)).toBe('TRANSACTION_MISSING');
   });
 });
