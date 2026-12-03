@@ -5,6 +5,10 @@ for the UAE: identity, tenancy, the chart of accounts, the ledger, entitlements,
 onboarding, wired to one another as the server will wire them, on one PostgreSQL database, with
 each country's real pack.
 
+It goes on from the trial to a paid period: what the business uses is counted, a charge is
+issued, its payment is confirmed, and the access that goes with it is written in the same
+transaction.
+
 This lib holds tests and nothing else. Nothing imports it.
 
 ## Why it is a lib of its own
@@ -21,7 +25,7 @@ This lib holds tests and nothing else. Nothing imports it.
 - **Not real:**
   - the senders of messages, so nothing leaves the machine;
   - the price books, whose prices are invented;
-  - what a business uses of each meter, which starting a subscription does not read.
+  - a payment's confirmation, which core/payments will send: the tests send it as it will.
 
 There is no HTTP layer yet (row 3.11): "end to end" means from the use case a route will call,
 down to the database and back.
