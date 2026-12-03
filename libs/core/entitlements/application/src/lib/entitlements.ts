@@ -172,17 +172,19 @@ const instantOf = (field: string, value: unknown): string => {
  * the subscription or marks the charge paid; identity asks which products
  * are enabled while it authorises. What is written then commits, or is
  * rolled back, with the caller's work. The policy is read in that unit of
- * work. NOT BUILT YET: today each use case opens a system unit of work
- * first, which the caller's refuses.
+ * work.
  */
 export const createEntitlements = (
   options: EntitlementsOptions,
 ): EntitlementsService => {
   const { claims, policies, unitOfWork, clock, newId, audit } = options;
 
-  const policyNow = async (): Promise<AccessPolicy> =>
-    (await unitOfWork.system(() => policies.getPolicy()))?.policy ??
-    DEFAULT_POLICY;
+  /**
+   * HK's policy, read in the unit of work that is open: the business's
+   * own, which may be one another service opened (ADR 0056).
+   */
+  const policyHere = async (): Promise<AccessPolicy> =>
+    (await policies.getPolicy())?.policy ?? DEFAULT_POLICY;
 
   const need = (staff: StaffActor, permission: string): void => {
     if (!staff.permissions.includes(permission)) {
@@ -194,13 +196,14 @@ export const createEntitlements = (
     }
   };
 
-  /** Read with the policy first: a system unit of work cannot open inside a tenant one. */
-  const read = async (scope: BusinessScope): Promise<Entitlement[]> => {
-    const policy = await policyNow();
-    return unitOfWork.tenant(scope, async () =>
-      entitlementsOf(await claims.listClaims(), clock.now(), policy),
+  const read = (scope: BusinessScope): Promise<Entitlement[]> =>
+    unitOfWork.tenant(scope, async () =>
+      entitlementsOf(
+        await claims.listClaims(),
+        clock.now(),
+        await policyHere(),
+      ),
     );
-  };
 
   const service: EntitlementsService = {
     entitlements: ({ scope }) => read(scope),
@@ -220,8 +223,8 @@ export const createEntitlements = (
       const product = valueOf(parseProduct(input.product));
       const days = valueOf(parseTrialDays(input.days));
       const included = valueOf(parseIncluded(input.included));
-      const policy = await policyNow();
       return unitOfWork.tenant(input.scope, async () => {
+        const policy = await policyHere();
         const now = clock.now();
         const held = await claims.listClaims();
         if (
@@ -285,8 +288,8 @@ export const createEntitlements = (
       if (new Set(products).size !== products.length) {
         throw invalid('items', 'repeated');
       }
-      const policy = await policyNow();
       return unitOfWork.tenant(input.scope, async () => {
+        const policy = await policyHere();
         const enabled = enabledProductsOf(
           entitlementsOf(await claims.listClaims(), clock.now(), policy),
         );
@@ -339,8 +342,8 @@ export const createEntitlements = (
       need(input.staff, STAFF_PERMISSIONS.grant);
       const product = valueOf(parseProduct(input.product));
       const included = valueOf(parseIncluded(input.included));
-      const policy = await policyNow();
       return unitOfWork.tenant(input.scope, async () => {
+        const policy = await policyHere();
         const now = clock.now();
         const { reason, endsAt } = valueOf(
           parseGrant({ reason: input.reason, endsAt: input.endsAt }, now),

@@ -155,12 +155,16 @@ export const requireSystemTransaction = (): Transaction => {
  * may: one service asked from inside another's unit of work reads its
  * settings there (ADR 0056). Never for a business's own table: that is
  * `requireTenantTransaction`'s, which refuses a system transaction.
- *
- * THIS IS THE CONTRACT ONLY: it throws DB_NOT_IMPLEMENTED until the
- * implementation PR, which makes its tests pass without changing them.
  */
 export const requireOpenTransaction = (): Transaction => {
-  throw invariant('DB_NOT_IMPLEMENTED', 'Not built yet.');
+  const active = storage.getStore();
+  if (!active) {
+    throw invariant(
+      'TRANSACTION_MISSING',
+      'This query must run inside a transaction.',
+    );
+  }
+  return active.transaction;
 };
 
 /** True inside withTenantTransaction or withSystemTransaction. */

@@ -30,9 +30,9 @@ import { entitlementsTables, type EntitlementsTables } from './schema';
 
 /**
  * ⚑ Entitlements on PostgreSQL, asked from inside a transaction another
- * service has open for the business (ADR 0056). Written before the code:
- * each test is marked `it.failing` until the implementation PR, which
- * turns it into `it` and changes nothing else here.
+ * service has open for the business (ADR 0056). Written before the code,
+ * and merged marked `it.failing`: the implementation PR turned each test
+ * into `it` and changed nothing else here.
  *
  * The other service is stood in for by a tenant transaction opened
  * straight on the database, as billing's and identity's units of work
@@ -140,73 +140,67 @@ describeWithPostgres(
 
     describe('the policy store', () => {
       for (const testCase of policyInsideABusinessConformance) {
-        it.failing(testCase.name, () => testCase.run(storage));
+        it(testCase.name, () => testCase.run(storage));
       }
     });
 
-    it.failing(
-      'starts trials and writes claims in the caller’s transaction, and commits with it',
-      async () => {
-        const { entitlements } = service();
-        await insideABusiness(SHOP, async () => {
-          await entitlements.startTrial({
-            scope: SHOP,
-            product: 'core',
-            days: 30,
-            included: { users: 2 },
-          });
-          await entitlements.setSubscription({
-            scope: SHOP,
-            items: [
-              {
-                product: 'sales',
-                included: {},
-                startsAt: NOW,
-                endsAt: addDays(NOW, 30),
-              },
-            ],
-          });
-          // Read in the same transaction: it sees what was just written.
-          expect(await entitlements.enabledProducts(SHOP)).toEqual(['sales']);
+    it('starts trials and writes claims in the caller’s transaction, and commits with it', async () => {
+      const { entitlements } = service();
+      await insideABusiness(SHOP, async () => {
+        await entitlements.startTrial({
+          scope: SHOP,
+          product: 'core',
+          days: 30,
+          included: { users: 2 },
         });
-        expect(await stored()).toEqual(['TRIAL core', 'SUBSCRIPTION sales']);
-        // Another business has none of it.
-        expect(await stored(DEPOT)).toEqual([]);
-      },
-    );
+        await entitlements.setSubscription({
+          scope: SHOP,
+          items: [
+            {
+              product: 'sales',
+              included: {},
+              startsAt: NOW,
+              endsAt: addDays(NOW, 30),
+            },
+          ],
+        });
+        // Read in the same transaction: it sees what was just written.
+        expect(await entitlements.enabledProducts(SHOP)).toEqual(['sales']);
+      });
+      expect(await stored()).toEqual(['TRIAL core', 'SUBSCRIPTION sales']);
+      // Another business has none of it.
+      expect(await stored(DEPOT)).toEqual([]);
+    });
 
-    it.failing(
-      'leaves nothing when the caller’s transaction fails afterwards',
-      async () => {
-        const { entitlements } = service();
-        expect(
-          await errorOf(() =>
-            insideABusiness(SHOP, async () => {
-              await entitlements.startTrial({
-                scope: SHOP,
-                product: 'core',
-                days: 30,
-                included: {},
-              });
-              throw new Error('the caller failed');
-            }),
-          ),
-        ).toBe('the caller failed');
-        expect(await stored()).toEqual([]);
-        // The trial was never used: it can be started again.
-        await insideABusiness(SHOP, () =>
-          entitlements.startTrial({
-            scope: SHOP,
-            product: 'core',
-            days: 30,
-            included: {},
+    it('leaves nothing when the caller’s transaction fails afterwards', async () => {
+      const { entitlements } = service();
+      expect(
+        await errorOf(() =>
+          insideABusiness(SHOP, async () => {
+            await entitlements.startTrial({
+              scope: SHOP,
+              product: 'core',
+              days: 30,
+              included: {},
+            });
+            throw new Error('the caller failed');
           }),
-        );
-        expect(await stored()).toEqual(['TRIAL core']);
-      },
-    );
+        ),
+      ).toBe('the caller failed');
+      expect(await stored()).toEqual([]);
+      // The trial was never used: it can be started again.
+      await insideABusiness(SHOP, () =>
+        entitlements.startTrial({
+          scope: SHOP,
+          product: 'core',
+          days: 30,
+          included: {},
+        }),
+      );
+      expect(await stored()).toEqual(['TRIAL core']);
+    });
 
-    it.failing('applies HK’s own policy there, not the default', async () => {
+    it('applies HK’s own policy there, not the default', async () => {
       const { entitlements, clock } = service();
       await entitlements.setSubscription({
         scope: SHOP,
@@ -236,24 +230,21 @@ describeWithPostgres(
       expect(await standing()).toEqual(['sales OVERDUE']);
     });
 
-    it.failing(
-      'is refused for a business other than the one the caller is in',
-      async () => {
-        const { entitlements } = service();
-        expect(
-          await errorOf(() =>
-            insideABusiness(SHOP, () =>
-              entitlements.startTrial({
-                scope: DEPOT,
-                product: 'core',
-                days: 30,
-                included: {},
-              }),
-            ),
+    it('is refused for a business other than the one the caller is in', async () => {
+      const { entitlements } = service();
+      expect(
+        await errorOf(() =>
+          insideABusiness(SHOP, () =>
+            entitlements.startTrial({
+              scope: DEPOT,
+              product: 'core',
+              days: 30,
+              included: {},
+            }),
           ),
-        ).toBe('TENANT_CONTEXT_SWITCH');
-        expect(await stored(DEPOT)).toEqual([]);
-      },
-    );
+        ),
+      ).toBe('TENANT_CONTEXT_SWITCH');
+      expect(await stored(DEPOT)).toEqual([]);
+    });
   },
 );

@@ -58,8 +58,7 @@ export interface StoredPolicy {
  * `savePolicy` runs inside EntitlementsUnitOfWork.system. `getPolicy` runs
  * inside a unit of work of either kind (ADR 0056): a use case asked from
  * inside another service's unit of work for a business reads the policy
- * there, since a system unit of work cannot open inside it. Until the
- * implementation PR, `getPolicy` too is refused outside `system`.
+ * there, since a system unit of work cannot open inside it.
  */
 export interface PolicyStore {
   /** Null until staff set one: the default applies. */

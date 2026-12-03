@@ -15,10 +15,10 @@ import type { BusinessScope, StaffActor } from './ports';
  * that saves the subscription or marks the charge paid (ADR 0049, ADR
  * 0050); identity asks which products are enabled while it authorises.
  *
- * Written before the code: each test is marked `it.failing` until the
- * implementation PR, which turns it into `it` and changes nothing else
- * here. Today every one of these calls is refused, because each use case
- * opens a system unit of work first and the caller's refuses that.
+ * Written before the code, and merged marked `it.failing`: the
+ * implementation PR turned each test into `it` and changed nothing else
+ * here. Before it, every one of these calls was refused, because each use
+ * case opened a system unit of work first and the caller's refused that.
  *
  * Every id and reason here is invented.
  */
@@ -70,183 +70,163 @@ const errorOf = async (action: () => Promise<unknown>): Promise<string> => {
 
 describe('the in-memory storage', () => {
   for (const testCase of policyInsideABusinessConformance) {
-    it.failing(testCase.name, () =>
-      testCase.run(createInMemoryEntitlementsStore()),
-    );
+    it(testCase.name, () => testCase.run(createInMemoryEntitlementsStore()));
   }
 });
 
 describe('inside a unit of work another service has open for the business', () => {
-  it.failing(
-    'a trial is started, as billing starts it with a subscription',
-    async () => {
-      const made = world();
-      const started = await made.insideTheShop(async () => {
-        const core = await made.service.startTrial({
-          scope: SHOP,
-          product: 'core',
-          days: 30,
-          included: { users: 2 },
-        });
-        const sales = await made.service.startTrial({
-          scope: SHOP,
-          product: 'sales',
-          days: 30,
-          included: {},
-        });
-        return [core, sales];
+  it('a trial is started, as billing starts it with a subscription', async () => {
+    const made = world();
+    const started = await made.insideTheShop(async () => {
+      const core = await made.service.startTrial({
+        scope: SHOP,
+        product: 'core',
+        days: 30,
+        included: { users: 2 },
       });
-      expect(started.map((claim) => claim.endsAt)).toEqual([
-        addDays(NOW, 30),
-        addDays(NOW, 30),
-      ]);
-      expect(await made.claims()).toEqual(['TRIAL core', 'TRIAL sales']);
-    },
-  );
+      const sales = await made.service.startTrial({
+        scope: SHOP,
+        product: 'sales',
+        days: 30,
+        included: {},
+      });
+      return [core, sales];
+    });
+    expect(started.map((claim) => claim.endsAt)).toEqual([
+      addDays(NOW, 30),
+      addDays(NOW, 30),
+    ]);
+    expect(await made.claims()).toEqual(['TRIAL core', 'TRIAL sales']);
+  });
 
-  it.failing(
-    'a trial already used is still refused there, and the caller decides what that means',
-    async () => {
-      const made = world();
-      await made.service.startTrial({
+  it('a trial already used is still refused there, and the caller decides what that means', async () => {
+    const made = world();
+    await made.service.startTrial({
+      scope: SHOP,
+      product: 'core',
+      days: 30,
+      included: {},
+    });
+    expect(
+      await errorOf(() =>
+        made.insideTheShop(() =>
+          made.service.startTrial({
+            scope: SHOP,
+            product: 'core',
+            days: 30,
+            included: {},
+          }),
+        ),
+      ),
+    ).toBe(ENTITLEMENT_ERRORS.TRIAL_ALREADY_USED);
+  });
+
+  it('a paid period’s claims are written, as billing writes them with a payment', async () => {
+    const made = world();
+    await made.insideTheShop(() =>
+      made.service.setSubscription({
+        scope: SHOP,
+        items: made.period(['core', 'sales']),
+      }),
+    );
+    expect(await made.claims()).toEqual([
+      'SUBSCRIPTION core',
+      'SUBSCRIPTION sales',
+    ]);
+    expect(await made.service.enabledProducts(SHOP)).toEqual(['sales']);
+  });
+
+  it('what a business has is read, as identity reads it to authorise', async () => {
+    const made = world();
+    await made.service.setSubscription({
+      scope: SHOP,
+      items: made.period(['core', 'sales', 'inventory']),
+    });
+    const read = await made.insideTheShop(async () => ({
+      enabled: await made.service.enabledProducts(SHOP),
+      standings: (await made.service.entitlements({ scope: SHOP })).map(
+        (each) => `${each.product} ${each.standing}`,
+      ),
+      users: await made.service.usage({
+        scope: SHOP,
+        meter: 'users',
+        used: 7,
+      }),
+      access: await errorOf(() =>
+        made.service.assertAccess({
+          scope: SHOP,
+          product: 'hr',
+          mode: 'write',
+        }),
+      ),
+    }));
+    // Whatever order they come in: that is the domain's to say.
+    expect([...read.enabled].sort()).toEqual(['inventory', 'sales']);
+    expect([...read.standings].sort()).toEqual([
+      'core ACTIVE',
+      'inventory ACTIVE',
+      'sales ACTIVE',
+    ]);
+    expect(read.users).toMatchObject({ included: 5, extra: 2 });
+    expect(read.access).toBe(ENTITLEMENT_ERRORS.PRODUCT_NOT_ENABLED);
+  });
+
+  it('HK’s own policy is the one applied there, not the default', async () => {
+    const made = world();
+    await made.service.setSubscription({
+      scope: SHOP,
+      items: made.period(['core', 'sales']),
+    });
+    // Ten days after the period ended: past the default grace of 7 days.
+    made.clock.set(addDays(NOW, 40));
+    const standings = () =>
+      made.insideTheShop(async () =>
+        (await made.service.entitlements({ scope: SHOP })).map(
+          (each) => `${each.product} ${each.standing}`,
+        ),
+      );
+    // `core` never lapses; what a business pays for does.
+    expect(await standings()).toEqual(['core ACTIVE', 'sales READ_ONLY']);
+    // HK gives 14 days of grace: the same business is overdue, not read-only.
+    await made.service.setPolicy({
+      staff: support,
+      graceDays: 14,
+      readOnlyDays: 90,
+      version: 0,
+    });
+    expect(await standings()).toEqual(['core ACTIVE', 'sales OVERDUE']);
+  });
+
+  it('what was written is undone with the caller’s work when that fails afterwards', async () => {
+    const made = world();
+    expect(
+      await errorOf(() =>
+        made.insideTheShop(async () => {
+          await made.service.startTrial({
+            scope: SHOP,
+            product: 'core',
+            days: 30,
+            included: {},
+          });
+          await made.service.setSubscription({
+            scope: SHOP,
+            items: made.period(['sales']),
+          });
+          // The subscription could not be saved, or the charge not marked paid.
+          throw new Error('the caller failed');
+        }),
+      ),
+    ).toBe('the caller failed');
+    expect(await made.claims()).toEqual([]);
+    // The trial was never used: it can be started again.
+    await made.insideTheShop(() =>
+      made.service.startTrial({
         scope: SHOP,
         product: 'core',
         days: 30,
         included: {},
-      });
-      expect(
-        await errorOf(() =>
-          made.insideTheShop(() =>
-            made.service.startTrial({
-              scope: SHOP,
-              product: 'core',
-              days: 30,
-              included: {},
-            }),
-          ),
-        ),
-      ).toBe(ENTITLEMENT_ERRORS.TRIAL_ALREADY_USED);
-    },
-  );
-
-  it.failing(
-    'a paid period’s claims are written, as billing writes them with a payment',
-    async () => {
-      const made = world();
-      await made.insideTheShop(() =>
-        made.service.setSubscription({
-          scope: SHOP,
-          items: made.period(['core', 'sales']),
-        }),
-      );
-      expect(await made.claims()).toEqual([
-        'SUBSCRIPTION core',
-        'SUBSCRIPTION sales',
-      ]);
-      expect(await made.service.enabledProducts(SHOP)).toEqual(['sales']);
-    },
-  );
-
-  it.failing(
-    'what a business has is read, as identity reads it to authorise',
-    async () => {
-      const made = world();
-      await made.service.setSubscription({
-        scope: SHOP,
-        items: made.period(['core', 'sales', 'inventory']),
-      });
-      const read = await made.insideTheShop(async () => ({
-        enabled: await made.service.enabledProducts(SHOP),
-        standings: (await made.service.entitlements({ scope: SHOP })).map(
-          (each) => `${each.product} ${each.standing}`,
-        ),
-        users: await made.service.usage({
-          scope: SHOP,
-          meter: 'users',
-          used: 7,
-        }),
-        access: await errorOf(() =>
-          made.service.assertAccess({
-            scope: SHOP,
-            product: 'hr',
-            mode: 'write',
-          }),
-        ),
-      }));
-      // Whatever order they come in: that is the domain's to say.
-      expect([...read.enabled].sort()).toEqual(['inventory', 'sales']);
-      expect([...read.standings].sort()).toEqual([
-        'core ACTIVE',
-        'inventory ACTIVE',
-        'sales ACTIVE',
-      ]);
-      expect(read.users).toMatchObject({ included: 5, extra: 2 });
-      expect(read.access).toBe(ENTITLEMENT_ERRORS.PRODUCT_NOT_ENABLED);
-    },
-  );
-
-  it.failing(
-    'HK’s own policy is the one applied there, not the default',
-    async () => {
-      const made = world();
-      await made.service.setSubscription({
-        scope: SHOP,
-        items: made.period(['core', 'sales']),
-      });
-      // Ten days after the period ended: past the default grace of 7 days.
-      made.clock.set(addDays(NOW, 40));
-      const standings = () =>
-        made.insideTheShop(async () =>
-          (await made.service.entitlements({ scope: SHOP })).map(
-            (each) => `${each.product} ${each.standing}`,
-          ),
-        );
-      // `core` never lapses; what a business pays for does.
-      expect(await standings()).toEqual(['core ACTIVE', 'sales READ_ONLY']);
-      // HK gives 14 days of grace: the same business is overdue, not read-only.
-      await made.service.setPolicy({
-        staff: support,
-        graceDays: 14,
-        readOnlyDays: 90,
-        version: 0,
-      });
-      expect(await standings()).toEqual(['core ACTIVE', 'sales OVERDUE']);
-    },
-  );
-
-  it.failing(
-    'what was written is undone with the caller’s work when that fails afterwards',
-    async () => {
-      const made = world();
-      expect(
-        await errorOf(() =>
-          made.insideTheShop(async () => {
-            await made.service.startTrial({
-              scope: SHOP,
-              product: 'core',
-              days: 30,
-              included: {},
-            });
-            await made.service.setSubscription({
-              scope: SHOP,
-              items: made.period(['sales']),
-            });
-            // The subscription could not be saved, or the charge not marked paid.
-            throw new Error('the caller failed');
-          }),
-        ),
-      ).toBe('the caller failed');
-      expect(await made.claims()).toEqual([]);
-      // The trial was never used: it can be started again.
-      await made.insideTheShop(() =>
-        made.service.startTrial({
-          scope: SHOP,
-          product: 'core',
-          days: 30,
-          included: {},
-        }),
-      );
-      expect(await made.claims()).toEqual(['TRIAL core']);
-    },
-  );
+      }),
+    );
+    expect(await made.claims()).toEqual(['TRIAL core']);
+  });
 });
