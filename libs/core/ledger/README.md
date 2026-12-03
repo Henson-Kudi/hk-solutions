@@ -112,6 +112,9 @@ fail the checks above.
    the years that exist.
    A posting dated in a year that follows the last one opens it, up to the fiscal year after
    today's (ADR 0053). Nothing else is opened but by hand.
+   **Today is each business's own** (ADR 0059): `today` is asked inside the posting's unit of
+   work and may answer with a promise, so one ledger serves businesses in different time zones.
+   On the server it is core/tenancy's `createBusinessToday`.
 8. **A journal is reversed once**, by a journal dated on or after it. A reversal is not itself
    reversed. A reversal is checked as any journal is, so it is refused when one of its accounts
    has since been archived.

@@ -191,32 +191,26 @@ describeWithPostgres('today for each business, on PostgreSQL', () => {
     return 'nothing was thrown';
   };
 
-  it.failing(
-    'opens years up to the one after each business’s own today',
-    async () => {
-      const { post } = await books();
-      // 2028 is the year after today's in Dubai, and two years on in Douala.
-      await post(DUBAI, '2028-01-05');
-      expect(await yearsOf(DUBAI)).toBe(3);
-      expect(await journalsOf(DUBAI)).toBe(1);
+  it('opens years up to the one after each business’s own today', async () => {
+    const { post } = await books();
+    // 2028 is the year after today's in Dubai, and two years on in Douala.
+    await post(DUBAI, '2028-01-05');
+    expect(await yearsOf(DUBAI)).toBe(3);
+    expect(await journalsOf(DUBAI)).toBe(1);
 
-      expect(await errorOf(() => post(DOUALA, '2028-01-05'))).toBe(
-        LEDGER_ERRORS.PERIOD_NOT_FOUND,
-      );
-      expect(await yearsOf(DOUALA)).toBe(1);
-      expect(await journalsOf(DOUALA)).toBe(0);
-    },
-  );
+    expect(await errorOf(() => post(DOUALA, '2028-01-05'))).toBe(
+      LEDGER_ERRORS.PERIOD_NOT_FOUND,
+    );
+    expect(await yearsOf(DOUALA)).toBe(1);
+    expect(await journalsOf(DOUALA)).toBe(0);
+  });
 
-  it.failing(
-    'refuses the posting and stores nothing when today cannot be told',
-    async () => {
-      const { post } = await books();
-      expect(await errorOf(() => post(NOWHERE, '2026-03-15'))).toBe(
-        'TEST_BUSINESS_NOT_FOUND',
-      );
-      expect(await journalsOf(NOWHERE)).toBe(0);
-      expect(await yearsOf(NOWHERE)).toBe(1);
-    },
-  );
+  it('refuses the posting and stores nothing when today cannot be told', async () => {
+    const { post } = await books();
+    expect(await errorOf(() => post(NOWHERE, '2026-03-15'))).toBe(
+      'TEST_BUSINESS_NOT_FOUND',
+    );
+    expect(await journalsOf(NOWHERE)).toBe(0);
+    expect(await yearsOf(NOWHERE)).toBe(1);
+  });
 });

@@ -1,24 +1,11 @@
 import { planMissingFiscalYears } from '@hk/core/ledger/domain';
-import { DomainError } from '@hk/platform/universal';
 import type { LedgerRepository, Today } from './ports';
 
 /**
- * Today's date, as `today` gives it (`Today`, ADR 0059).
- *
- * THIS IS THE CONTRACT ONLY: an answer given as a promise is not waited
- * for yet. Its tests are merged first and it is built in the next PR.
+ * Today's date, as `today` gives it: at once, or once its promise settles
+ * (`Today`, ADR 0059).
  */
-export const dayOf = async (today: Today): Promise<string> => {
-  const day = today();
-  if (typeof day !== 'string') {
-    // Not waited for, and not left to fail unheard either.
-    day.catch(() => undefined);
-    throw new DomainError('LEDGER_NOT_IMPLEMENTED', 'Not built yet.', {
-      kind: 'invariant',
-    });
-  }
-  return day;
-};
+export const dayOf = async (today: Today): Promise<string> => today();
 
 /**
  * Opens the fiscal years a posting dated `date` needs, when they follow

@@ -21,8 +21,7 @@ This lib holds tests and nothing else. Nothing imports it.
 - **Not real:**
   - the senders of messages, so nothing leaves the machine;
   - the price books, whose prices are invented;
-  - what a business uses of each meter, which starting a subscription does not read;
-  - the ledger is not told today's date, so it opens no later fiscal year by itself.
+  - what a business uses of each meter, which starting a subscription does not read.
 
 There is no HTTP layer yet (row 3.11): "end to end" means from the use case a route will call,
 down to the database and back.
