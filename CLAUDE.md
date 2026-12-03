@@ -39,6 +39,7 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - pnpm verify:boundaries                                         self-test of the boundary rules; run after editing eslint.config.mjs, tools/eslint or .dependency-cruiser.cjs
 - nx run migrator:serve -- --services core,sales                run migrations
 - nx g @hk/tools:product <name>                                  new product
+- node tools/scripts/core-migration.mjs <name>                   write core's next migration from its table definitions (docs/adr/0062); read every line of it
 - nx run-many -t test --projects=tag:runtime:universal,tag:scope:contracts,tag:scope:country-pack,tag:layer:domain,tag:layer:application --configuration=hermes   universal-runtime tests
 - HK_TEST_REDIS_URL=redis://127.0.0.1:63790 HK_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54320/hk HK_TEST_S3_ENDPOINT=http://127.0.0.1:9090 HK_TEST_GOTENBERG_URL=http://127.0.0.1:30100 nx affected -t test   also runs the tests that need a real Redis, Postgres, object store or Gotenberg (after pnpm infra:up); CI always does
 - pnpm test:hermes                                              the line above plus a compile with the real Hermes compiler (docs/adr/0002)

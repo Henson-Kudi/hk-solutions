@@ -117,6 +117,7 @@
       "@hk/core/onboarding/journey": [
         "./libs/core/onboarding/journey/src/index.ts"
       ],
+      "@hk/core/schema": ["./libs/core/schema/src/index.ts"],
       "@hk/core/billing/infra-pg": [
         "./libs/core/billing/infra-pg/src/index.ts"
       ],
