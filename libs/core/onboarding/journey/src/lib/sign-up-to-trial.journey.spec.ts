@@ -88,6 +88,7 @@ import {
 import {
   createBusinessGate,
   createBusinessProfiles,
+  createBusinessToday,
   createBusinesses,
   type BusinessesService,
 } from '@hk/core/tenancy/application';
@@ -134,9 +135,7 @@ import {
  * - the senders of messages, so that nothing leaves the machine;
  * - the price books, whose prices are invented;
  * - what a business uses of each meter, which no product counts yet and
- *   which starting a subscription does not read;
- * - the ledger is not told today's date, so it opens no later fiscal year
- *   by itself (ADR 0053). Onboarding opens the first one.
+ *   which starting a subscription does not read.
  *
  * There is no HTTP layer yet (row 3.11), so "end to end" means from the
  * use case a route will call, down to the database and back.
@@ -437,7 +436,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       packs,
     });
 
-    // The chart of accounts and the ledger.
+    // The chart of accounts and the ledger. Today is each business's own (ADR 0059).
+    const today = createBusinessToday({ businesses: businessRows, clock });
     const accountRows = new PgAccountRepository(tables);
     const ledgerRows = new PgLedgerRepository(tables, newId);
     const chartReader = createChartReader(accountRows);
@@ -449,8 +449,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         chart: chartReader,
         profiles: ledgerProfiles,
         newId,
-        // Not used on this journey: no balance is moved.
-        today: () => clock.now().toISOString().slice(0, 10),
+        today,
       }),
       profiles: createPackChartProfiles({
         business,
@@ -471,6 +470,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       gate,
       unitOfWork: createPgLedgerUnitOfWork(database),
       newId,
+      today,
     });
 
     // Billing, with entitlements behind its two ports.
@@ -683,7 +683,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       ).toHaveLength(accountsMade.length);
     });
 
-    it('takes a first entry in its books, once', async () => {
+    /** The owner's capital paid into the bank, on a day. */
+    const capitalPaidIn = async (postingDate: string) => {
       const bank = accountWithRole(accountsMade, 'bank.main');
       const capital = accountsMade.find(
         (account) => account.code === fixture.capitalCode,
@@ -695,9 +696,9 @@ describeWithPostgres('from sign-up to a business on trial', () => {
           [scope.businessId],
         )
       ).rows[0].id as string;
-      const journal = {
+      return {
         journalType: 'GENERAL' as const,
-        postingDate: '2027-01-01',
+        postingDate,
         currency: fixture.currency,
         exchangeRate: '1',
         lines: [
@@ -717,6 +718,10 @@ describeWithPostgres('from sign-up to a business on trial', () => {
           },
         ],
       };
+    };
+
+    it('takes a first entry in its books, once', async () => {
+      const journal = await capitalPaidIn('2027-01-01');
       const posted = await ledger.postManualJournal({
         scope,
         actor: owner,
@@ -749,6 +754,43 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       expect(again.subscription.subscription.cycle).toBe('monthly');
       expect(await subscriptionsOf(scope)).toBe(1);
       expect(await claimsOf(scope)).toHaveLength(fixture.products.length + 1);
+    });
+
+    it('has its later fiscal years opened by postings, counted from its own today', async () => {
+      // A year on, at half past eleven at night on 31 December 2027 in UTC.
+      // Where the business is, it is 1 January 2028: 2028 is today's year,
+      // and a posting may open the one after it, 2029. A ledger counting
+      // in UTC would still be in 2027, and would refuse 2029.
+      clock.set('2027-12-31T23:30:00.000Z');
+      try {
+        const posted = await ledger.postManualJournal({
+          scope,
+          actor: owner,
+          requestId: 'capital-2029',
+          journal: await capitalPaidIn('2029-02-01'),
+        });
+        expect(posted.journal.postingDate).toBe('2029-02-01');
+        // 2027, and now 2028 and 2029.
+        expect(await ledger.listPeriods({ scope, actor: owner })).toHaveLength(
+          36,
+        );
+        // And no further: the year after that is refused, and opens nothing.
+        expect(
+          await errorOf(async () =>
+            ledger.postManualJournal({
+              scope,
+              actor: owner,
+              requestId: 'capital-2030',
+              journal: await capitalPaidIn('2030-02-01'),
+            }),
+          ),
+        ).toBe('LEDGER_PERIOD_NOT_FOUND');
+        expect(await ledger.listPeriods({ scope, actor: owner })).toHaveLength(
+          36,
+        );
+      } finally {
+        clock.set(START);
+      }
     });
   });
 

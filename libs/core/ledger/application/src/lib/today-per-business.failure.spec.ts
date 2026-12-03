@@ -168,26 +168,23 @@ const errorOf = async (action: () => Promise<unknown>): Promise<string> => {
 };
 
 describe('one ledger for businesses in two time zones', () => {
-  it.failing(
-    'opens the years a journal entered by hand needs, up to the one after each business’s own today',
-    async () => {
-      const made = await world();
-      // 2028 is the year after today's in Dubai, and two years on in Douala.
-      const posted = await made.postManual(DUBAI, '2028-01-05');
-      expect(posted.journal.postingDate).toBe('2028-01-05');
-      expect(await made.years(DUBAI)).toEqual([Y2026, Y2027, Y2028]);
+  it('opens the years a journal entered by hand needs, up to the one after each business’s own today', async () => {
+    const made = await world();
+    // 2028 is the year after today's in Dubai, and two years on in Douala.
+    const posted = await made.postManual(DUBAI, '2028-01-05');
+    expect(posted.journal.postingDate).toBe('2028-01-05');
+    expect(await made.years(DUBAI)).toEqual([Y2026, Y2027, Y2028]);
 
-      expect(await errorOf(() => made.postManual(DOUALA, '2028-01-05'))).toBe(
-        LEDGER_ERRORS.PERIOD_NOT_FOUND,
-      );
-      expect(await made.years(DOUALA)).toEqual([Y2026]);
-      // 2027 is the year after today's in Douala.
-      await made.postManual(DOUALA, '2027-06-01');
-      expect(await made.years(DOUALA)).toEqual([Y2026, Y2027]);
-    },
-  );
+    expect(await errorOf(() => made.postManual(DOUALA, '2028-01-05'))).toBe(
+      LEDGER_ERRORS.PERIOD_NOT_FOUND,
+    );
+    expect(await made.years(DOUALA)).toEqual([Y2026]);
+    // 2027 is the year after today's in Douala.
+    await made.postManual(DOUALA, '2027-06-01');
+    expect(await made.years(DOUALA)).toEqual([Y2026, Y2027]);
+  });
 
-  it.failing('does the same for an event', async () => {
+  it('does the same for an event', async () => {
     const made = await world();
     const event = (scope: BusinessScope) =>
       made.ledger.postEvent({
@@ -203,7 +200,7 @@ describe('one ledger for businesses in two time zones', () => {
     expect(await made.years(DOUALA)).toEqual([Y2026]);
   });
 
-  it.failing('does the same for a reversal', async () => {
+  it('does the same for a reversal', async () => {
     const made = await world();
     const reverse = async (scope: BusinessScope) => {
       const { journal } = await made.postManual(scope, '2026-03-15');
@@ -222,7 +219,7 @@ describe('one ledger for businesses in two time zones', () => {
     expect(await made.years(DOUALA)).toEqual([Y2026]);
   });
 
-  it.failing('does the same for opening balances', async () => {
+  it('does the same for opening balances', async () => {
     const made = await world();
     const post = (scope: BusinessScope) =>
       made.opening.postOpeningBalances({
@@ -253,70 +250,61 @@ describe('one ledger for businesses in two time zones', () => {
     expect(await made.years(DOUALA)).toEqual([Y2026]);
   });
 
-  it.failing(
-    'dates a contact’s opening balance on the business’s own today',
-    async () => {
-      const made = await world();
-      const post = (scope: BusinessScope) =>
-        made.inside(scope, () =>
-          made.forContacts.postOpeningBalance({
-            contactId: TEST_CONTACT_IDS.customer,
-            kind: 'customer',
-            collectiveAccountId: null,
-            amount: '150.00',
-            side: 'owed_to_us',
-            offsetAccountId: IDS.retained,
-            branchId: TEST_BRANCH_1,
-          }),
-        );
-      await post(DUBAI);
-      await post(DOUALA);
-      // The 1st of January in Dubai, whose year it opens; still the 31st in Douala.
-      expect(await made.journals(DUBAI)).toEqual(['OPENING 2027-01-01']);
-      expect(await made.years(DUBAI)).toEqual([Y2026, Y2027]);
-      expect(await made.journals(DOUALA)).toEqual(['OPENING 2026-12-31']);
-      expect(await made.years(DOUALA)).toEqual([Y2026]);
-    },
-  );
-
-  it.failing(
-    'dates a balance moved between accounts on the business’s own today',
-    async () => {
-      const made = await world();
-      const move = async (scope: BusinessScope) => {
-        await made.postManual(scope, '2026-03-15');
-        await made.inside(scope, () =>
-          made.forChart.reclassBalance({
-            fromAccountId: IDS.sales,
-            toAccountId: IDS.rent,
-            actorUserId: owner.userId,
-            idempotencyKey: 'core:account:test:takeover',
-          }),
-        );
-        return made.journals(scope);
-      };
-      expect(await move(DUBAI)).toContain('GENERAL 2027-01-01');
-      expect(await made.years(DUBAI)).toEqual([Y2026, Y2027]);
-      expect(await move(DOUALA)).toContain('GENERAL 2026-12-31');
-      expect(await made.years(DOUALA)).toEqual([Y2026]);
-    },
-  );
-
-  it.failing(
-    'refuses the posting, and stores nothing, when today cannot be told',
-    async () => {
-      const made = await world();
-      expect(await errorOf(() => made.postManual(NOWHERE, '2026-03-15'))).toBe(
-        'TEST_BUSINESS_NOT_FOUND',
+  it('dates a contact’s opening balance on the business’s own today', async () => {
+    const made = await world();
+    const post = (scope: BusinessScope) =>
+      made.inside(scope, () =>
+        made.forContacts.postOpeningBalance({
+          contactId: TEST_CONTACT_IDS.customer,
+          kind: 'customer',
+          collectiveAccountId: null,
+          amount: '150.00',
+          side: 'owed_to_us',
+          offsetAccountId: IDS.retained,
+          branchId: TEST_BRANCH_1,
+        }),
       );
-      expect(await made.journals(NOWHERE)).toEqual([]);
-      expect(await made.years(NOWHERE)).toEqual([Y2026]);
-      // The other businesses are not touched by it.
-      expect(
-        (await made.postManual(DUBAI, '2026-03-15')).journal.postingDate,
-      ).toBe('2026-03-15');
-    },
-  );
+    await post(DUBAI);
+    await post(DOUALA);
+    // The 1st of January in Dubai, whose year it opens; still the 31st in Douala.
+    expect(await made.journals(DUBAI)).toEqual(['OPENING 2027-01-01']);
+    expect(await made.years(DUBAI)).toEqual([Y2026, Y2027]);
+    expect(await made.journals(DOUALA)).toEqual(['OPENING 2026-12-31']);
+    expect(await made.years(DOUALA)).toEqual([Y2026]);
+  });
+
+  it('dates a balance moved between accounts on the business’s own today', async () => {
+    const made = await world();
+    const move = async (scope: BusinessScope) => {
+      await made.postManual(scope, '2026-03-15');
+      await made.inside(scope, () =>
+        made.forChart.reclassBalance({
+          fromAccountId: IDS.sales,
+          toAccountId: IDS.rent,
+          actorUserId: owner.userId,
+          idempotencyKey: 'core:account:test:takeover',
+        }),
+      );
+      return made.journals(scope);
+    };
+    expect(await move(DUBAI)).toContain('GENERAL 2027-01-01');
+    expect(await made.years(DUBAI)).toEqual([Y2026, Y2027]);
+    expect(await move(DOUALA)).toContain('GENERAL 2026-12-31');
+    expect(await made.years(DOUALA)).toEqual([Y2026]);
+  });
+
+  it('refuses the posting, and stores nothing, when today cannot be told', async () => {
+    const made = await world();
+    expect(await errorOf(() => made.postManual(NOWHERE, '2026-03-15'))).toBe(
+      'TEST_BUSINESS_NOT_FOUND',
+    );
+    expect(await made.journals(NOWHERE)).toEqual([]);
+    expect(await made.years(NOWHERE)).toEqual([Y2026]);
+    // The other businesses are not touched by it.
+    expect(
+      (await made.postManual(DUBAI, '2026-03-15')).journal.postingDate,
+    ).toBe('2026-03-15');
+  });
 });
 
 describe('what stays as it was', () => {
