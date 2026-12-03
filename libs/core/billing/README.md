@@ -3,10 +3,10 @@
 What a business pays. ⚑ Money path: tests are written and merged before the code. ADR 0046 has the
 pricing decisions, ADR 0047 the subscription ones and ADR 0048 the charge ones.
 
-| Lib                            | Runs on    | Holds                                                                                                                           |
-| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                                                             |
-| `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; `createCharging`: charges and payments; ports, in-memory storage |
+| Lib                            | Runs on    | Holds                                                                                                                                                                     |
+| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@hk/core/billing/domain`      | anywhere   | Price books, `priceQuote`, `prorate`, subscriptions                                                                                                                       |
+| `@hk/core/billing/application` | the server | `createBilling`: price books, quotes, starting a subscription; `createCharging`: charges and payments; `createChanges`: changing a subscription; ports, in-memory storage |
 
 ## A quote
 
@@ -90,7 +90,7 @@ const account = await charging.getAccount({ scope, actor }); // subscription, op
 
 ADR 0050 has the decisions.
 
-## Changing a subscription (the contract; the code follows)
+## Changing a subscription
 
 ```ts
 const changes = createChanges({ ...storage, claims, usage, trials, policy, charging, clock, newId, audit });
@@ -108,10 +108,8 @@ await changes.movePrices({ staff, scope, priceBookId, from }); // HK's staff, wi
   given back, and issued again.
 - **Cancelling cancels the open charges.** A payment that arrives afterwards becomes credit.
 
-ADR 0051 has the decisions. Until the implementation PR, every use case rejects with
-`BILLING_NOT_IMPLEMENTED`.
+ADR 0051 has the decisions.
 
 ## Still to come
 
-The code for changes to a subscription, then PostgreSQL storage. Then collecting the money through
-core/payments (plan row 7.1).
+PostgreSQL storage. Then collecting the money through core/payments (plan row 7.1).
