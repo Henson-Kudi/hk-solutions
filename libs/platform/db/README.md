@@ -119,6 +119,13 @@ const report = await runMigrations({
 - **A migration file must not contain `COMMIT` or `ROLLBACK`.**
 - Give it one connection (`Client`), not a pool.
 
+CI checks every pull request (`tools/scripts/check-migrations.mjs`):
+
+- a migration that is already merged was not changed, renamed or removed;
+- a new migration with `DROP` or `RENAME` in it has the `contract-migration` label.
+  `findContractStatements` finds those lines. It reports `ALTER COLUMN … DROP NOT NULL` too: it
+  asks once too often, never once too few.
+
 `readMigrationStatus` compares without changing anything. A service calls it when it starts and
 refuses to serve while `pending` is not empty.
 
