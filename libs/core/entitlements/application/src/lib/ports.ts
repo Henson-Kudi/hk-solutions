@@ -53,8 +53,13 @@ export interface StoredPolicy {
 }
 
 /**
- * HK's own policy, one for the whole platform. Calls run inside
- * EntitlementsUnitOfWork.system.
+ * HK's own policy, one for the whole platform. It belongs to no business.
+ *
+ * `savePolicy` runs inside EntitlementsUnitOfWork.system. `getPolicy` runs
+ * inside a unit of work of either kind (ADR 0056): a use case asked from
+ * inside another service's unit of work for a business reads the policy
+ * there, since a system unit of work cannot open inside it. Until the
+ * implementation PR, `getPolicy` too is refused outside `system`.
  */
 export interface PolicyStore {
   /** Null until staff set one: the default applies. */

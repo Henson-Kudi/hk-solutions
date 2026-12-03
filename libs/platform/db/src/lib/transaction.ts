@@ -147,5 +147,21 @@ export const requireSystemTransaction = (): Transaction => {
   return active.transaction;
 };
 
+/**
+ * The open transaction, of either kind. Throws when there is none.
+ *
+ * For a table that belongs to no business and has no tenant policy (HK's
+ * own settings), which a business's transaction may read as a system one
+ * may: one service asked from inside another's unit of work reads its
+ * settings there (ADR 0056). Never for a business's own table: that is
+ * `requireTenantTransaction`'s, which refuses a system transaction.
+ *
+ * THIS IS THE CONTRACT ONLY: it throws DB_NOT_IMPLEMENTED until the
+ * implementation PR, which makes its tests pass without changing them.
+ */
+export const requireOpenTransaction = (): Transaction => {
+  throw invariant('DB_NOT_IMPLEMENTED', 'Not built yet.');
+};
+
 /** True inside withTenantTransaction or withSystemTransaction. */
 export const isInTransaction = (): boolean => storage.getStore() !== undefined;
