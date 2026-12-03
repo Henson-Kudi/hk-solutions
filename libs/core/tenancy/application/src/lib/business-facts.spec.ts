@@ -17,6 +17,7 @@ import {
   createBusinessGate,
   createBusinessProfiles,
   createBusinessToday,
+  createLocationCounts,
   type BusinessGateAdapter,
   type BusinessProfilesAdapter,
 } from './business-facts';
@@ -300,6 +301,83 @@ describe('the business, as the other services of core need it', () => {
       expect(await codeOf(() => inside(nowhere, today))).toBe(
         TENANCY_ERRORS.BUSINESS_NOT_FOUND,
       );
+    });
+  });
+  describe('how many places a business uses, as billing counts them', () => {
+    const counter = () =>
+      createLocationCounts({
+        branches: store.branches,
+        warehouses: store.warehouses,
+        unitOfWork: store.unitOfWork,
+      });
+
+    it('counts the main branch of a new business, and no warehouse', async () => {
+      const { scope } = await create();
+      expect(await counter().counts(scope)).toEqual({
+        branches: 1,
+        warehouses: 0,
+      });
+    });
+
+    it('counts open branches and warehouses, and not archived ones', async () => {
+      const { scope, main } = await create();
+      await finishSetup(scope);
+      const second = await locations.createBranch({
+        scope,
+        actor: owner,
+        name: 'Second',
+        code: 'TWO',
+      });
+      const store1 = await locations.createWarehouse({
+        scope,
+        actor: owner,
+        branchId: main.id,
+        name: 'Main store',
+        code: 'W1',
+      });
+      await locations.createWarehouse({
+        scope,
+        actor: owner,
+        branchId: main.id,
+        name: 'Back store',
+        code: 'W2',
+      });
+      expect(await counter().counts(scope)).toEqual({
+        branches: 2,
+        warehouses: 2,
+      });
+
+      await locations.archiveWarehouse({
+        scope,
+        actor: owner,
+        warehouseId: store1.id,
+      });
+      await locations.archiveBranch({
+        scope,
+        actor: owner,
+        branchId: second.id,
+      });
+      expect(await counter().counts(scope)).toEqual({
+        branches: 1,
+        warehouses: 1,
+      });
+    });
+
+    it('counts each business by itself, and inside a unit of work too', async () => {
+      const shop = await create('Ada Shop');
+      const depot = await create('Ada Depot');
+      await finishSetup(depot.scope);
+      await locations.createBranch({
+        scope: depot.scope,
+        actor: owner,
+        name: 'Second',
+        code: 'TWO',
+      });
+      expect((await counter().counts(shop.scope)).branches).toBe(1);
+      expect(
+        (await inside(depot.scope, () => counter().counts(depot.scope)))
+          .branches,
+      ).toBe(2);
     });
   });
 });

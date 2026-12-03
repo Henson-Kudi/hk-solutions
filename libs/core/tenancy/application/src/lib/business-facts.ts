@@ -6,6 +6,8 @@ import type {
   BusinessPacks,
   BusinessRepository,
   BusinessScope,
+  TenancyUnitOfWork,
+  WarehouseRepository,
 } from './ports';
 
 /**
@@ -129,3 +131,35 @@ export const createBusinessToday = (
     return toLocalDate(clock.now(), business.timeZone);
   };
 };
+
+export interface LocationCountsOptions {
+  branches: Pick<BranchRepository, 'list'>;
+  warehouses: Pick<WarehouseRepository, 'list'>;
+  unitOfWork: Pick<TenancyUnitOfWork, 'tenant'>;
+}
+
+/**
+ * How many branches and warehouses a business uses, as billing counts
+ * them (ADR 0060): the open ones, its main branch included. An archived
+ * branch or warehouse is not counted.
+ *
+ * It has the shape of billing's `UsageReader`. Billing asks outside any
+ * unit of work; asked inside one for the same business, this joins it.
+ */
+export const createLocationCounts = (
+  options: LocationCountsOptions,
+): {
+  counts(
+    scope: BusinessScope,
+  ): Promise<{ branches: number; warehouses: number }>;
+} => ({
+  counts: (scope) =>
+    options.unitOfWork.tenant(scope, async () => ({
+      branches: (await options.branches.list()).filter(
+        (branch) => branch.status === 'active',
+      ).length,
+      warehouses: (await options.warehouses.list()).filter(
+        (warehouse) => warehouse.status === 'active',
+      ).length,
+    })),
+});
