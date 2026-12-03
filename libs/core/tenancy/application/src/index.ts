@@ -1,3 +1,4 @@
+export * from './lib/business-facts';
 export * from './lib/businesses';
 export * from './lib/conformance';
 export * from './lib/in-memory';
