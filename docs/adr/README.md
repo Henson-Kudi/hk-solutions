@@ -3,62 +3,63 @@
 An ADR records one decision that shapes the code: what was decided, why, and what it costs. Read
 these before proposing a change to how the repo is structured.
 
-| ADR                                                                | Title                                                                | Status                    |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------- |
-| [0001](./0001-architecture-baseline.md)                            | Architecture baseline                                                | Accepted                  |
-| [0002](./0002-hermes-compatible-test-target.md)                    | What "Hermes-compatible test target" means                           | Accepted                  |
-| [0003](./0003-platform-kernel-libraries.md)                        | Platform kernel libraries, and what NestJS 12 being ESM-only means   | Partly superseded by 0008 |
-| [0004](./0004-tenant-isolation-in-postgres.md)                     | How tenant isolation is enforced in PostgreSQL                       | Accepted                  |
-| [0005](./0005-idempotency-outbox-inbox.md)                         | Idempotency, outbox and inbox                                        | Accepted                  |
-| [0006](./0006-idempotency-over-http.md)                            | Idempotency over HTTP, route coverage and key cleanup                | Accepted                  |
-| [0007](./0007-internal-auth-tokens.md)                             | Internal authentication tokens                                       | Accepted                  |
-| [0008](./0008-redaction-and-test-support.md)                       | Redaction, and how test support is split                             | Accepted                  |
-| [0009](./0009-contracts.md)                                        | Contracts: products, permissions, events and sync                    | Accepted                  |
-| [0010](./0010-country-pack-kernel.md)                              | The country pack kernel                                              | Accepted                  |
-| [0011](./0011-cameroon-pack-and-system-roles.md)                   | The Cameroon pack, and a shared list of system roles                 | Accepted                  |
-| [0012](./0012-uae-pack-reverse-charge-and-shared-posting-rules.md) | The UAE pack, reverse charge, and shared posting rules               | Accepted                  |
-| [0013](./0013-audit-hash-chain.md)                                 | The audit hash chain, and how core libs are laid out                 | Accepted                  |
-| [0014](./0014-file-storage.md)                                     | File storage                                                         | Accepted                  |
-| [0015](./0015-comms-ports.md)                                      | Messaging ports for email, SMS and WhatsApp                          | Accepted                  |
-| [0016](./0016-identity-accounts.md)                                | Identity accounts, one-time codes and passwords                      | Accepted                  |
-| [0017](./0017-identity-sessions.md)                                | Sessions, token rotation and password lockout                        | Accepted                  |
-| [0018](./0018-identity-passkeys.md)                                | Passkeys                                                             | Accepted                  |
-| [0019](./0019-phone-number-validation.md)                          | Phone numbers are checked against their country's numbering          | Accepted                  |
-| [0020](./0020-identity-access.md)                                  | Access: roles, memberships and choosing a business                   | Accepted                  |
-| [0021](./0021-identity-invites.md)                                 | Invites                                                              | Accepted                  |
-| [0022](./0022-identity-approval-pin.md)                            | The approval PIN and step-up on a shared device                      | Accepted                  |
-| [0023](./0023-account-audit-trail.md)                              | An audit trail for accounts                                          | Accepted                  |
-| [0024](./0024-tenancy-accounts-and-businesses.md)                  | Tenancy: accounts and businesses                                     | Accepted                  |
-| [0025](./0025-tenancy-branches-and-warehouses.md)                  | Tenancy: branches and the register of warehouses                     | Accepted                  |
-| [0026](./0026-tenancy-settings.md)                                 | Tenancy: settings with branch overrides                              | Accepted                  |
-| [0027](./0027-chart-of-accounts-rules.md)                          | The rules of a chart of accounts                                     | Accepted                  |
-| [0028](./0028-chart-of-accounts-use-cases-and-storage.md)          | The chart of accounts: use cases and storage                         | Accepted                  |
-| [0029](./0029-ledger-rules.md)                                     | The rules of the ledger                                              | Partly superseded by 0053 |
-| [0030](./0030-ledger-use-cases-and-storage.md)                     | The ledger: use cases and storage                                    | Accepted                  |
-| [0031](./0031-ledger-reclass-and-revaluation.md)                   | The ledger: moving a balance, and revaluing foreign money            | Accepted                  |
-| [0032](./0032-core-reports.md)                                     | The core reports                                                     | Accepted                  |
-| [0033](./0033-contacts-and-auxiliary-accounts.md)                  | Contacts, and the auxiliary accounts of customers and suppliers      | Partly superseded by 0035 |
-| [0034](./0034-third-party-accounts-in-the-ledger.md)               | Customers' and suppliers' accounts in the ledger                     | Accepted                  |
-| [0035](./0035-opening-balances.md)                                 | Opening balances                                                     | Accepted                  |
-| [0036](./0036-catalog-units-and-categories.md)                     | The catalog: units of measure and categories                         | Accepted                  |
-| [0037](./0037-catalog-brands-and-attributes.md)                    | The catalog: brands, models and attributes                           | Accepted                  |
-| [0038](./0038-catalog-items.md)                                    | The catalog: items, codes, prices and packagings                     | Accepted                  |
-| [0039](./0039-catalog-variants-and-kits.md)                        | The catalog: variants and kits                                       | Accepted                  |
-| [0040](./0040-document-numbering.md)                               | Document numbering                                                   | Accepted                  |
-| [0041](./0041-document-layouts.md)                                 | Document layouts                                                     | Accepted                  |
-| [0042](./0042-document-share-links.md)                             | Sharing documents by link                                            | Accepted                  |
-| [0043](./0043-document-pdfs.md)                                    | Documents as PDFs, through Gotenberg                                 | Accepted                  |
-| [0044](./0044-sending-documents.md)                                | Sending documents to customers                                       | Accepted                  |
-| [0045](./0045-entitlements.md)                                     | Entitlements                                                         | Accepted                  |
-| [0046](./0046-pricing.md)                                          | Pricing: price books, quotes and the days left of a period           | Accepted                  |
-| [0047](./0047-subscriptions.md)                                    | Subscriptions: periods, renewals and changes                         | Accepted                  |
-| [0048](./0048-charges-and-credit.md)                               | Charges, payments and credit                                         | Accepted                  |
-| [0049](./0049-billing-price-books-and-starting.md)                 | Billing's use cases: price books, quotes and starting a subscription | Accepted                  |
-| [0050](./0050-billing-charges-and-payments.md)                     | Billing's use cases: a charge for a period, and what a payment does  | Accepted                  |
-| [0051](./0051-billing-changing-a-subscription.md)                  | Billing's use cases: changing a subscription                         | Accepted                  |
-| [0052](./0052-billing-on-postgresql.md)                            | Billing on PostgreSQL                                                | Accepted                  |
-| [0053](./0053-fiscal-years-opened-by-postings.md)                  | Fiscal years are opened by the postings that need them               | Accepted                  |
-| [0054](./0054-a-business-has-a-time-zone.md)                       | A business has a time zone                                           | Accepted                  |
+| ADR                                                                 | Title                                                                | Status                    |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------- |
+| [0001](./0001-architecture-baseline.md)                             | Architecture baseline                                                | Accepted                  |
+| [0002](./0002-hermes-compatible-test-target.md)                     | What "Hermes-compatible test target" means                           | Accepted                  |
+| [0003](./0003-platform-kernel-libraries.md)                         | Platform kernel libraries, and what NestJS 12 being ESM-only means   | Partly superseded by 0008 |
+| [0004](./0004-tenant-isolation-in-postgres.md)                      | How tenant isolation is enforced in PostgreSQL                       | Accepted                  |
+| [0005](./0005-idempotency-outbox-inbox.md)                          | Idempotency, outbox and inbox                                        | Accepted                  |
+| [0006](./0006-idempotency-over-http.md)                             | Idempotency over HTTP, route coverage and key cleanup                | Accepted                  |
+| [0007](./0007-internal-auth-tokens.md)                              | Internal authentication tokens                                       | Accepted                  |
+| [0008](./0008-redaction-and-test-support.md)                        | Redaction, and how test support is split                             | Accepted                  |
+| [0009](./0009-contracts.md)                                         | Contracts: products, permissions, events and sync                    | Accepted                  |
+| [0010](./0010-country-pack-kernel.md)                               | The country pack kernel                                              | Accepted                  |
+| [0011](./0011-cameroon-pack-and-system-roles.md)                    | The Cameroon pack, and a shared list of system roles                 | Accepted                  |
+| [0012](./0012-uae-pack-reverse-charge-and-shared-posting-rules.md)  | The UAE pack, reverse charge, and shared posting rules               | Accepted                  |
+| [0013](./0013-audit-hash-chain.md)                                  | The audit hash chain, and how core libs are laid out                 | Accepted                  |
+| [0014](./0014-file-storage.md)                                      | File storage                                                         | Accepted                  |
+| [0015](./0015-comms-ports.md)                                       | Messaging ports for email, SMS and WhatsApp                          | Accepted                  |
+| [0016](./0016-identity-accounts.md)                                 | Identity accounts, one-time codes and passwords                      | Accepted                  |
+| [0017](./0017-identity-sessions.md)                                 | Sessions, token rotation and password lockout                        | Accepted                  |
+| [0018](./0018-identity-passkeys.md)                                 | Passkeys                                                             | Accepted                  |
+| [0019](./0019-phone-number-validation.md)                           | Phone numbers are checked against their country's numbering          | Accepted                  |
+| [0020](./0020-identity-access.md)                                   | Access: roles, memberships and choosing a business                   | Accepted                  |
+| [0021](./0021-identity-invites.md)                                  | Invites                                                              | Accepted                  |
+| [0022](./0022-identity-approval-pin.md)                             | The approval PIN and step-up on a shared device                      | Accepted                  |
+| [0023](./0023-account-audit-trail.md)                               | An audit trail for accounts                                          | Accepted                  |
+| [0024](./0024-tenancy-accounts-and-businesses.md)                   | Tenancy: accounts and businesses                                     | Accepted                  |
+| [0025](./0025-tenancy-branches-and-warehouses.md)                   | Tenancy: branches and the register of warehouses                     | Accepted                  |
+| [0026](./0026-tenancy-settings.md)                                  | Tenancy: settings with branch overrides                              | Accepted                  |
+| [0027](./0027-chart-of-accounts-rules.md)                           | The rules of a chart of accounts                                     | Accepted                  |
+| [0028](./0028-chart-of-accounts-use-cases-and-storage.md)           | The chart of accounts: use cases and storage                         | Accepted                  |
+| [0029](./0029-ledger-rules.md)                                      | The rules of the ledger                                              | Partly superseded by 0053 |
+| [0030](./0030-ledger-use-cases-and-storage.md)                      | The ledger: use cases and storage                                    | Accepted                  |
+| [0031](./0031-ledger-reclass-and-revaluation.md)                    | The ledger: moving a balance, and revaluing foreign money            | Accepted                  |
+| [0032](./0032-core-reports.md)                                      | The core reports                                                     | Accepted                  |
+| [0033](./0033-contacts-and-auxiliary-accounts.md)                   | Contacts, and the auxiliary accounts of customers and suppliers      | Partly superseded by 0035 |
+| [0034](./0034-third-party-accounts-in-the-ledger.md)                | Customers' and suppliers' accounts in the ledger                     | Accepted                  |
+| [0035](./0035-opening-balances.md)                                  | Opening balances                                                     | Accepted                  |
+| [0036](./0036-catalog-units-and-categories.md)                      | The catalog: units of measure and categories                         | Accepted                  |
+| [0037](./0037-catalog-brands-and-attributes.md)                     | The catalog: brands, models and attributes                           | Accepted                  |
+| [0038](./0038-catalog-items.md)                                     | The catalog: items, codes, prices and packagings                     | Accepted                  |
+| [0039](./0039-catalog-variants-and-kits.md)                         | The catalog: variants and kits                                       | Accepted                  |
+| [0040](./0040-document-numbering.md)                                | Document numbering                                                   | Accepted                  |
+| [0041](./0041-document-layouts.md)                                  | Document layouts                                                     | Accepted                  |
+| [0042](./0042-document-share-links.md)                              | Sharing documents by link                                            | Accepted                  |
+| [0043](./0043-document-pdfs.md)                                     | Documents as PDFs, through Gotenberg                                 | Accepted                  |
+| [0044](./0044-sending-documents.md)                                 | Sending documents to customers                                       | Accepted                  |
+| [0045](./0045-entitlements.md)                                      | Entitlements                                                         | Accepted                  |
+| [0046](./0046-pricing.md)                                           | Pricing: price books, quotes and the days left of a period           | Accepted                  |
+| [0047](./0047-subscriptions.md)                                     | Subscriptions: periods, renewals and changes                         | Accepted                  |
+| [0048](./0048-charges-and-credit.md)                                | Charges, payments and credit                                         | Accepted                  |
+| [0049](./0049-billing-price-books-and-starting.md)                  | Billing's use cases: price books, quotes and starting a subscription | Accepted                  |
+| [0050](./0050-billing-charges-and-payments.md)                      | Billing's use cases: a charge for a period, and what a payment does  | Accepted                  |
+| [0051](./0051-billing-changing-a-subscription.md)                   | Billing's use cases: changing a subscription                         | Accepted                  |
+| [0052](./0052-billing-on-postgresql.md)                             | Billing on PostgreSQL                                                | Accepted                  |
+| [0053](./0053-fiscal-years-opened-by-postings.md)                   | Fiscal years are opened by the postings that need them               | Accepted                  |
+| [0054](./0054-a-business-has-a-time-zone.md)                        | A business has a time zone                                           | Accepted                  |
+| [0056](./0056-entitlements-inside-another-services-unit-of-work.md) | Entitlements can be asked from inside another service's unit of work | Accepted                  |
 
 ## Adding one
 

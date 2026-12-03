@@ -22,6 +22,7 @@ import {
 } from './tenant-context';
 import {
   isInTransaction,
+  requireOpenTransaction,
   requireSystemTransaction,
   requireTenantTransaction,
 } from './transaction';
@@ -135,6 +136,14 @@ describe('transactions, without a database', () => {
     expect(isInTransaction()).toBe(false);
     expect(code(requireTenantTransaction)).toBe('TRANSACTION_MISSING');
     expect(code(requireSystemTransaction)).toBe('TRANSACTION_MISSING');
+  });
+});
+
+describe('the open transaction of either kind, without a database', () => {
+  // Written before the code (ADR 0056): `it.failing` until the
+  // implementation PR, which turns it into `it` and changes nothing else.
+  it.failing('is missing by default, like the others', () => {
+    expect(code(requireOpenTransaction)).toBe('TRANSACTION_MISSING');
   });
 });
 

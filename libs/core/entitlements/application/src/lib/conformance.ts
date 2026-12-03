@@ -228,6 +228,49 @@ export const claimRepositoryConformance: readonly EntitlementsCase[] = [
   },
 ];
 
+/**
+ * The policy inside a business's unit of work (ADR 0056). Apart from
+ * policyStoreConformance until every storage passes it.
+ */
+export const policyInsideABusinessConformance: readonly EntitlementsCase[] = [
+  {
+    name: 'the policy is read inside a business’s unit of work as it is outside one, and saved only outside',
+    run: async ({ policies, unitOfWork }) => {
+      expectEqual(
+        await unitOfWork.tenant(A, () => policies.getPolicy()),
+        null,
+        'none yet',
+      );
+      const saved = await unitOfWork.system(() =>
+        policies.savePolicy({ graceDays: 14, readOnlyDays: 60 }, 0),
+      );
+      expectEqual(
+        await unitOfWork.tenant(A, () => policies.getPolicy()),
+        saved,
+        'inside a business',
+      );
+      expectEqual(
+        await unitOfWork.system(() => policies.getPolicy()),
+        saved,
+        'outside any business',
+      );
+      // Saving stays HK's own act, outside any business.
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, () =>
+            policies.savePolicy({ graceDays: 3, readOnlyDays: 90 }, 1),
+          ),
+        'TRANSACTION_MISSING',
+      );
+      expectEqual(
+        await unitOfWork.system(() => policies.getPolicy()),
+        saved,
+        'unchanged',
+      );
+    },
+  },
+];
+
 export const policyStoreConformance: readonly EntitlementsCase[] = [
   {
     name: 'has no policy until one is saved, then keeps it at version 1, then 2',
