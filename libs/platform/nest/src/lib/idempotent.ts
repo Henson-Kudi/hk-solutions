@@ -46,8 +46,23 @@ export const IDEMPOTENCY_EXEMPT_METADATA = 'hk:idempotency-exempt';
  *
  * "The same request" means the same HTTP method, route, path parameters,
  * query and body.
+ *
+ * With `{ transactions: 'own' }` the handler opens its own transactions:
+ * for a use case that reads and writes in several, one after the other.
+ * Nothing is open around it, its response is stored once it has returned,
+ * and it must be safe to run twice (decided on 2026-12-04, ADR 0065).
+ * NOT BUILT YET: the option is accepted and changes nothing. Its
+ * failure-path tests are merged first (idempotent-own-transactions.spec.ts).
  */
-export const Idempotent = (): MethodDecorator =>
+export interface IdempotentOptions {
+  /**
+   * 'one' (the default): the handler runs inside the one transaction that
+   * also records the key. 'own': the handler opens its own.
+   */
+  transactions?: 'one' | 'own';
+}
+
+export const Idempotent = (_options: IdempotentOptions = {}): MethodDecorator =>
   SetMetadata(IDEMPOTENT_METADATA, true);
 
 /**

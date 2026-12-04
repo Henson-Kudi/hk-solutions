@@ -121,6 +121,17 @@ export type IdempotentHandler = (
   transaction: Transaction,
 ) => Promise<IdempotentResponse>;
 
+/**
+ * A handler that opens its own transactions: a use case that reads and
+ * writes in several, one after the other. Nothing is open around it.
+ *
+ * Its work and "this key is done" are therefore not saved together. If the
+ * server stops between the two, a retry runs the handler again, so the
+ * handler must be safe to run twice: the second time it finds its work done
+ * and says so.
+ */
+export type OwnTransactionsHandler = () => Promise<IdempotentResponse>;
+
 export interface IdempotencyOptions {
   database: Database;
   table: IdempotencyKeysTable;
@@ -153,6 +164,32 @@ export interface Idempotency {
   execute(
     call: IdempotentCall,
     handler: IdempotentHandler,
+  ): Promise<IdempotentResult>;
+
+  /**
+   * Executes `handler` once per key, with no transaction around it: for a
+   * handler that opens its own (decided on 2026-12-04, ADR 0065).
+   *
+   * The key is checked and claimed exactly as by `execute`. What differs:
+   *
+   * - The handler runs with no transaction open. What it commits stays
+   *   committed whatever happens after.
+   * - Its response is stored once it has returned, in a statement of its
+   *   own.
+   * - The handler throws: the key is released, so the request can be tried
+   *   again at once. What the handler had already committed is not undone.
+   * - The server stops after the handler's work and before its response is
+   *   stored: the key stays taken until its lease ends, then a retry runs
+   *   the handler again.
+   * - An attempt that outlived its lease and was taken over is told
+   *   LEASE_LOST (409) when it returns. Its work is not undone either.
+   *
+   * NOT BUILT YET. Its failure-path tests are merged first
+   * (idempotency-own-transactions.spec.ts).
+   */
+  executeWithOwnTransactions(
+    call: IdempotentCall,
+    handler: OwnTransactionsHandler,
   ): Promise<IdempotentResult>;
 }
 
@@ -402,5 +439,10 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     }
   };
 
-  return { execute };
+  const executeWithOwnTransactions: Idempotency['executeWithOwnTransactions'] =
+    async () => {
+      throw new Error('executeWithOwnTransactions is not built yet.');
+    };
+
+  return { execute, executeWithOwnTransactions };
 };
