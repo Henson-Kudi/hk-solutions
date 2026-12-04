@@ -2,8 +2,14 @@
 
 Core's HTTP server (ADR 0065). It puts core together with `@hk/core/assembly` and serves it.
 
-It has no route of its own yet: this is the frame every route of core will sit in. The routes
-come service by service (plan row 3.11).
+Its routes come service by service (plan row 3.11). So far:
+
+| Route                                  | For                 | What                                    |
+| -------------------------------------- | ------------------- | --------------------------------------- |
+| `POST /internal/sessions/authenticate` | the gateway's token | Whose session is this? (ADR 0067)       |
+| `POST /internal/admissions`            | the gateway's token | May this request go through? (ADR 0067) |
+| `GET /health/live`, `/health/ready`    | anyone, not routed  | Alive, and ready                        |
+| `GET /metrics`                         | anyone, not routed  | Prometheus                              |
 
 ## Running it
 
@@ -40,6 +46,8 @@ A missing or bad variable stops the start, with one log line that names it and n
 3. **A write runs once** (ADR 0006), or its route says why it needs no key. A write route that
    says neither does not run.
 4. **Errors as problem details.** The caller gets a code; what went wrong inside stays in the log.
+   A session that is not live is a 401 and a product the business lacks is a 402
+   (`src/app/refusal-status.ts`); every other refusal has the status of its kind.
 
 **Only two things are open without a token:** `/health/*` and `/metrics`. The gateway does not
 route them.

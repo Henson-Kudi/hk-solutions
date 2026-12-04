@@ -1,4 +1,6 @@
+import { GATEWAY_SCOPES, GATEWAY_SERVICE } from '@hk/contracts/core-api';
 import { assembleCore } from '@hk/core/assembly';
+import type { MessengerOptions } from '@hk/core/comms/application';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
@@ -35,6 +37,8 @@ export interface CoreSettings {
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
   serviceScopes: Readonly<Record<string, readonly string[]>>;
+  /** How messages leave: one sender per channel the deployment has. */
+  senders: MessengerOptions;
   billingSettings: {
     priceMoveNoticeDays: number;
     renewalLeadDays: number;
@@ -52,9 +56,12 @@ export const settingsFrom = (
   otpSecret: secretBytes(config.IDENTITY_OTP_SECRET),
   appName: config.APP_NAME,
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
-  // No service may ask core for anything yet. Each scope is added here with
-  // the route that needs it.
-  serviceScopes: {},
+  // Each scope is added here with the route that needs it.
+  serviceScopes: {
+    [GATEWAY_SERVICE]: Object.values(GATEWAY_SCOPES),
+  },
+  // No channel yet: the providers that send messages are not written.
+  senders: {},
   billingSettings: {
     priceMoveNoticeDays: config.BILLING_PRICE_MOVE_NOTICE_DAYS,
     renewalLeadDays: config.BILLING_RENEWAL_LEAD_DAYS,
@@ -85,8 +92,7 @@ export const createCoreParts = (
     clock: systemClock,
     newId: createUuidV7Generator(),
     identity: { otpSecret: settings.otpSecret, appName: settings.appName },
-    // No channel yet: the providers that send messages are not written.
-    senders: {},
+    senders: settings.senders,
     billingSettings: settings.billingSettings,
   });
 

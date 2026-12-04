@@ -46,8 +46,10 @@ import {
   createAccess,
   createAccounts,
   createMemberCounts,
+  createSessions,
   type AccessService,
   type Accounts,
+  type Sessions,
 } from '@hk/core/identity/application';
 import {
   PgMembershipDirectory,
@@ -59,6 +61,7 @@ import {
   PgUserRepository,
   createArgon2idPasswordHasher,
   createHmacOtpCodec,
+  createNodeTokenCodec,
   createPgAccessUnitOfWork,
   createPgIdentityUnitOfWork,
   type Argon2idParameters,
@@ -141,6 +144,8 @@ export interface AssembleCoreOptions {
 export interface Core {
   /** Identity: signing up and proving who one is. */
   accounts: Accounts;
+  /** Identity: signing in, and whose a token is. */
+  sessions: Sessions;
   /** Identity: who may do what in which business. */
   access: AccessService;
   businesses: BusinessesService;
@@ -183,7 +188,9 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
 
   // Identity.
   const users = new PgUserRepository(tables);
-  const accounts = createAccounts({
+  // What signing up and signing in are both made from: one person, one
+  // password, one code, whichever of the two they come through.
+  const identityParts = {
     users,
     otps: new PgOtpRepository(tables),
     sessions: new PgSessionRepository(tables),
@@ -197,6 +204,11 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     clock,
     newId,
     appName: options.identity.appName,
+  };
+  const accounts = createAccounts(identityParts);
+  const sessions = createSessions({
+    ...identityParts,
+    tokenCodec: createNodeTokenCodec(),
   });
   const memberships = new PgMembershipRepository(tables);
   const accessUnitOfWork = createPgAccessUnitOfWork(database);
@@ -332,6 +344,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
 
   return {
     accounts,
+    sessions,
     access,
     businesses,
     locations,

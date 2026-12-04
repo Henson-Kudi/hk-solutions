@@ -53,9 +53,16 @@ describe('what a deployment decides, handed to the parts', () => {
     expect(settings.trustedIssuers).toEqual({ gateway: [KEY] });
   });
 
-  it('lets no service ask for anything yet', () => {
+  it('lets the gateway ask its two questions, and no other service ask anything', () => {
     // A scope is added with the route that needs it.
-    expect(settings.serviceScopes).toEqual({});
+    expect(settings.serviceScopes).toEqual({
+      gateway: ['identity.sessions:authenticate', 'core.admissions:check'],
+    });
+  });
+
+  it('has no way to send a message yet', () => {
+    // No provider of SMS, email or WhatsApp is written.
+    expect(settings.senders).toEqual({});
   });
 
   it("takes each of HK's billing settings from its own variable", () => {

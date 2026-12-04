@@ -3,8 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { CORE_GATEWAY_ROUTES, GATEWAY_SCOPES } from '@hk/contracts/core-api';
 import { loadMigrations, runMigrations } from '@hk/platform/db';
-import { generateEs256KeyPair } from '@hk/platform/internal-auth';
+import {
+  createTokenSigner,
+  generateEs256KeyPair,
+  type TokenSigner,
+} from '@hk/platform/internal-auth';
 import {
   createScratchDatabase,
   packagesMissingFrom,
@@ -161,6 +166,8 @@ describeWithPostgres('the built server on PostgreSQL', () => {
   let scratch: ScratchDatabase;
   let running: Running | undefined;
   let environment: Record<string, string>;
+  /** Signs as the gateway, whose key the server is given. */
+  let gateway: TokenSigner;
 
   const listening = async (server: Running): Promise<string> => {
     const port = (): unknown =>
@@ -175,7 +182,9 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       prefix: 'core_built',
       setup: BOOTSTRAP,
     });
-    const { publicJwk } = await generateEs256KeyPair('gateway-spec');
+    const { publicJwk, privateJwk } =
+      await generateEs256KeyPair('gateway-spec');
+    gateway = createTokenSigner({ issuer: 'gateway', privateJwk });
     environment = {
       DATABASE_URL: scratch.url,
       IDENTITY_OTP_SECRET: randomBytes(32).toString('base64'),
@@ -251,6 +260,32 @@ describeWithPostgres('the built server on PostgreSQL', () => {
     expect(nothing.headers.get('content-type')).toContain(
       'application/problem+json',
     );
+
+    // A route of core, through the guard, both interceptors and into a use
+    // case: asked by the gateway whose a token is that is nobody's.
+    const whose = (authorization?: string): Promise<Response> =>
+      fetch(`${url}${CORE_GATEWAY_ROUTES.authenticateSession}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(authorization ? { authorization } : {}),
+        },
+        body: JSON.stringify({ accessToken: 'hka_not-a-session-of-anyone' }),
+      });
+    const asked = await whose(
+      `Bearer ${await gateway.serviceToken({
+        audience: 'core',
+        scopes: [GATEWAY_SCOPES.authenticateSession],
+      })}`,
+    );
+    const unasked = await whose();
+
+    expect(asked.status).toBe(401);
+    expect(await asked.json()).toMatchObject({
+      code: 'IDENTITY_SESSION_INVALID',
+    });
+    expect(unasked.status).toBe(401);
+    expect(await unasked.json()).toMatchObject({ code: 'UNAUTHENTICATED' });
 
     // Nothing it wrote is an error, and no line holds the database URL.
     expect(running.lines().filter((line) => line['level'] === 'error')).toEqual(

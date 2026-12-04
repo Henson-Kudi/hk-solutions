@@ -1,0 +1,62 @@
+import { ENTITLEMENT_ERRORS } from '@hk/core/entitlements/domain';
+import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
+import { AppError } from '@hk/platform/errors';
+import { isDomainError } from '@hk/platform/universal';
+import {
+  Injectable,
+  type CallHandler,
+  type ExecutionContext,
+  type NestInterceptor,
+} from '@nestjs/common';
+import { catchError, throwError, type Observable } from 'rxjs';
+
+/**
+ * The refusals of core whose HTTP status is not the one their kind gives.
+ *
+ * A refusal of the business has a kind (not found, conflict, forbidden …),
+ * and the kind decides the status. Two answers have no kind of their own:
+ *
+ * - 401 "say who you are again": a session that is not live, a wrong
+ *   password (ADR 0017). The gateway tells its client to sign in again.
+ * - 402 "the business does not have this": a product that is not enabled,
+ *   or is read-only (ADR 0045).
+ *
+ * Every other refusal keeps the status of its kind.
+ */
+export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
+  [IDENTITY_ERRORS.SESSION_INVALID]: 401,
+  [IDENTITY_ERRORS.CREDENTIALS_INVALID]: 401,
+  [ENTITLEMENT_ERRORS.PRODUCT_NOT_ENABLED]: 402,
+  [ENTITLEMENT_ERRORS.PRODUCT_READ_ONLY]: 402,
+};
+
+/** The same refusal, with the status it has over HTTP. Anything else is returned as it is. */
+export const withStatusOfRefusal = (error: unknown): unknown => {
+  if (!isDomainError(error)) {
+    return error;
+  }
+  const status = STATUS_OF_REFUSAL[error.code];
+  return status === undefined
+    ? error
+    : new AppError(error.code, status, error.message, {
+        details: error.details,
+        cause: error,
+      });
+};
+
+/** Installed for every route of core. */
+@Injectable()
+export class RefusalStatusInterceptor implements NestInterceptor {
+  intercept(
+    _context: ExecutionContext,
+    next: CallHandler,
+  ): Observable<unknown> {
+    return next
+      .handle()
+      .pipe(
+        catchError((error: unknown) =>
+          throwError(() => withStatusOfRefusal(error)),
+        ),
+      );
+  }
+}
