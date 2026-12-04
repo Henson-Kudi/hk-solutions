@@ -1,124 +1,28 @@
 import { randomBytes } from 'node:crypto';
-import {
-  createAccountLedger,
-  createLedger,
-  createPackLedgerProfiles,
-  type LedgerService,
-} from '@hk/core/ledger/application';
-import {
-  createChartOfAccounts,
-  createChartReader,
-  createPackChartProfiles,
-  type ChartOfAccountsService,
-} from '@hk/core/accounts/application';
 import { accountWithRole, type Account } from '@hk/core/accounts/domain';
-import {
-  PgAccountRepository,
-  accountsTables,
-  createPgAccountsUnitOfWork,
-  type AccountsTables,
-} from '@hk/core/accounts/infra-pg';
+import { assembleCore, type Core } from '@hk/core/assembly';
 import {
   BILLING_STAFF_PERMISSIONS,
   createBilling,
   createCharging,
-  createUsageReader,
   type BillingService,
   type ChargingService,
   type StoredCharge,
-  type UsageReader,
 } from '@hk/core/billing/application';
 import { AE_BOOK, CM_BOOK, type PriceBook } from '@hk/core/billing/domain';
-import {
-  PgChargeRepository,
-  PgCreditLedger,
-  PgPaymentLog,
-  PgPriceBookStore,
-  PgSubscriptionRepository,
-  billingTables,
-  createPgBillingUnitOfWork,
-  type BillingTables,
-} from '@hk/core/billing/infra-pg';
 import {
   createFakeEmailSender,
   createFakeSmsSender,
   createFakeWhatsAppSender,
-  createMessenger,
 } from '@hk/core/comms/application';
-import {
-  createBillingEntitlements,
-  createBillingPolicy,
-  createEntitlements,
-  type EntitlementsService,
-} from '@hk/core/entitlements/application';
 import { addDays } from '@hk/core/entitlements/domain';
-import {
-  PgClaimRepository,
-  PgPolicyStore,
-  createPgEntitlementsUnitOfWork,
-  entitlementsTables,
-  type EntitlementsTables,
-} from '@hk/core/entitlements/infra-pg';
-import {
-  createAccess,
-  createAccounts,
-  createMemberCounts,
-  type AccessService,
-  type Accounts,
-} from '@hk/core/identity/application';
-import {
-  PgMembershipDirectory,
-  PgMembershipRepository,
-  PgOtpRepository,
-  PgPasswordAttemptsRepository,
-  PgRoleRepository,
-  PgSessionRepository,
-  PgUserRepository,
-  accessTables,
-  createArgon2idPasswordHasher,
-  createHmacOtpCodec,
-  createPgAccessUnitOfWork,
-  createPgIdentityUnitOfWork,
-  identityTables,
-  type AccessTables,
-  type IdentityTables,
-} from '@hk/core/identity/infra-pg';
-import {
-  PgLedgerRepository,
-  createPgLedgerUnitOfWork,
-  ledgerIntegrityStatements,
-  ledgerTables,
-  type LedgerTables,
-} from '@hk/core/ledger/infra-pg';
-import {
-  createOnboarding,
-  type OnboardingService,
-} from '@hk/core/onboarding/application';
-import {
-  createBusinessGate,
-  createBusinessProfiles,
-  createBusinessToday,
-  createBusinesses,
-  createLocationCounts,
-  createLocations,
-  type BusinessesService,
-  type LocationsService,
-} from '@hk/core/tenancy/application';
-import {
-  PgBranchRepository,
-  PgBusinessRepository,
-  PgTenantRepository,
-  PgWarehouseRepository,
-  createPgTenancyUnitOfWork,
-  tenancyTables,
-  type TenancyTables,
-} from '@hk/core/tenancy/infra-pg';
+import { ledgerIntegrityStatements } from '@hk/core/ledger/infra-pg';
+import { coreTables, type CoreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
 import { createPackRegistry, type CountryPack } from '@hk/country-packs/kernel';
 import {
   createDatabase,
-  requireTenantContext,
   runWithTenantContext,
   withTenantTransaction,
   type Database,
@@ -138,9 +42,9 @@ import {
 /**
  * From a person who signs up to a business on trial, for Cameroon and for
  * the UAE (plan row 3.10): identity, tenancy, the chart of accounts, the
- * ledger, entitlements, billing and onboarding, wired to one another as
- * the server will wire them, on one PostgreSQL database, with each
- * country's real pack.
+ * ledger, entitlements, billing and onboarding, put together as the
+ * server puts them together (@hk/core/assembly), on one PostgreSQL
+ * database, with each country's real pack.
  *
  * This is where a claim one service makes about another is tested with
  * the other service really there (ADR 0056). Nothing stands in for a
@@ -165,14 +69,6 @@ const PASSWORD = 'Sunrise42-blue'; // gitleaks:allow (made up for the tests)
  * the one that holds its own today (ADR 0055).
  */
 const START = '2026-12-31T23:30:00.000Z';
-
-type Tables = IdentityTables &
-  AccessTables &
-  TenancyTables &
-  AccountsTables &
-  LedgerTables &
-  EntitlementsTables &
-  BillingTables;
 
 interface Scope {
   tenantId: string;
@@ -251,27 +147,26 @@ describe('test setup', () => {
 });
 
 describeWithPostgres('from sign-up to a business on trial', () => {
-  let schema: TestSchema<Tables>;
+  let schema: TestSchema<CoreTables>;
   let database: Database;
   let clock: FixedClock;
   let sms: ReturnType<typeof createFakeSmsSender>;
   let email: ReturnType<typeof createFakeEmailSender>;
 
-  let accounts: Accounts;
-  let access: AccessService;
-  let businesses: BusinessesService;
-  let chart: ChartOfAccountsService;
-  let ledger: LedgerService;
-  let entitlements: EntitlementsService;
-  let billing: BillingService;
-  let onboarding: OnboardingService;
+  let accounts: Core['accounts'];
+  let access: Core['access'];
+  let chart: Core['chart'];
+  let ledger: Core['ledger'];
+  let entitlements: Core['entitlements'];
+  let billing: Core['billing'];
+  let onboarding: Core['onboarding'];
   /** Billing with a store that cannot save a subscription. */
   let brokenBilling: BillingService;
-  let charging: ChargingService;
+  let charging: Core['charging'];
   /** Charging on a server that stops right after the claims are written. */
   let stoppingCharging: ChargingService;
-  let usage: UsageReader;
-  let locations: LocationsService;
+  let usage: Core['usage'];
+  let locations: Core['locations'];
 
   let people = 0;
 
@@ -356,15 +251,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
     schema = await createTestSchema({
       adminUrl: adminUrl as string,
       prefix: 'journey',
-      define: (pgSchema) => ({
-        ...identityTables(pgSchema),
-        ...accessTables(pgSchema),
-        ...tenancyTables(pgSchema),
-        ...accountsTables(pgSchema),
-        ...ledgerTables(pgSchema),
-        ...entitlementsTables(pgSchema),
-        ...billingTables(pgSchema),
-      }),
+      // Every table of core, as the server has them.
+      define: (pgSchema) => coreTables(pgSchema),
     });
     for (const statement of ledgerIntegrityStatements({
       schema: schema.name,
@@ -379,209 +267,64 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       maxConnections: 12,
     });
 
-    const tables = schema.tables;
     clock = new FixedClock(START);
-    const now = { now: () => clock.now().toISOString() };
     const newId = createUuidV7Generator();
-    const packs = createPackRegistry([cmPack, aePack]);
     sms = createFakeSmsSender(clock);
     email = createFakeEmailSender(clock);
 
-    // Entitlements: asked by identity and by billing, inside their units of work.
-    const entitlementsStorage = {
-      claims: new PgClaimRepository(tables),
-      policies: new PgPolicyStore(tables),
-      unitOfWork: createPgEntitlementsUnitOfWork(database),
-    };
-    entitlements = createEntitlements({
-      ...entitlementsStorage,
-      clock: now,
-      newId,
-    });
-
-    // Identity.
-    const users = new PgUserRepository(tables);
-    accounts = createAccounts({
-      users,
-      otps: new PgOtpRepository(tables),
-      sessions: new PgSessionRepository(tables),
-      passwordAttempts: new PgPasswordAttemptsRepository(tables),
-      unitOfWork: createPgIdentityUnitOfWork(database),
-      passwordHasher: createArgon2idPasswordHasher({
-        memoryKiB: 64,
-        passes: 2,
-        parallelism: 1,
-      }),
-      otpCodec: createHmacOtpCodec(randomBytes(32)),
-      messenger: createMessenger({
-        sms,
-        email,
-        whatsapp: createFakeWhatsAppSender(clock),
-      }),
+    const core = assembleCore({
+      database,
+      tables: schema.tables,
+      packs: createPackRegistry([cmPack, aePack]),
       clock,
       newId,
-      appName: 'HK',
+      identity: {
+        otpSecret: randomBytes(32),
+        // Quick to hash: these tests are not about how hard a password is.
+        passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
+        appName: 'HK',
+      },
+      senders: { sms, email, whatsapp: createFakeWhatsAppSender(clock) },
+      billingSettings: {
+        priceMoveNoticeDays: 30,
+        renewalLeadDays: 7,
+        chargeValidDays: 7,
+      },
     });
-    const membershipRows = new PgMembershipRepository(tables);
-    const accessUnitOfWork = createPgAccessUnitOfWork(database);
-    access = createAccess({
-      users,
-      roles: new PgRoleRepository(tables),
-      memberships: membershipRows,
-      directory: new PgMembershipDirectory(tables),
-      unitOfWork: accessUnitOfWork,
-      entitlements,
-      clock,
-      newId,
-    });
-
-    // Tenancy, and what it answers the others.
-    const businessRows = new PgBusinessRepository(tables);
-    const branchRows = new PgBranchRepository(tables);
-    const warehouseRows = new PgWarehouseRepository(tables);
-    const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
-    locations = createLocations({
-      businesses: businessRows,
-      branches: branchRows,
-      warehouses: warehouseRows,
-      unitOfWork: tenancyUnitOfWork,
-      clock,
-      newId,
-    });
-    businesses = createBusinesses({
-      tenants: new PgTenantRepository(tables),
-      businesses: businessRows,
-      branches: branchRows,
-      unitOfWork: tenancyUnitOfWork,
-      packs,
+    ({
+      accounts,
       access,
-      clock,
-      newId,
-    });
-    const gate = createBusinessGate({
-      businesses: businessRows,
-      branches: branchRows,
-    });
-    const business = createBusinessProfiles({
-      businesses: businessRows,
-      packs,
-    });
-
-    // The chart of accounts and the ledger. Today is each business's own (ADR 0059).
-    const today = createBusinessToday({ businesses: businessRows, clock });
-    const accountRows = new PgAccountRepository(tables);
-    const ledgerRows = new PgLedgerRepository(tables, newId);
-    const chartReader = createChartReader(accountRows);
-    const ledgerProfiles = createPackLedgerProfiles({ business, packs });
-    chart = createChartOfAccounts({
-      accounts: accountRows,
-      ledger: createAccountLedger({
-        ledger: ledgerRows,
-        chart: chartReader,
-        profiles: ledgerProfiles,
-        newId,
-        today,
-      }),
-      profiles: createPackChartProfiles({
-        business,
-        packs,
-        enabledProducts: () => {
-          const { tenantId, businessId } = requireTenantContext();
-          return entitlements.enabledProducts({ tenantId, businessId });
-        },
-      }),
-      gate,
-      unitOfWork: createPgAccountsUnitOfWork(database),
-      newId,
-    });
-    ledger = createLedger({
-      ledger: ledgerRows,
-      chart: chartReader,
-      profiles: ledgerProfiles,
-      gate,
-      unitOfWork: createPgLedgerUnitOfWork(database),
-      newId,
-      today,
-    });
-
-    // Billing, with entitlements behind its two ports.
-    const billingStorage = {
-      priceBooks: new PgPriceBookStore(tables),
-      subscriptions: new PgSubscriptionRepository(tables),
-      unitOfWork: createPgBillingUnitOfWork(database),
-    };
-    // What a business uses: identity counts users, tenancy its places (ADR 0060).
-    usage = createUsageReader([
-      createMemberCounts({
-        memberships: membershipRows,
-        unitOfWork: accessUnitOfWork,
-      }),
-      createLocationCounts({
-        branches: branchRows,
-        warehouses: warehouseRows,
-        unitOfWork: tenancyUnitOfWork,
-      }),
-    ]);
-    const forBilling = createBillingEntitlements({
+      chart,
+      ledger,
       entitlements,
-      ...entitlementsStorage,
-    });
-    const billingParts = {
-      profiles: business,
+      billing,
+      onboarding,
+      charging,
       usage,
-      trials: forBilling,
-      clock: now,
-      newId,
-    };
-    billing = createBilling({ ...billingStorage, ...billingParts });
+      locations,
+    } = core);
+
+    // Two services made again from the same parts, each with one piece that fails.
+    const subscriptions = core.parts.billing.subscriptions;
     brokenBilling = createBilling({
-      ...billingStorage,
-      ...billingParts,
+      ...core.parts.billing,
       subscriptions: {
-        getSubscription: () => billingStorage.subscriptions.getSubscription(),
-        saveSubscription: (stored) =>
-          billingStorage.subscriptions.saveSubscription(stored),
+        getSubscription: () => subscriptions.getSubscription(),
+        saveSubscription: (stored) => subscriptions.saveSubscription(stored),
         insertSubscription: async () => {
           throw new Error('the subscription could not be saved');
         },
       },
     });
-
-    const chargingParts = {
-      ...billingStorage,
-      charges: new PgChargeRepository(tables),
-      credit: new PgCreditLedger(tables),
-      payments: new PgPaymentLog(tables, newId),
-      profiles: business,
-      usage,
-      policy: createBillingPolicy({
-        entitlements,
-        settings: {
-          priceMoveNoticeDays: 30,
-          renewalLeadDays: 7,
-          chargeValidDays: 7,
-        },
-      }),
-      clock: now,
-      newId,
-    };
-    charging = createCharging({ ...chargingParts, claims: forBilling });
+    const claims = core.parts.charging.claims;
     stoppingCharging = createCharging({
-      ...chargingParts,
+      ...core.parts.charging,
       claims: {
         setSubscription: async (input) => {
-          await forBilling.setSubscription(input);
+          await claims.setSubscription(input);
           throw new Error('the server stopped after the claims were written');
         },
       },
-    });
-
-    onboarding = createOnboarding({
-      businesses,
-      chart,
-      ledger,
-      billing,
-      clock: now,
     });
 
     const pricing = {
@@ -1202,6 +945,39 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       expect(
         after.progress.steps.find((step) => step.key === 'products'),
       ).toMatchObject({ done: true });
+    });
+  });
+
+  describe('what the chart asks entitlements', () => {
+    const [cameroon] = FIXTURES as [Fixture, ...Fixture[]];
+
+    it('needs the roles of the products the business has at that moment', async () => {
+      // On the usual way in, the chart is made before any product is chosen,
+      // so this question is only ever answered "none" there.
+      const { scope, owner } = await start(cameroon);
+      const csv = 'code,name,type\n10,Capital,EQUITY\n';
+      const stillToMap = async (): Promise<string[]> =>
+        [
+          ...(await chart.previewChartImport({ scope, actor: owner, csv }))
+            .unmappedRoles,
+        ].sort();
+      const required = cameroon.pack.chart.requiredRoles;
+      const rolesOf = (...owners: (keyof typeof required)[]): string[] =>
+        [...new Set(owners.flatMap((each) => required[each] ?? []))].sort();
+
+      expect(await stillToMap()).toEqual(rolesOf('core'));
+
+      await entitlements.startTrial({
+        scope,
+        product: 'sales',
+        days: 7,
+        included: {},
+      });
+
+      expect(rolesOf('core', 'sales').length).toBeGreaterThan(
+        rolesOf('core').length,
+      );
+      expect(await stillToMap()).toEqual(rolesOf('core', 'sales'));
     });
   });
 });

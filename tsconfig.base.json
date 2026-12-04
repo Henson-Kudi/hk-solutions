@@ -50,6 +50,7 @@
       "@hk/country-packs/kernel": ["./libs/country-packs/kernel/src/index.ts"],
       "@hk/country-packs/cm": ["./libs/country-packs/cm/src/index.ts"],
       "@hk/country-packs/ae": ["./libs/country-packs/ae/src/index.ts"],
+      "@hk/core/assembly": ["./libs/core/assembly/src/index.ts"],
       "@hk/core/audit/domain": ["./libs/core/audit/domain/src/index.ts"],
       "@hk/core/audit/application": [
         "./libs/core/audit/application/src/index.ts"

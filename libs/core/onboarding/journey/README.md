@@ -2,12 +2,15 @@
 
 The journey from a person who signs up to a business on trial (plan row 3.10), for Cameroon and
 for the UAE: identity, tenancy, the chart of accounts, the ledger, entitlements, billing and
-onboarding, wired to one another as the server will wire them, on one PostgreSQL database, with
-each country's real pack.
+onboarding, put together by `@hk/core/assembly` as the server puts them together, on one
+PostgreSQL database, with each country's real pack. It is that lib's test (ADR 0064).
 
 It goes on from the trial to a paid period: what the business uses is counted, a charge is
 issued, its payment is confirmed, and the access that goes with it is written in the same
 transaction.
+
+`deployment-settings.journey.spec.ts` makes core twice with different settings and tells the two
+apart: the journey itself would pass with any key for the one-time codes.
 
 This lib holds tests and nothing else. Nothing imports it.
 
