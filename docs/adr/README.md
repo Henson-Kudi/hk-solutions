@@ -73,6 +73,7 @@ these before proposing a change to how the repo is structured.
 | [0066](./0066-idempotency-for-a-handler-that-opens-its-own-transactions.md) | Idempotency for a handler that opens its own transactions            | Accepted                  |
 | [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                           | Partly superseded by 0068 |
 | [0068](./0068-admission-checks-the-branch.md)                               | Admission checks the branch a request names                          | Accepted                  |
+| [0069](./0069-the-gateway-and-its-routes.md)                                | The gateway, and which URL goes where                                | Accepted                  |
 
 ## Adding one
 
