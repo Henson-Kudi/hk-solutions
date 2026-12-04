@@ -67,8 +67,9 @@ these before proposing a change to how the repo is structured.
 | [0060](./0060-what-billing-counts.md)                               | What billing counts                                                  | Accepted                  |
 | [0061](./0061-how-migrations-are-run.md)                            | How migrations are run                                               | Accepted                  |
 | [0062](./0062-cores-schema-is-one-history.md)                       | Core's schema is one history, kept in one lib                        | Accepted                  |
-| [0063](./0063-how-a-server-app-is-built-and-put-in-an-image.md)     | How a server app is built and put in an image, and the migrator      | Accepted                  |
+| [0063](./0063-how-a-server-app-is-built-and-put-in-an-image.md)     | How a server app is built and put in an image, and the migrator      | Partly superseded by 0065 |
 | [0064](./0064-core-is-put-together-in-one-lib.md)                   | Core is put together in one lib                                      | Accepted                  |
+| [0065](./0065-the-frame-of-a-server.md)                             | The frame of a server, and injecting by token                        | Accepted                  |
 
 ## Adding one
 

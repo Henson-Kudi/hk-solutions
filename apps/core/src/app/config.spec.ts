@@ -1,0 +1,182 @@
+import { randomBytes } from 'node:crypto';
+import { ConfigError } from '@hk/platform/config';
+import { readCoreConfig, secretBytes } from './config';
+
+// Invented for this file. Neither may show in an error.
+const PASSWORD = 'spec-only-not-a-real-password';
+const SECRET = randomBytes(32).toString('base64');
+
+const KEY = {
+  kty: 'EC',
+  crv: 'P-256',
+  kid: 'gateway-1',
+  x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+  y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+};
+
+const complete = {
+  DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
+  IDENTITY_OTP_SECRET: SECRET,
+  INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
+  BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
+  BILLING_RENEWAL_LEAD_DAYS: '7',
+  BILLING_CHARGE_VALID_DAYS: '7',
+};
+
+const issuesOf = (
+  environment: Record<string, string | undefined>,
+): ConfigError['issues'] => {
+  try {
+    readCoreConfig(environment);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConfigError);
+    const text = `${(error as ConfigError).message} ${JSON.stringify((error as ConfigError).issues)}`;
+    expect(text).not.toContain(PASSWORD);
+    expect(text).not.toContain(SECRET);
+    return (error as ConfigError).issues;
+  }
+  throw new Error('The configuration was accepted.');
+};
+
+const keysOf = (environment: Record<string, string | undefined>): string[] =>
+  issuesOf(environment)
+    .map((issue) => issue.key)
+    .sort();
+
+describe("core's configuration", () => {
+  it('is read from the environment', () => {
+    const config = readCoreConfig(complete);
+
+    expect(config.DATABASE_URL).toBe(complete.DATABASE_URL);
+    expect(config.INTERNAL_AUTH_TRUSTED_KEYS).toEqual({ gateway: [KEY] });
+    expect(config.BILLING_PRICE_MOVE_NOTICE_DAYS).toBe(30);
+    expect(config.BILLING_RENEWAL_LEAD_DAYS).toBe(7);
+    expect(config.BILLING_CHARGE_VALID_DAYS).toBe(7);
+    // What every service has.
+    expect(config.PORT).toBe(3000);
+    expect(config.LOG_LEVEL).toBe('info');
+    expect(config.APP_NAME).toBe('HK');
+  });
+
+  it('gives the key of the one-time codes back as the bytes it was', () => {
+    const bytes = randomBytes(48);
+
+    const config = readCoreConfig({
+      ...complete,
+      IDENTITY_OTP_SECRET: bytes.toString('base64'),
+    });
+
+    expect(Buffer.from(secretBytes(config.IDENTITY_OTP_SECRET))).toEqual(bytes);
+  });
+
+  it('names everything that is missing at once', () => {
+    expect(keysOf({})).toEqual([
+      'BILLING_CHARGE_VALID_DAYS',
+      'BILLING_PRICE_MOVE_NOTICE_DAYS',
+      'BILLING_RENEWAL_LEAD_DAYS',
+      'DATABASE_URL',
+      'IDENTITY_OTP_SECRET',
+      'INTERNAL_AUTH_TRUSTED_KEYS',
+    ]);
+  });
+
+  it('has no default for what HK charges and when', () => {
+    const { BILLING_RENEWAL_LEAD_DAYS: _left, ...without } = complete;
+
+    expect(keysOf(without)).toEqual(['BILLING_RENEWAL_LEAD_DAYS']);
+  });
+
+  it.each(['-1', '7.5', 'a week', '367'])(
+    'refuses %j as a number of days',
+    (value) => {
+      expect(keysOf({ ...complete, BILLING_CHARGE_VALID_DAYS: value })).toEqual(
+        ['BILLING_CHARGE_VALID_DAYS'],
+      );
+    },
+  );
+
+  it('takes no days at all as a setting', () => {
+    expect(
+      readCoreConfig({ ...complete, BILLING_PRICE_MOVE_NOTICE_DAYS: '0' })
+        .BILLING_PRICE_MOVE_NOTICE_DAYS,
+    ).toBe(0);
+  });
+
+  it('refuses a key for one-time codes that is too short, without repeating it', () => {
+    const short = randomBytes(31).toString('base64');
+
+    const issues = issuesOf({ ...complete, IDENTITY_OTP_SECRET: short });
+
+    expect(issues.map((issue) => issue.key)).toEqual(['IDENTITY_OTP_SECRET']);
+    expect(JSON.stringify(issues)).not.toContain(short);
+  });
+
+  it('takes a key of exactly 32 bytes', () => {
+    expect(() =>
+      readCoreConfig({
+        ...complete,
+        IDENTITY_OTP_SECRET: randomBytes(32).toString('base64'),
+      }),
+    ).not.toThrow();
+  });
+
+  it.each(['not base64 !!', 'a secret with spaces', '%%%%'])(
+    'refuses %j as a key: it is not base64',
+    (value) => {
+      expect(keysOf({ ...complete, IDENTITY_OTP_SECRET: value })).toEqual([
+        'IDENTITY_OTP_SECRET',
+      ]);
+    },
+  );
+
+  it('refuses text that only looks long enough when what is not base64 is skipped', () => {
+    // Node reads base64 leniently: it would find 48 bytes in this.
+    const padded = `${randomBytes(48).toString('base64')} !!`;
+
+    expect(keysOf({ ...complete, IDENTITY_OTP_SECRET: padded })).toEqual([
+      'IDENTITY_OTP_SECRET',
+    ]);
+  });
+
+  it('refuses a database URL that is not PostgreSQL, without repeating it', () => {
+    expect(
+      keysOf({
+        ...complete,
+        DATABASE_URL: `mysql://root:${PASSWORD}@db.internal/hk`,
+      }),
+    ).toEqual(['DATABASE_URL']);
+  });
+
+  it.each([
+    ['text that is not JSON', '{gateway'],
+    ['a list', JSON.stringify([KEY])],
+    ['a service with no key', JSON.stringify({ gateway: [] })],
+    ['a key with no id', JSON.stringify({ gateway: [{ ...KEY, kid: '' }] })],
+    ['a key that is not an object', JSON.stringify({ gateway: ['a key'] })],
+    ['keys that are not a list', JSON.stringify({ gateway: KEY })],
+  ])('refuses %s as the trusted keys', (_case, value) => {
+    const keys = keysOf({ ...complete, INTERNAL_AUTH_TRUSTED_KEYS: value });
+
+    // The issue says where in the value: a service's name, a position.
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^INTERNAL_AUTH_TRUSTED_KEYS(\.|$)/);
+  });
+
+  it('takes the keys of several services, and several keys of one', () => {
+    const second = { ...KEY, kid: 'gateway-2' };
+
+    const config = readCoreConfig({
+      ...complete,
+      INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({
+        gateway: [KEY, second],
+        sales: [{ ...KEY, kid: 'sales-1' }],
+      }),
+    });
+
+    expect(Object.keys(config.INTERNAL_AUTH_TRUSTED_KEYS).sort()).toEqual([
+      'gateway',
+      'sales',
+    ]);
+    expect(config.INTERNAL_AUTH_TRUSTED_KEYS['gateway']).toHaveLength(2);
+  });
+});

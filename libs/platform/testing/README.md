@@ -77,6 +77,19 @@ await scratch.drop();
   to the whole server: two suites creating the same role at the same moment would fail each other.
 - Give `drop` time in `afterAll` (`120_000`): dropping a database is slow on a busy server.
 
+## `readBuiltApp`
+
+Reads what a built server app is made of from its build output (`dist/apps/<app>`, ADR 0063): the
+packages its file loads, the packages its image will install, the files of ours that went in.
+
+```ts
+const built = readBuiltApp(join(__dirname, '../../../dist/apps/core'));
+expect(packagesMissingFrom(built)).toEqual([]);
+```
+
+On a developer's machine every package of the repository is in reach, so a package the image
+would lack goes unseen until the container starts. Each app has this test of itself.
+
 ## Redaction canaries
 
 A canary is a made-up secret with a value nothing else contains. Push the canaries through any

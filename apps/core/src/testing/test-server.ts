@@ -1,0 +1,149 @@
+import { randomBytes } from 'node:crypto';
+import { coreTables, type CoreTables } from '@hk/core/schema';
+import { runMigrations, type Migration } from '@hk/platform/db';
+import {
+  createTokenSigner,
+  generateEs256KeyPair,
+  type TokenSigner,
+} from '@hk/platform/internal-auth';
+import { createMemoryLogger, type MemoryLogger } from '@hk/platform/logger';
+import { createTestSchema, type TestSchema } from '@hk/platform/testing';
+import type { INestApplication, Type } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { CoreAppModule, type CoreAppParts } from '../app/app.module';
+import { createCoreParts, type CoreSettings } from '../app/core-parts';
+import { setupCoreApp } from '../app/create-app';
+
+/**
+ * Core's server for a test: the app as it is served, on a throwaway schema
+ * of a real PostgreSQL, with keys made for the test.
+ *
+ * The parts are made by createCoreParts and installed by setupCoreApp, the
+ * same two functions the server uses. Only the settings differ, and a test
+ * may add controllers of its own beside core's.
+ */
+export interface TestServer {
+  app: INestApplication;
+  parts: CoreAppParts;
+  schema: TestSchema<CoreTables>;
+  memory: MemoryLogger;
+  /** Signs as the gateway, whose key core trusts. */
+  gateway: TokenSigner;
+  /** Signs as another service core trusts, allowed the scope "probe:read". */
+  sales: TokenSigner;
+  /** Signs as the gateway with a key core was never given. */
+  impostor: TokenSigner;
+  /** Stops the app and drops the schema. */
+  stop(): Promise<void>;
+}
+
+/** The scope the test's own service may ask for. */
+export const PROBE_SCOPE = 'probe:read';
+
+/** A migration small enough to apply in a test schema. */
+export const firstMigration = (schema: string): Migration => ({
+  name: '0001_first',
+  sql: `create table ${schema}.spec_first (id int)`,
+});
+
+export interface TestServerOptions {
+  /** Controllers of the test's own, served beside core's. */
+  controllers?: Type<unknown>[];
+  /**
+   * The migrations the release "was built with", given the schema's name.
+   * Those the schema "has had" are applied before the app is made. They
+   * are the same unless a test says otherwise.
+   */
+  built?: (schema: string) => Migration[];
+  applied?: (schema: string) => Migration[];
+  /** Replaces settings, for a server that cannot reach its database. */
+  settings?: (settings: CoreSettings) => CoreSettings;
+}
+
+export const startTestServer = async (
+  adminUrl: string,
+  options: TestServerOptions = {},
+): Promise<TestServer> => {
+  const schema = await createTestSchema({
+    adminUrl,
+    prefix: 'coreapp',
+    define: (pgSchema) => coreTables(pgSchema),
+  });
+  const built = options.built ?? ((name) => [firstMigration(name)]);
+  const applied = options.applied ?? built;
+
+  // As the migrator does: as the owner of the schema.
+  await schema.admin.query(`set role ${schema.name}_owner`);
+  try {
+    await runMigrations({
+      client: schema.admin,
+      schema: schema.name,
+      migrations: applied(schema.name),
+    });
+  } finally {
+    await schema.admin.query('reset role');
+  }
+  await schema.admin.query(
+    `grant select on ${schema.name}.__migrations to ${schema.name}_app`,
+  );
+
+  const [gatewayKeys, salesKeys, impostorKeys] = await Promise.all([
+    generateEs256KeyPair('gateway-spec'),
+    generateEs256KeyPair('sales-spec'),
+    generateEs256KeyPair('gateway-spec'),
+  ]);
+
+  const memory = createMemoryLogger();
+  const settings: CoreSettings = {
+    databaseUrl: schema.appUrl,
+    schema: schema.name,
+    migrations: built(schema.name),
+    otpSecret: randomBytes(32),
+    appName: 'HK',
+    trustedIssuers: {
+      gateway: [gatewayKeys.publicJwk],
+      sales: [salesKeys.publicJwk],
+    },
+    serviceScopes: { sales: [PROBE_SCOPE] },
+    billingSettings: {
+      priceMoveNoticeDays: 30,
+      renewalLeadDays: 7,
+      chargeValidDays: 7,
+    },
+  };
+  const parts = createCoreParts(
+    options.settings ? options.settings(settings) : settings,
+    memory.logger,
+  );
+
+  const moduleRef = await Test.createTestingModule({
+    imports: [CoreAppModule.register(parts)],
+    controllers: options.controllers ?? [],
+  }).compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  setupCoreApp(app, parts);
+  await app.init();
+
+  return {
+    app,
+    parts,
+    schema,
+    memory,
+    gateway: createTokenSigner({
+      issuer: 'gateway',
+      privateJwk: gatewayKeys.privateJwk,
+    }),
+    sales: createTokenSigner({
+      issuer: 'sales',
+      privateJwk: salesKeys.privateJwk,
+    }),
+    impostor: createTokenSigner({
+      issuer: 'gateway',
+      privateJwk: impostorKeys.privateJwk,
+    }),
+    stop: async () => {
+      await app.close();
+      await schema.drop();
+    },
+  };
+};

@@ -1,0 +1,84 @@
+import {
+  env,
+  loadConfig,
+  serviceEnv,
+  type Environment,
+} from '@hk/platform/config';
+import type { PublicJwk } from '@hk/platform/internal-auth';
+import { z } from 'zod';
+
+/** The fewest bytes a key for one-time codes may have (core/identity). */
+const OTP_SECRET_MIN_BYTES = 32;
+
+/**
+ * A secret of at least `minimum` bytes, written as base64. It stays text
+ * here, because a configuration is frozen and bytes cannot be: secretBytes
+ * turns it into bytes where it is used.
+ */
+const base64Secret = (minimum: number): z.ZodType<string, string> =>
+  z
+    .string()
+    // One check, so that one thing is said about it, and never the value.
+    .refine(
+      (text) =>
+        /^[A-Za-z0-9+/]+={0,2}$/.test(text) &&
+        Buffer.from(text, 'base64').length >= minimum,
+      `must be at least ${minimum} bytes, written as base64`,
+    );
+
+/** The bytes of a secret read by base64Secret. */
+export const secretBytes = (text: string): Uint8Array =>
+  new Uint8Array(Buffer.from(text, 'base64'));
+
+const jwk = z.looseObject({ kid: z.string().min(1) });
+
+/**
+ * The public keys of the services whose tokens core accepts, by service
+ * name: `{"gateway":[{"kty":"EC","crv":"P-256","kid":"…","x":"…","y":"…"}]}`.
+ * Whether each is a key core can use is checked where the keys are loaded.
+ */
+const trustedKeys = (): z.ZodType<Record<string, PublicJwk[]>, string> =>
+  z
+    .string()
+    .transform((text, context): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.addIssue({ code: 'custom', message: 'must be JSON' });
+        return z.NEVER;
+      }
+    })
+    .pipe(
+      z.record(
+        z.string().min(1),
+        z.array(jwk).min(1),
+        'must be an object of service names, each with a list of public keys',
+      ),
+    ) as unknown as z.ZodType<Record<string, PublicJwk[]>, string>;
+
+const days = (): z.ZodType<number, string> => env.integer({ min: 0, max: 366 });
+
+const schema = z.object({
+  ...serviceEnv,
+  /** Where to connect, as core's own role (hk_core_app), which owns nothing. */
+  DATABASE_URL: env.url(['postgres:', 'postgresql:']),
+  /** Keys the one-time codes. Every copy of the server needs the same one. */
+  IDENTITY_OTP_SECRET: base64Secret(OTP_SECRET_MIN_BYTES),
+  /** The name people see in a message: "Your HK code is …". */
+  APP_NAME: env.text().default('HK'),
+  /** Whose tokens core accepts. Public keys only. */
+  INTERNAL_AUTH_TRUSTED_KEYS: trustedKeys(),
+  /**
+   * HK's own billing settings, in whole days. They have no default: what a
+   * customer is charged and when is decided, not assumed.
+   */
+  BILLING_PRICE_MOVE_NOTICE_DAYS: days(),
+  BILLING_RENEWAL_LEAD_DAYS: days(),
+  BILLING_CHARGE_VALID_DAYS: days(),
+});
+
+export type CoreConfig = Readonly<z.output<typeof schema>>;
+
+/** Reads core's configuration. Throws a ConfigError that names every bad variable, never a value. */
+export const readCoreConfig = (environment: Environment): CoreConfig =>
+  loadConfig(schema, environment);

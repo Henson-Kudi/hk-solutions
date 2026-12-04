@@ -1,0 +1,72 @@
+import { randomBytes } from 'node:crypto';
+import type { Migration } from '@hk/platform/db';
+import { readCoreConfig } from './config';
+import { SERVICE_NAME, settingsFrom } from './core-parts';
+
+/**
+ * From the environment to what the parts are made with. The server's start
+ * is the only caller, so nothing else would notice two settings swapped.
+ * Every value here is different from every other for that reason.
+ */
+const KEY = {
+  kty: 'EC',
+  crv: 'P-256',
+  kid: 'gateway-1',
+  x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+  y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+};
+
+describe('what a deployment decides, handed to the parts', () => {
+  const secret = randomBytes(40);
+  const migrations: Migration[] = [{ name: '0001_first', sql: 'select 1' }];
+  const config = readCoreConfig({
+    // Invented.
+    DATABASE_URL: 'postgres://hk_core_app:spec-only@db.internal:5432/hk',
+    IDENTITY_OTP_SECRET: secret.toString('base64'),
+    APP_NAME: 'Zebra Books',
+    INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
+    BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
+    BILLING_RENEWAL_LEAD_DAYS: '8',
+    BILLING_CHARGE_VALID_DAYS: '5',
+  });
+
+  const settings = settingsFrom(config, migrations);
+
+  it('connects where it is told, to the schema called core', () => {
+    expect(settings.databaseUrl).toBe(config.DATABASE_URL);
+    expect(settings.schema).toBe('core');
+  });
+
+  it('compares the schema with the migrations it was built with', () => {
+    expect(settings.migrations).toBe(migrations);
+  });
+
+  it('keys the one-time codes with the bytes of its secret', () => {
+    expect(Buffer.from(settings.otpSecret)).toEqual(secret);
+  });
+
+  it('signs messages with its name', () => {
+    expect(settings.appName).toBe('Zebra Books');
+  });
+
+  it('trusts the keys it was given, and no others', () => {
+    expect(settings.trustedIssuers).toEqual({ gateway: [KEY] });
+  });
+
+  it('lets no service ask for anything yet', () => {
+    // A scope is added with the route that needs it.
+    expect(settings.serviceScopes).toEqual({});
+  });
+
+  it("takes each of HK's billing settings from its own variable", () => {
+    expect(settings.billingSettings).toEqual({
+      priceMoveNoticeDays: 31,
+      renewalLeadDays: 8,
+      chargeValidDays: 5,
+    });
+  });
+
+  it('is called "core": what a token must be addressed to', () => {
+    expect(SERVICE_NAME).toBe('core');
+  });
+});

@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import {
   createScratchDatabase,
+  packagesMissingFrom,
   postgresTestUrl,
+  readBuiltApp,
   type ScratchDatabase,
 } from '@hk/platform/testing';
 
@@ -95,52 +96,21 @@ describe('the built migrator', () => {
     // In the image only the packages of this package.json are installed. On
     // a developer's machine every package of the repository is in reach, so
     // a missing one would go unseen until the container starts.
-    const meta = JSON.parse(readFileSync(join(BUILT, 'meta.json'), 'utf8')) as {
-      outputs: Record<
-        string,
-        { imports: { path: string; external?: boolean }[] }
-      >;
-    };
-    const manifest = JSON.parse(
-      readFileSync(join(BUILT, 'package.json'), 'utf8'),
-    ) as { dependencies: Record<string, string> };
+    const built = readBuiltApp(BUILT);
 
-    const packageOf = (path: string): string =>
-      path
-        .split('/')
-        .slice(0, path.startsWith('@') ? 2 : 1)
-        .join('/');
-    const loaded = new Set<string>();
-    for (const output of Object.values(meta.outputs)) {
-      for (const imported of output.imports) {
-        const builtin =
-          imported.path.startsWith('node:') ||
-          builtinModules.includes(imported.path);
-        if (imported.external === true && !builtin) {
-          loaded.add(packageOf(imported.path));
-        }
-      }
-    }
-
-    expect([...loaded].sort()).toEqual(
+    expect(built.packagesLoaded).toEqual(
       expect.arrayContaining(['pg', 'pino', 'zod']),
     );
-    for (const name of loaded) {
-      expect(manifest.dependencies).toHaveProperty([name]);
-    }
-    for (const version of Object.values(manifest.dependencies)) {
+    expect(packagesMissingFrom(built)).toEqual([]);
+    for (const version of Object.values(built.packagesListed)) {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     }
-    expect(existsSync(join(BUILT, 'pnpm-lock.yaml'))).toBe(true);
+    expect(built.hasLockfile).toBe(true);
   });
 
   it('has none of the code of core in it', () => {
     // It runs as the owner of every table, so it carries as little as it can.
-    const meta = JSON.parse(readFileSync(join(BUILT, 'meta.json'), 'utf8')) as {
-      inputs: Record<string, unknown>;
-    };
-
-    const fromServices = Object.keys(meta.inputs).filter((path) =>
+    const fromServices = readBuiltApp(BUILT).sourceFiles.filter((path) =>
       /^libs\/(core|products|country-packs|contracts)\//.test(path),
     );
     expect(fromServices).toEqual([]);
