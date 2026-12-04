@@ -36,5 +36,9 @@ export const setupHttpApp = (
   app.useGlobalFilters(
     new ProblemDetailsFilter(app.get(HttpAdapterHost), options.logger),
   );
-  app.enableShutdownHooks();
+  // On SIGTERM: stop answering, run every provider's shutdown hook, then end
+  // with 0. Without useProcessExit Nest ends the process by sending itself
+  // the signal again, which looks like a crash to whoever reads the exit
+  // code, and can cut the last log lines.
+  app.enableShutdownHooks(undefined, { useProcessExit: true });
 };

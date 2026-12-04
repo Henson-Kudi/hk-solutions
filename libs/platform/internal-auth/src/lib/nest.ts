@@ -3,6 +3,7 @@ import { runWithTenantContext } from '@hk/platform/db';
 import { AppError, permissionDenied } from '@hk/platform/errors';
 import { runWithLogContext, type Logger } from '@hk/platform/logger';
 import {
+  Inject,
   Injectable,
   SetMetadata,
   createParamDecorator,
@@ -150,7 +151,8 @@ export const RequirePermission = (
  */
 @Injectable()
 export class InternalAuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  // By token, not by type: see findImplicitInjections in @hk/platform/nest.
+  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
     if (context.getType() !== 'http') {

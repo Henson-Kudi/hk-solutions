@@ -1,0 +1,92 @@
+import type { Core } from '@hk/core/assembly';
+import type { Idempotency } from '@hk/platform/idempotency';
+import {
+  InternalAuthGuard,
+  Public,
+  type TokenVerifier,
+} from '@hk/platform/internal-auth';
+import type { Logger } from '@hk/platform/logger';
+import {
+  HealthController,
+  IDEMPOTENCY,
+  IdempotencyInterceptor,
+  LoggerModule,
+  MetricsController,
+  ObservabilityModule,
+  type ControllerClass,
+} from '@hk/platform/nest';
+import type { HealthRegistry, Metrics } from '@hk/platform/observability';
+import { Module, type DynamicModule } from '@nestjs/common';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+
+/** The services of core, for the controllers. */
+export const CORE = Symbol('hk.core');
+
+/** Run once when the server is told to stop, after it has stopped answering. */
+export const SHUTDOWN = Symbol('hk.core.shutdown');
+
+/**
+ * Everything the app is made of, built outside Nest: in main.ts for the
+ * server, by hand in a test.
+ */
+export interface CoreAppParts {
+  logger: Logger;
+  health: HealthRegistry;
+  metrics: Metrics;
+  /** Decides whose tokens are accepted. */
+  verifier: TokenVerifier;
+  idempotency: Idempotency;
+  core: Core;
+  /** Closes what the parts hold open: the database. */
+  close: () => Promise<void>;
+}
+
+/**
+ * Every controller of core. The app is given this list and no other, and
+ * the route-coverage test reads the same one, so a controller cannot be
+ * served without being checked.
+ */
+export const CORE_CONTROLLERS: ControllerClass[] = [];
+
+// The cluster's probes and the metrics scraper carry no token. These two are
+// the only routes of core anyone can call without one: the gateway does not
+// route them (ADR 0003).
+Public()(HealthController);
+Public()(MetricsController);
+
+/**
+ * The frame of core's server. It adds no logic: it hands requests to the
+ * services @hk/core/assembly made.
+ *
+ * Installed for every route:
+ * - InternalAuthGuard: no valid token, no entry, unless the route is public;
+ * - IdempotencyInterceptor: a write runs at most once per Idempotency-Key,
+ *   or says why it needs no key.
+ */
+@Module({})
+export class CoreAppModule {
+  static register(parts: CoreAppParts): DynamicModule {
+    return {
+      module: CoreAppModule,
+      imports: [
+        LoggerModule.register(parts.logger),
+        ObservabilityModule.register({
+          health: parts.health,
+          metrics: parts.metrics,
+        }),
+      ],
+      controllers: CORE_CONTROLLERS as never[],
+      providers: [
+        { provide: CORE, useValue: parts.core },
+        { provide: IDEMPOTENCY, useValue: parts.idempotency },
+        { provide: APP_GUARD, useClass: InternalAuthGuard },
+        { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+        {
+          provide: SHUTDOWN,
+          useValue: { onApplicationShutdown: () => parts.close() },
+        },
+      ],
+      exports: [CORE],
+    };
+  }
+}

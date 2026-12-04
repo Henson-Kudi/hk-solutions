@@ -79,7 +79,8 @@ export const IdempotencyExempt = (reason: string): MethodDecorator =>
 export class IdempotencyInterceptor implements NestInterceptor {
   constructor(
     @Inject(IDEMPOTENCY) protected readonly idempotency: Idempotency,
-    protected readonly reflector: Reflector,
+    // By token, not by type: see findImplicitInjections.
+    @Inject(Reflector) protected readonly reflector: Reflector,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

@@ -1,0 +1,128 @@
+import { assembleCore } from '@hk/core/assembly';
+import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
+import { aePack } from '@hk/country-packs/ae';
+import { cmPack } from '@hk/country-packs/cm';
+import { createPackRegistry } from '@hk/country-packs/kernel';
+import { createDatabase, type Migration } from '@hk/platform/db';
+import { createIdempotency } from '@hk/platform/idempotency';
+import {
+  createServiceScopeRegistry,
+  createTokenVerifier,
+  type PublicJwk,
+} from '@hk/platform/internal-auth';
+import type { Logger } from '@hk/platform/logger';
+import { HealthRegistry, createMetrics } from '@hk/platform/observability';
+import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
+import { pgSchema } from 'drizzle-orm/pg-core';
+import type { CoreAppParts } from './app.module';
+import { secretBytes, type CoreConfig } from './config';
+import { createMigrationsCheck } from './migrations-check';
+
+/** The name other services address core by, in a token's audience. */
+export const SERVICE_NAME = 'core';
+
+/** What a deployment decides, as the parts need it. */
+export interface CoreSettings {
+  /** Where to connect, as core's own role. */
+  databaseUrl: string;
+  /** The schema core's tables are in: "core", except in a test. */
+  schema: string;
+  /** The migrations this release was built with. */
+  migrations: readonly Migration[];
+  otpSecret: Uint8Array;
+  appName: string;
+  /** Whose tokens core accepts, by service name. Public keys only. */
+  trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
+  /** What each service may ask core for, by service name. */
+  serviceScopes: Readonly<Record<string, readonly string[]>>;
+  billingSettings: {
+    priceMoveNoticeDays: number;
+    renewalLeadDays: number;
+    chargeValidDays: number;
+  };
+}
+
+export const settingsFrom = (
+  config: CoreConfig,
+  migrations: readonly Migration[],
+): CoreSettings => ({
+  databaseUrl: config.DATABASE_URL,
+  schema: CORE_SCHEMA,
+  migrations,
+  otpSecret: secretBytes(config.IDENTITY_OTP_SECRET),
+  appName: config.APP_NAME,
+  trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
+  // No service may ask core for anything yet. Each scope is added here with
+  // the route that needs it.
+  serviceScopes: {},
+  billingSettings: {
+    priceMoveNoticeDays: config.BILLING_PRICE_MOVE_NOTICE_DAYS,
+    renewalLeadDays: config.BILLING_RENEWAL_LEAD_DAYS,
+    chargeValidDays: config.BILLING_CHARGE_VALID_DAYS,
+  },
+});
+
+/**
+ * Makes everything the server is made of. Nothing is connected to yet: the
+ * database's pool opens a connection when one is first needed.
+ */
+export const createCoreParts = (
+  settings: CoreSettings,
+  logger: Logger,
+): CoreAppParts => {
+  const database = createDatabase({
+    url: settings.databaseUrl,
+    name: SERVICE_NAME,
+    logger,
+  });
+  const tables = coreTables(pgSchema(settings.schema));
+
+  const core = assembleCore({
+    database,
+    tables,
+    // Every country this build knows.
+    packs: createPackRegistry([cmPack, aePack]),
+    clock: systemClock,
+    newId: createUuidV7Generator(),
+    identity: { otpSecret: settings.otpSecret, appName: settings.appName },
+    // No channel yet: the providers that send messages are not written.
+    senders: {},
+    billingSettings: settings.billingSettings,
+  });
+
+  const health = new HealthRegistry({
+    // The report itself says only "failed". Why is here.
+    onFailure: (check, error) => {
+      logger.warn('health check failed', { check: check.name, err: error });
+    },
+  })
+    .register({
+      name: 'postgres',
+      kind: 'readiness',
+      check: () => database.ping(),
+    })
+    .register(
+      createMigrationsCheck({
+        url: settings.databaseUrl,
+        schema: settings.schema,
+        migrations: settings.migrations,
+      }),
+    );
+
+  return {
+    logger,
+    health,
+    metrics: createMetrics({ service: SERVICE_NAME }),
+    verifier: createTokenVerifier({
+      audience: SERVICE_NAME,
+      trustedIssuers: settings.trustedIssuers,
+      scopes: createServiceScopeRegistry(settings.serviceScopes),
+    }),
+    idempotency: createIdempotency({
+      database,
+      table: tables.idempotencyKeys,
+    }),
+    core,
+    close: () => database.close(),
+  };
+};

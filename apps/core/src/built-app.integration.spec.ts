@@ -1,0 +1,291 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { loadMigrations, runMigrations } from '@hk/platform/db';
+import { generateEs256KeyPair } from '@hk/platform/internal-auth';
+import {
+  createScratchDatabase,
+  packagesMissingFrom,
+  postgresTestUrl,
+  readBuiltApp,
+  waitFor,
+  type ScratchDatabase,
+} from '@hk/platform/testing';
+
+/**
+ * Core's server as it is shipped: the built app, run as a process.
+ *
+ * The other specs test the frame from the source, where the compiler writes
+ * the types Nest can inject by. The build does not (ADR 0065). So this is
+ * where it shows that the built server starts, puts core together, and
+ * answers a request that goes through the guard and the interceptor.
+ *
+ * The runs against PostgreSQL need HK_TEST_DATABASE_URL. They connect as
+ * the superuser, because no role of the bootstrap file has a password
+ * there. The `test` target builds the app first.
+ */
+const BUILT = join(__dirname, '../../../dist/apps/core');
+const CORE_MIGRATIONS = join(
+  __dirname,
+  '../../../libs/core/schema/src/migrations',
+);
+const adminUrl = postgresTestUrl();
+const describeWithPostgres = adminUrl ? describe : describe.skip;
+
+describe('test setup', () => {
+  it('has a PostgreSQL to test against when running in CI', () => {
+    if (process.env['CI']) {
+      expect(adminUrl).toBeDefined();
+    }
+  });
+
+  it('has a built app to test', () => {
+    // Run it through nx (nx test core), which builds first.
+    expect(existsSync(join(BUILT, 'main.js'))).toBe(true);
+  });
+});
+
+interface Running {
+  child: ChildProcess;
+  /** Each line the app wrote to stdout so far, parsed. */
+  lines: () => Record<string, unknown>[];
+  /** Everything it wrote, to either stream, as text. */
+  output: () => string;
+  /** Resolves with the exit code when the process has ended. */
+  ended: Promise<number | null>;
+}
+
+const startBuiltApp = (environment: Record<string, string>): Running => {
+  const child = spawn(process.execPath, [join(BUILT, 'main.js')], {
+    // Nothing of the test's own environment.
+    env: { PATH: process.env['PATH'] ?? '', ...environment },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const ended = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => resolve(code));
+  });
+  return {
+    child,
+    lines: () =>
+      stdout
+        .split('\n')
+        .filter((line) => line.trim().startsWith('{'))
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line) as Record<string, unknown>];
+          } catch {
+            // A line still being written.
+            return [];
+          }
+        }),
+    output: () => stdout + stderr,
+    ended,
+  };
+};
+
+/** A port nothing listens on. The app is told it: it accepts no "any port". */
+const freePort = (): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.on('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(String(port)));
+    });
+  });
+
+describe('the built server', () => {
+  it('carries every migration of core, unchanged, to compare the schema with', () => {
+    const sqlFiles = (folder: string): string[] =>
+      readdirSync(folder)
+        .filter((name) => name.endsWith('.sql'))
+        .sort();
+    const built = join(BUILT, 'migrations/core');
+
+    expect(sqlFiles(built)).toEqual(sqlFiles(CORE_MIGRATIONS));
+    for (const name of sqlFiles(built)) {
+      expect(readFileSync(join(built, name))).toEqual(
+        readFileSync(join(CORE_MIGRATIONS, name)),
+      );
+    }
+  });
+
+  it('lists every package it loads, at one exact version, with a lockfile', () => {
+    const built = readBuiltApp(BUILT);
+
+    expect(built.packagesLoaded).toEqual(
+      expect.arrayContaining([
+        '@nestjs/core',
+        'pg',
+        'pino',
+        'reflect-metadata',
+      ]),
+    );
+    expect(packagesMissingFrom(built)).toEqual([]);
+    for (const version of Object.values(built.packagesListed)) {
+      expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    }
+    expect(built.hasLockfile).toBe(true);
+  });
+
+  it('ends with 1, and one line naming what is missing, when it is not configured', async () => {
+    const running = startBuiltApp({});
+
+    expect(await running.ended).toBe(1);
+    expect(running.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        service: 'core',
+        message: 'configuration is invalid',
+        issues: expect.arrayContaining([
+          expect.objectContaining({ key: 'DATABASE_URL' }),
+          expect.objectContaining({ key: 'IDENTITY_OTP_SECRET' }),
+        ]),
+      }),
+    ]);
+  }, 30_000);
+});
+
+describeWithPostgres('the built server on PostgreSQL', () => {
+  const BOOTSTRAP = readFileSync(
+    join(__dirname, '../../../deploy/sql/bootstrap.sql'),
+    'utf8',
+  );
+  let scratch: ScratchDatabase;
+  let running: Running | undefined;
+  let environment: Record<string, string>;
+
+  const listening = async (server: Running): Promise<string> => {
+    const port = (): unknown =>
+      server.lines().find((line) => line['message'] === 'listening')?.['port'];
+    await waitFor(() => port() !== undefined, 30_000);
+    return `http://127.0.0.1:${String(port())}`;
+  };
+
+  beforeAll(async () => {
+    scratch = await createScratchDatabase({
+      adminUrl: adminUrl as string,
+      prefix: 'core_built',
+      setup: BOOTSTRAP,
+    });
+    const { publicJwk } = await generateEs256KeyPair('gateway-spec');
+    environment = {
+      DATABASE_URL: scratch.url,
+      IDENTITY_OTP_SECRET: randomBytes(32).toString('base64'),
+      INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [publicJwk] }),
+      BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
+      BILLING_RENEWAL_LEAD_DAYS: '7',
+      BILLING_CHARGE_VALID_DAYS: '7',
+    };
+  }, 120_000);
+
+  afterEach(async () => {
+    if (running && running.child.exitCode === null) {
+      running.child.kill();
+      await running.ended;
+    }
+    running = undefined;
+  });
+
+  afterAll(async () => {
+    await scratch?.drop();
+    // Dropping a database is slow when the server is busy with other suites.
+  }, 120_000);
+
+  it('starts on a schema that has no table yet, and says it is not ready', async () => {
+    running = startBuiltApp({ ...environment, PORT: await freePort() });
+    const url = await listening(running);
+
+    const live = await fetch(`${url}/health/live`);
+    const ready = await fetch(`${url}/health/ready`);
+
+    expect(live.status).toBe(200);
+    expect(ready.status).toBe(503);
+    expect(await ready.json()).toMatchObject({
+      checks: {
+        postgres: { status: 'ok' },
+        migrations: { status: 'failed' },
+      },
+    });
+    // It made no table itself.
+    const tables = await scratch.client.query(
+      "select count(*) as n from pg_tables where schemaname = 'core'",
+    );
+    expect(Number(tables.rows[0].n)).toBe(0);
+  }, 60_000);
+
+  it('once the migrator has run: is ready, lets nobody in without a token, and is open only for health and metrics', async () => {
+    await scratch.client.query('set role hk_core_owner');
+    try {
+      await runMigrations({
+        client: scratch.client,
+        schema: 'core',
+        migrations: await loadMigrations(CORE_MIGRATIONS),
+      });
+    } finally {
+      await scratch.client.query('reset role');
+    }
+    running = startBuiltApp({ ...environment, PORT: await freePort() });
+    const url = await listening(running);
+
+    // Each of these goes through the guard, which reads what the route
+    // declares: the part that fails when Nest injected nothing.
+    const ready = await fetch(`${url}/health/ready`);
+    const metrics = await fetch(`${url}/metrics`);
+    const nothing = await fetch(`${url}/nothing`, { method: 'POST' });
+
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toMatchObject({
+      status: 'ok',
+      checks: { postgres: { status: 'ok' }, migrations: { status: 'ok' } },
+    });
+    expect(metrics.status).toBe(200);
+    expect(nothing.status).toBe(404);
+    expect(nothing.headers.get('content-type')).toContain(
+      'application/problem+json',
+    );
+
+    // Nothing it wrote is an error, and no line holds the database URL.
+    expect(running.lines().filter((line) => line['level'] === 'error')).toEqual(
+      [],
+    );
+    expect(running.output()).not.toContain(new URL(scratch.url).password);
+    expect(new Set(running.lines().map((line) => line['service']))).toEqual(
+      new Set(['core']),
+    );
+  }, 120_000);
+
+  // On Windows a process cannot be asked to stop: it is ended at once.
+  const itWhereSignalsWork = process.platform === 'win32' ? it.skip : it;
+
+  itWhereSignalsWork(
+    'stops when asked to, closes its database, and ends with 0',
+    async () => {
+      running = startBuiltApp({ ...environment, PORT: await freePort() });
+      const url = await listening(running);
+      await fetch(`${url}/health/ready`);
+      const connections = async (): Promise<number> =>
+        Number(
+          (
+            await scratch.client.query(
+              "select count(*) as n from pg_stat_activity where datname = current_database() and application_name = 'core'",
+            )
+          ).rows[0].n,
+        );
+      expect(await connections()).toBeGreaterThan(0);
+
+      running.child.kill('SIGTERM');
+
+      expect(await running.ended).toBe(0);
+      expect(await connections()).toBe(0);
+    },
+    60_000,
+  );
+});

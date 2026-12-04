@@ -1,0 +1,88 @@
+# core
+
+Core's HTTP server (ADR 0065). It puts core together with `@hk/core/assembly` and serves it.
+
+It has no route of its own yet: this is the frame every route of core will sit in. The routes
+come service by service (plan row 3.11).
+
+## Running it
+
+```sh
+pnpm infra:up
+pnpm db:migrate
+DATABASE_URL=postgres://hk_core_app:local-core@127.0.0.1:54320/hk \
+IDENTITY_OTP_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))") \
+INTERNAL_AUTH_TRUSTED_KEYS='{"gateway":[<the gateway's public key, as a JWK>]}' \
+BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
+  pnpm nx run core:serve
+```
+
+## Configuration
+
+| Variable                         | What                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                    |
+| `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.    |
+| `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.        |
+| `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed. |
+| `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                          |
+| `BILLING_CHARGE_VALID_DAYS`      |                                                                                          |
+| `APP_NAME`                       | The name in a message. `HK` by default.                                                  |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                |
+
+A missing or bad variable stops the start, with one log line that names it and never its value.
+
+## What every request goes through
+
+1. **A request id**, on the response and on every log line.
+2. **Who is calling** (ADR 0007). No valid token, no entry: 401. A person's request runs as their
+   business, so the database itself hides every other business's rows.
+3. **A write runs once** (ADR 0006), or its route says why it needs no key. A write route that
+   says neither does not run.
+4. **Errors as problem details.** The caller gets a code; what went wrong inside stays in the log.
+
+**Only two things are open without a token:** `/health/*` and `/metrics`. The gateway does not
+route them.
+
+## Ready and alive
+
+- `GET /health/live`: 200 while the process works.
+- `GET /health/ready`: 200 when the database answers **and core's schema has had every migration
+  this release was built with**. Otherwise 503, naming the check that failed and nothing more.
+
+The server never applies a migration. On an older schema it starts, stays alive and waits for
+`apps/migrator`. A schema that is ahead is fine: that is a roll-back of the code.
+
+## Adding a route
+
+1. Write the controller in the service's own lib or here, and add it to `CORE_CONTROLLERS` in
+   `src/app/app.module.ts`. A controller that is served without being on that list fails a test.
+2. Say who may call it: `@RequirePermission(…)` for people, `@RequireScope(…)` for services. A
+   scope a service may ask for is listed in `serviceScopes` (`src/app/core-parts.ts`).
+3. On a write, say what a repeat does: `@Idempotent()` or `@IdempotencyExempt(reason)`.
+4. **Inject by token**: `@Inject(CORE) private readonly core: Core`. Never by type alone: the
+   build does not write the types, and Nest would inject nothing without saying so. A test
+   (`findImplicitInjections`) fails if any class does.
+
+## Not there yet
+
+- **No message can be sent.** No provider of SMS, email or WhatsApp is written, so the server is
+  given no sender.
+- **Nothing is written to the audit trail** (see `@hk/core/assembly`).
+- Calling a use case that opens several transactions from an `@Idempotent()` route: an open
+  question, in ADR 0065.
+
+## Tests
+
+```sh
+pnpm infra:up
+HK_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54320/hk pnpm nx test core
+```
+
+`nx test` builds the app first.
+
+- `app/config.spec.ts`, `app/migrations-check.spec.ts`: no database.
+- `app/core-app.integration.spec.ts`: the server as it is served, on a throwaway schema, with one
+  controller the test brings: who gets in, a write once, errors, ready or not, stopping.
+- `built-app.integration.spec.ts`: the built server, run as a process. This is where the build
+  shows: it starts, puts core together and answers through the guard.

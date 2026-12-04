@@ -1,6 +1,6 @@
 # ADR 0063: How a server app is built and put in an image, and the migrator
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0065
 - **Date:** 2026-12-04
 - **Decided by:** Henson
 - **Relates to:** ADR 0001 (D15 migrations, D33 local infrastructure), ADR 0004 (the roles), ADR
