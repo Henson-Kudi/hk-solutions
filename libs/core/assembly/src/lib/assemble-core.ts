@@ -1,0 +1,347 @@
+import {
+  createChartOfAccounts,
+  createChartReader,
+  createPackChartProfiles,
+  type ChartOfAccountsService,
+} from '@hk/core/accounts/application';
+import {
+  PgAccountRepository,
+  createPgAccountsUnitOfWork,
+} from '@hk/core/accounts/infra-pg';
+import {
+  createBilling,
+  createCharging,
+  createUsageReader,
+  type BillingOptions,
+  type BillingService,
+  type ChargingOptions,
+  type ChargingService,
+  type UsageReader,
+} from '@hk/core/billing/application';
+import {
+  PgChargeRepository,
+  PgCreditLedger,
+  PgPaymentLog,
+  PgPriceBookStore,
+  PgSubscriptionRepository,
+  createPgBillingUnitOfWork,
+} from '@hk/core/billing/infra-pg';
+import {
+  createMessenger,
+  type MessengerOptions,
+} from '@hk/core/comms/application';
+import {
+  createBillingEntitlements,
+  createBillingPolicy,
+  createEntitlements,
+  type BillingSettings,
+  type EntitlementsService,
+} from '@hk/core/entitlements/application';
+import {
+  PgClaimRepository,
+  PgPolicyStore,
+  createPgEntitlementsUnitOfWork,
+} from '@hk/core/entitlements/infra-pg';
+import {
+  createAccess,
+  createAccounts,
+  createMemberCounts,
+  type AccessService,
+  type Accounts,
+} from '@hk/core/identity/application';
+import {
+  PgMembershipDirectory,
+  PgMembershipRepository,
+  PgOtpRepository,
+  PgPasswordAttemptsRepository,
+  PgRoleRepository,
+  PgSessionRepository,
+  PgUserRepository,
+  createArgon2idPasswordHasher,
+  createHmacOtpCodec,
+  createPgAccessUnitOfWork,
+  createPgIdentityUnitOfWork,
+  type Argon2idParameters,
+} from '@hk/core/identity/infra-pg';
+import {
+  createAccountLedger,
+  createLedger,
+  createPackLedgerProfiles,
+  type LedgerService,
+} from '@hk/core/ledger/application';
+import {
+  PgLedgerRepository,
+  createPgLedgerUnitOfWork,
+} from '@hk/core/ledger/infra-pg';
+import {
+  createOnboarding,
+  type OnboardingService,
+} from '@hk/core/onboarding/application';
+import type { CoreTables } from '@hk/core/schema';
+import {
+  createBusinessGate,
+  createBusinessProfiles,
+  createBusinessToday,
+  createBusinesses,
+  createLocationCounts,
+  createLocations,
+  type BusinessesService,
+  type LocationsService,
+} from '@hk/core/tenancy/application';
+import {
+  PgBranchRepository,
+  PgBusinessRepository,
+  PgTenantRepository,
+  PgWarehouseRepository,
+  createPgTenancyUnitOfWork,
+} from '@hk/core/tenancy/infra-pg';
+import type { PackRegistry } from '@hk/country-packs/kernel';
+import { requireTenantContext, type Database } from '@hk/platform/db';
+import type { Clock } from '@hk/platform/universal';
+
+/**
+ * Core, put together for a server (ADR 0057, ADR 0064).
+ *
+ * Each service of core says what it needs from the others as a port, and
+ * the service that can answer writes the answer in its own lib. This is
+ * the one place that names both sides and hands each service its answers,
+ * over PostgreSQL.
+ *
+ * There is no rule of the business here. If a line below decides anything,
+ * it belongs in the lib of the service that owns the decision.
+ */
+export interface AssembleCoreOptions {
+  /**
+   * One database object for every service. A unit of work of one service
+   * joins the one another service has open only on the same object, which
+   * is what lets billing and entitlements save together or not at all.
+   */
+  database: Database;
+  /** Every table of core, in the schema the database has them in. */
+  tables: CoreTables;
+  /** The countries this deployment serves. */
+  packs: PackRegistry;
+  clock: Clock;
+  /** Makes ids: a UUID v7 generator. */
+  newId: () => string;
+  identity: {
+    /** Keys the one-time codes. At least 32 bytes, from the secret store. */
+    otpSecret: Uint8Array;
+    /** How hard a password is to hash. Leave out for the defaults; tests lower it. */
+    passwordHashing?: Argon2idParameters;
+    /** The name people see in a message: "Your HK code is …". */
+    appName: string;
+  };
+  /** How messages leave: one sender per channel the deployment has. */
+  senders: MessengerOptions;
+  /** HK's own billing settings, in whole days. */
+  billingSettings: BillingSettings;
+}
+
+export interface Core {
+  /** Identity: signing up and proving who one is. */
+  accounts: Accounts;
+  /** Identity: who may do what in which business. */
+  access: AccessService;
+  businesses: BusinessesService;
+  locations: LocationsService;
+  chart: ChartOfAccountsService;
+  ledger: LedgerService;
+  entitlements: EntitlementsService;
+  billing: BillingService;
+  charging: ChargingService;
+  /** What a business uses of what billing counts. */
+  usage: UsageReader;
+  onboarding: OnboardingService;
+  /**
+   * What some services were made from, for a test that needs one of them
+   * again with a single piece replaced: a store that fails, a server that
+   * stops half-way. Nothing else reads this.
+   */
+  parts: {
+    billing: BillingOptions;
+    charging: ChargingOptions;
+  };
+}
+
+export const assembleCore = (options: AssembleCoreOptions): Core => {
+  const { database, tables, packs, clock, newId } = options;
+  // Some services read the time as text.
+  const now = { now: (): string => clock.now().toISOString() };
+
+  // Entitlements: asked by identity, the chart and billing, inside their units of work.
+  const entitlementsStorage = {
+    claims: new PgClaimRepository(tables),
+    policies: new PgPolicyStore(tables),
+    unitOfWork: createPgEntitlementsUnitOfWork(database),
+  };
+  const entitlements = createEntitlements({
+    ...entitlementsStorage,
+    clock: now,
+    newId,
+  });
+
+  // Identity.
+  const users = new PgUserRepository(tables);
+  const accounts = createAccounts({
+    users,
+    otps: new PgOtpRepository(tables),
+    sessions: new PgSessionRepository(tables),
+    passwordAttempts: new PgPasswordAttemptsRepository(tables),
+    unitOfWork: createPgIdentityUnitOfWork(database),
+    passwordHasher: createArgon2idPasswordHasher(
+      options.identity.passwordHashing,
+    ),
+    otpCodec: createHmacOtpCodec(options.identity.otpSecret),
+    messenger: createMessenger(options.senders),
+    clock,
+    newId,
+    appName: options.identity.appName,
+  });
+  const memberships = new PgMembershipRepository(tables);
+  const accessUnitOfWork = createPgAccessUnitOfWork(database);
+  const access = createAccess({
+    users,
+    roles: new PgRoleRepository(tables),
+    memberships,
+    directory: new PgMembershipDirectory(tables),
+    unitOfWork: accessUnitOfWork,
+    entitlements,
+    clock,
+    newId,
+  });
+
+  // Tenancy, and what it answers the others.
+  const businessRows = new PgBusinessRepository(tables);
+  const branches = new PgBranchRepository(tables);
+  const warehouses = new PgWarehouseRepository(tables);
+  const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
+  const locations = createLocations({
+    businesses: businessRows,
+    branches,
+    warehouses,
+    unitOfWork: tenancyUnitOfWork,
+    clock,
+    newId,
+  });
+  const businesses = createBusinesses({
+    tenants: new PgTenantRepository(tables),
+    businesses: businessRows,
+    branches,
+    unitOfWork: tenancyUnitOfWork,
+    packs,
+    access,
+    clock,
+    newId,
+  });
+  const gate = createBusinessGate({ businesses: businessRows, branches });
+  const business = createBusinessProfiles({ businesses: businessRows, packs });
+  // Today is each business's own, in its time zone (ADR 0059).
+  const today = createBusinessToday({ businesses: businessRows, clock });
+
+  // The chart of accounts and the ledger.
+  const accountRows = new PgAccountRepository(tables);
+  const ledgerRows = new PgLedgerRepository(tables, newId);
+  const chartReader = createChartReader(accountRows);
+  const ledgerProfiles = createPackLedgerProfiles({ business, packs });
+  const chart = createChartOfAccounts({
+    accounts: accountRows,
+    ledger: createAccountLedger({
+      ledger: ledgerRows,
+      chart: chartReader,
+      profiles: ledgerProfiles,
+      newId,
+      today,
+    }),
+    profiles: createPackChartProfiles({
+      business,
+      packs,
+      // Asked inside the chart's unit of work, which says which business.
+      enabledProducts: () => {
+        const { tenantId, businessId } = requireTenantContext();
+        return entitlements.enabledProducts({ tenantId, businessId });
+      },
+    }),
+    gate,
+    unitOfWork: createPgAccountsUnitOfWork(database),
+    newId,
+  });
+  const ledger = createLedger({
+    ledger: ledgerRows,
+    chart: chartReader,
+    profiles: ledgerProfiles,
+    gate,
+    unitOfWork: createPgLedgerUnitOfWork(database),
+    newId,
+    today,
+  });
+
+  // Billing, with entitlements behind its ports. What a business uses is
+  // counted by the services that hold it: identity its users, tenancy its
+  // places (ADR 0060).
+  const usage = createUsageReader([
+    createMemberCounts({ memberships, unitOfWork: accessUnitOfWork }),
+    createLocationCounts({
+      branches,
+      warehouses,
+      unitOfWork: tenancyUnitOfWork,
+    }),
+  ]);
+  const forBilling = createBillingEntitlements({
+    entitlements,
+    ...entitlementsStorage,
+  });
+  const billingStorage = {
+    priceBooks: new PgPriceBookStore(tables),
+    subscriptions: new PgSubscriptionRepository(tables),
+    unitOfWork: createPgBillingUnitOfWork(database),
+  };
+  const billingParts: BillingOptions = {
+    ...billingStorage,
+    profiles: business,
+    usage,
+    trials: forBilling,
+    clock: now,
+    newId,
+  };
+  const chargingParts: ChargingOptions = {
+    ...billingStorage,
+    charges: new PgChargeRepository(tables),
+    credit: new PgCreditLedger(tables),
+    payments: new PgPaymentLog(tables, newId),
+    claims: forBilling,
+    profiles: business,
+    usage,
+    policy: createBillingPolicy({
+      entitlements,
+      settings: options.billingSettings,
+    }),
+    clock: now,
+    newId,
+  };
+  const billing = createBilling(billingParts);
+  const charging = createCharging(chargingParts);
+
+  const onboarding = createOnboarding({
+    businesses,
+    chart,
+    ledger,
+    billing,
+    clock: now,
+  });
+
+  return {
+    accounts,
+    access,
+    businesses,
+    locations,
+    chart,
+    ledger,
+    entitlements,
+    billing,
+    charging,
+    usage,
+    onboarding,
+    parts: { billing: billingParts, charging: chargingParts },
+  };
+};
