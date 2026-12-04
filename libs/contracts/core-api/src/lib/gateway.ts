@@ -59,6 +59,15 @@ export type AuthenticatedSession = z.infer<typeof authenticatedSession>;
 
 /** A product a route belongs to, or "core" for core's own routes. */
 export const routeProduct = z.enum(['core', ...PRODUCT_KEYS]);
+export type RouteProduct = z.infer<typeof routeProduct>;
+
+/**
+ * The prefixes of core's own public routes, which the gateway forwards to
+ * core for anyone signed in to a business, whatever products it has:
+ * "/businesses". None yet: a prefix is added here with core's first route
+ * under it.
+ */
+export const CORE_PUBLIC_PREFIXES: readonly string[] = [];
 
 /**
  * May this request go through? One question for the five things the

@@ -1,6 +1,7 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import {
   CORE_GATEWAY_ROUTES,
+  CORE_PUBLIC_PREFIXES,
   CORE_SERVICE,
   GATEWAY_SCOPES,
   GATEWAY_SERVICE,
@@ -42,6 +43,21 @@ describe('what the gateway asks core', () => {
     for (const route of Object.values(CORE_GATEWAY_ROUTES)) {
       expect(route).toMatch(/^\/internal\/[a-z/-]+$/);
     }
+  });
+});
+
+describe("core's own public routes", () => {
+  it('are prefixes as a manifest writes them, each once, and none a product’s', () => {
+    for (const prefix of CORE_PUBLIC_PREFIXES) {
+      expect(prefix).toMatch(/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/);
+      // A product is known by its key: core may not take one.
+      expect(
+        PRODUCT_KEYS.map((key) => `/${key.replaceAll('_', '-')}`),
+      ).not.toContain(prefix);
+    }
+    expect(new Set(CORE_PUBLIC_PREFIXES).size).toBe(
+      CORE_PUBLIC_PREFIXES.length,
+    );
   });
 });
 
