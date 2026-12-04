@@ -12,7 +12,8 @@
     "test:hermes": "nx run-many -t test --projects=tag:runtime:universal,tag:scope:contracts,tag:scope:country-pack,tag:layer:domain,tag:layer:application --configuration=hermes && node tools/scripts/hermes-compile.mjs",
     "lint:root": "eslint tools \"*.{mjs,cjs,js,ts}\"",
     "infra:up": "docker compose -f deploy/compose/docker-compose.yml up -d --wait",
-    "infra:down": "docker compose -f deploy/compose/docker-compose.yml down"
+    "infra:down": "docker compose -f deploy/compose/docker-compose.yml down",
+    "db:migrate": "nx build migrator && docker compose -f deploy/compose/docker-compose.yml --profile apps run --rm --build migrator"
   },
   "engines": {
     "node": ">=24",
@@ -56,6 +57,7 @@
     "@expo/cli": "~56.1.14",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.6.3",
+    "@nx/esbuild": "24.1.0",
     "@nx/eslint": "24.1.0",
     "@nx/eslint-plugin": "24.1.0",
     "@nx/expo": "24.1.0",
@@ -78,6 +80,7 @@
     "@types/supertest": "^7.2.1",
     "dependency-cruiser": "^18.9.0",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.28.2",
     "eslint": "^10.0.0",
     "eslint-config-prettier": "^10.0.0",
     "fast-check": "^4.11.0",

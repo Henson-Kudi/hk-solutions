@@ -16,6 +16,7 @@ behind the architecture, and the reasons for them, are in [docs/adr](./docs/adr/
 ```sh
 pnpm install
 pnpm infra:up                          # Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790
+pnpm db:migrate                        # create the roles and core's tables in that Postgres
 pnpm nx graph                          # explore the project graph
 pnpm nx run-many -t lint test build    # run everything
 pnpm nx affected -t lint typecheck test build   # run only what a change touches

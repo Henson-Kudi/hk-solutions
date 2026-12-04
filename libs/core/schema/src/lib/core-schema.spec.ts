@@ -5,7 +5,9 @@ import { getTableConfig, pgSchema, text } from 'drizzle-orm/pg-core';
 import { currentSnapshot } from '../generate/snapshot';
 import { loadCoreMigrations } from './core-migrations';
 import {
+  CORE_APP_ROLE,
   CORE_GLOBAL_TABLES,
+  CORE_OWNER_ROLE,
   CORE_SCHEMA,
   combineTables,
   coreExemptTables,
@@ -16,6 +18,17 @@ import {
 const schema = pgSchema(CORE_SCHEMA);
 const tables = coreTables(schema);
 const names = Object.values(tables).map((table) => getTableConfig(table).name);
+
+describe("core's schema and roles", () => {
+  it('are named after the service, which is how the migrator finds them', () => {
+    // apps/migrator carries no code of core. It works out the schema and its
+    // owner from the name of the folder core's migrations are copied to,
+    // "core" (ADR 0004, ADR 0063).
+    expect(CORE_SCHEMA).toBe('core');
+    expect(CORE_OWNER_ROLE).toBe(`hk_${CORE_SCHEMA}_owner`);
+    expect(CORE_APP_ROLE).toBe(`hk_${CORE_SCHEMA}_app`);
+  });
+});
 
 describe("core's tables, together", () => {
   it('are all in the one schema', () => {

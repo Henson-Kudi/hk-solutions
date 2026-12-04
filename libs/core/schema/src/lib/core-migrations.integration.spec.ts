@@ -5,8 +5,12 @@ import {
   findTenantCatalogViolations,
   runMigrations,
 } from '@hk/platform/db';
+import {
+  createScratchDatabase,
+  type ScratchDatabase,
+} from '@hk/platform/testing';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Client } from 'pg';
+import type { Client } from 'pg';
 import { nextMigrationStatements } from '../generate/snapshot';
 import { describeSchema } from '../testing/describe-schema';
 import { loadCoreMigrations } from './core-migrations';
@@ -44,24 +48,21 @@ const BOOTSTRAP = readFileSync(
 );
 
 describeWithPostgres("core's migrations on PostgreSQL", () => {
-  let admin: Client;
   /** A database built by running the migrations. */
   let migrated: Client;
   /** A database built straight from the table definitions as they are now. */
   let defined: Client;
-  const databases: string[] = [];
+  const scratches: ScratchDatabase[] = [];
   let firstRun: { applied: string[]; ahead: string[] };
 
   const scratchDatabase = async (label: string): Promise<Client> => {
-    const name = `spec_core_${label}_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6).toString(36)}`;
-    await admin.query(`create database ${name}`);
-    databases.push(name);
-    const url = new URL(adminUrl as string);
-    url.pathname = `/${name}`;
-    const client = new Client({ connectionString: url.toString() });
-    await client.connect();
-    await client.query(BOOTSTRAP);
-    return client;
+    const scratch = await createScratchDatabase({
+      adminUrl: adminUrl as string,
+      prefix: `core_${label}`,
+      setup: BOOTSTRAP,
+    });
+    scratches.push(scratch);
+    return scratch.client;
   };
 
   /** Runs as the given role, the way the migrator and a service do. */
@@ -92,9 +93,6 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
   const DENIED = '42501';
 
   beforeAll(async () => {
-    admin = new Client({ connectionString: adminUrl });
-    await admin.connect();
-
     migrated = await scratchDatabase('migrated');
     const migrations = await loadCoreMigrations();
     firstRun = await as(migrated, CORE_OWNER_ROLE, () =>
@@ -116,12 +114,9 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await migrated?.end();
-    await defined?.end();
-    for (const name of databases) {
-      await admin.query(`drop database if exists ${name} with (force)`);
+    for (const scratch of scratches) {
+      await scratch.drop();
     }
-    await admin.end();
     // Dropping a database is slow when the server is busy with other suites.
   }, 120_000);
 

@@ -56,6 +56,27 @@ await schema.drop();
   back.
 - Names are unique per call, so suites can run in parallel on one server.
 
+## `createScratchDatabase`
+
+Creates a throwaway database, and drops it afterwards. For the few suites that must name things as
+they are in production (the schema `core`, the role `hk_core_app`), which a test schema of another
+name cannot do. It is slower than `createTestSchema`: use that when you can.
+
+```ts
+const scratch = await createScratchDatabase({
+  adminUrl,
+  prefix: 'core_migrated',
+  setup: readFileSync('deploy/sql/bootstrap.sql', 'utf8'),
+});
+// scratch.client is a superuser connection to it; scratch.url is its URL
+await scratch.drop();
+```
+
+- `setup` runs in the new database before it is handed over.
+- **Only one setup runs on a server at a time.** The bootstrap file creates roles, and roles belong
+  to the whole server: two suites creating the same role at the same moment would fail each other.
+- Give `drop` time in `afterAll` (`120_000`): dropping a database is slow on a busy server.
+
 ## Redaction canaries
 
 A canary is a made-up secret with a value nothing else contains. Push the canaries through any

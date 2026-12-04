@@ -37,7 +37,8 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - docker compose -f deploy/compose/docker-compose.yml up -d      local Postgres, Redis, fake providers
 - pnpm infra:up / pnpm infra:down                                same stack, waits until healthy (Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790, S3-compatible object store on 127.0.0.1:9090, Gotenberg PDF service on 127.0.0.1:30100)
 - pnpm verify:boundaries                                         self-test of the boundary rules; run after editing eslint.config.mjs, tools/eslint or .dependency-cruiser.cjs
-- nx run migrator:serve -- --services core,sales                run migrations
+- nx run migrator:serve -- --services core,sales                run migrations (needs DATABASE_URL, as hk_migrator)
+- pnpm db:migrate                                                local database: create the roles, build apps/migrator and its image, run it (docs/adr/0063)
 - nx g @hk/tools:product <name>                                  new product
 - node tools/scripts/core-migration.mjs <name>                   write core's next migration from its table definitions (docs/adr/0062); read every line of it
 - nx run-many -t test --projects=tag:runtime:universal,tag:scope:contracts,tag:scope:country-pack,tag:layer:domain,tag:layer:application --configuration=hermes   universal-runtime tests

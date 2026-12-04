@@ -1,0 +1,69 @@
+{
+  "name": "migrator",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/migrator/src",
+  "projectType": "application",
+  "tags": ["type:app", "app:migrator"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "apps/migrator/src/main.ts",
+        "outputPath": "dist/apps/migrator",
+        "outputFileName": "main.js",
+        "tsConfig": "apps/migrator/tsconfig.app.json",
+        "platform": "node",
+        "target": "node24",
+        "format": ["cjs"],
+        "bundle": true,
+        "thirdParty": false,
+        "generatePackageJson": true,
+        "skipTypeCheck": true,
+        "sourcemap": true,
+        "metafile": true,
+        "assets": [
+          {
+            "input": "libs/core/schema/src/migrations",
+            "glob": "*.sql",
+            "output": "migrations/core"
+          }
+        ],
+        "esbuildOptions": {
+          "outExtension": {
+            ".js": ".js"
+          }
+        }
+      },
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/libs/core/schema/src/migrations/*.sql"
+      ],
+      "cache": true
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "node --enable-source-maps dist/apps/migrator/main.js"
+      }
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        "{workspaceRoot}/libs/core/schema/src/migrations/*.sql",
+        "{workspaceRoot}/deploy/sql/bootstrap.sql",
+        {
+          "env": "HK_TEST_DATABASE_URL"
+        },
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}
