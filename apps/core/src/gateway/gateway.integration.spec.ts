@@ -394,25 +394,88 @@ describeWithPostgres('what the gateway asks core', () => {
       expect(refused.body).toMatchObject({ code: 'IDENTITY_ACCESS_DENIED' });
     });
 
-    it('does not check that the branch exists: someone free to work in every branch is let in with any', async () => {
-      // A LIMIT, written down so that it is not a surprise. Identity checks
-      // a branch against the branches a member is limited to, and an owner
-      // is limited to none. It does not know which branches exist: tenancy
-      // does, and each use case that needs a branch asks it. Whether the
-      // door should ask too is a question for Henson (see the PR).
+    it('no, 404, for a branch that is not one of the business’s, even for its owner', async () => {
+      // An owner is free to work in every branch, so identity lets any id
+      // through. Tenancy knows which branches there are.
       const owner = await withBusiness();
-      const noSuchBranch = newId();
 
-      const answered = await ask(route, {
+      const refused = await ask(route, {
         accessToken: owner.accessToken,
         businessId: owner.businessId,
-        branchId: noSuchBranch,
+        branchId: newId(),
         product: 'core',
         mode: 'read',
       });
 
-      expect(answered.status).toBe(200);
-      expect(answered.body.branchId).toBe(noSuchBranch);
+      expect(refused.status).toBe(404);
+      expect(refused.body).toMatchObject({ code: 'TENANCY_BRANCH_NOT_FOUND' });
+    });
+
+    it('asks about the branch before the product: both wrong is a 404', async () => {
+      const owner = await withBusiness();
+
+      const refused = await ask(route, {
+        accessToken: owner.accessToken,
+        businessId: owner.businessId,
+        branchId: newId(),
+        // The business has not chosen any product yet.
+        product: 'sales',
+        mode: 'write',
+      });
+
+      expect(refused.status).toBe(404);
+      expect(refused.body).toMatchObject({ code: 'TENANCY_BRANCH_NOT_FOUND' });
+    });
+
+    it('no, 404, for a branch of another business', async () => {
+      const owner = await withBusiness();
+      const other = await withBusiness();
+
+      const refused = await ask(route, {
+        accessToken: owner.accessToken,
+        businessId: owner.businessId,
+        branchId: other.mainBranchId,
+        product: 'core',
+        mode: 'read',
+      });
+
+      expect(refused.status).toBe(404);
+      expect(refused.body).toMatchObject({ code: 'TENANCY_BRANCH_NOT_FOUND' });
+    });
+
+    it('no, 404, in the same words, for a branch that has been archived; yes while it is open', async () => {
+      const owner = await withBusiness();
+      const { locations } = server.parts.core;
+      const scope = { tenantId: owner.tenantId, businessId: owner.businessId };
+      const actor = { userId: owner.userId, isOwner: true, permissions: [] };
+      const second = await locations.createBranch({
+        scope,
+        actor,
+        name: 'Second branch',
+        code: 'TWO',
+      });
+      const inSecond = {
+        accessToken: owner.accessToken,
+        businessId: owner.businessId,
+        branchId: second.id,
+        product: 'core',
+        mode: 'read',
+      };
+
+      const whileOpen = await ask(route, inSecond);
+      await locations.archiveBranch({ scope, actor, branchId: second.id });
+      const onceArchived = await ask(route, inSecond);
+
+      expect(whileOpen.status).toBe(200);
+      expect(whileOpen.body.branchId).toBe(second.id);
+      expect(onceArchived.status).toBe(404);
+      expect(onceArchived.body).toMatchObject({
+        code: 'TENANCY_BRANCH_NOT_FOUND',
+      });
+      // Without a branch the business itself is still open to them.
+      expect(
+        (await ask(route, { ...inSecond, branchId: undefined })).status,
+      ).toBe(200);
     });
 
     it('no, 402, for a product the business does not have, and says which', async () => {

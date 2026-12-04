@@ -61,7 +61,7 @@ export type AuthenticatedSession = z.infer<typeof authenticatedSession>;
 export const routeProduct = z.enum(['core', ...PRODUCT_KEYS]);
 
 /**
- * May this request go through? One question for the four things the
+ * May this request go through? One question for the five things the
  * gateway must know before it forwards a request made in a business:
  *
  * 1. the session is live                      else 401 IDENTITY_SESSION_INVALID
@@ -69,7 +69,9 @@ export const routeProduct = z.enum(['core', ...PRODUCT_KEYS]);
  *    work in the branch the request names     else 403 IDENTITY_ACCESS_DENIED
  * 3. the business is open to them (while it is
  *    being set up, to its owner only)         else 403 TENANCY_BUSINESS_IN_SETUP
- * 4. the business has the product, and may
+ * 4. the branch the request names, if any, is
+ *    an open branch of the business           else 404 TENANCY_BRANCH_NOT_FOUND
+ * 5. the business has the product, and may
  *    write to it if the request writes        else 402 PRODUCT_NOT_ENABLED
  *                                                  or PRODUCT_READ_ONLY
  *
