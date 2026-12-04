@@ -1,6 +1,6 @@
 # ADR 0067: What the gateway asks core
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0068
 - **Date:** 2026-12-04
 - **Decided by:** Henson
 - **Relates to:** ADR 0007 (internal tokens), ADR 0017 (sessions), ADR 0020 (access), ADR 0024

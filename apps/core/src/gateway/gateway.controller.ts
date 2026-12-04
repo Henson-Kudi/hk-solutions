@@ -41,7 +41,7 @@ export class GatewayController {
   }
 
   /**
-   * May this request go through? The four questions are asked in order,
+   * May this request go through? The five questions are asked in order,
    * each by the service that owns the answer, and the first refusal is
    * the answer.
    */
@@ -52,7 +52,7 @@ export class GatewayController {
   async admit(
     @Body(new ZodValidationPipe(admissionRequest)) input: AdmissionRequest,
   ): Promise<Admission> {
-    const { sessions, access, businesses, entitlements } = this.core;
+    const { sessions, access, businesses, locations, entitlements } = this.core;
 
     // 1. Identity: is the session live, and whose is it?
     const session = await sessions.authenticate({
@@ -68,17 +68,19 @@ export class GatewayController {
       tenantId: allowed.tenantId,
       businessId: allowed.businessId,
     };
+    const actor = {
+      userId: allowed.userId,
+      isOwner: allowed.isOwner,
+      permissions: allowed.permissions,
+      branchIds: allowed.branchIds,
+    };
     // 3. Tenancy: is the business open to them now?
-    await businesses.openBusiness({
-      scope,
-      actor: {
-        userId: allowed.userId,
-        isOwner: allowed.isOwner,
-        permissions: allowed.permissions,
-        branchIds: allowed.branchIds,
-      },
-    });
-    // 4. Entitlements: does the business have the product?
+    await businesses.openBusiness({ scope, actor });
+    // 4. Tenancy: is the branch the request names an open branch of it?
+    if (allowed.branchId !== null) {
+      await locations.openBranch({ scope, actor, branchId: allowed.branchId });
+    }
+    // 5. Entitlements: does the business have the product?
     await entitlements.assertAccess({
       scope,
       product: input.product,

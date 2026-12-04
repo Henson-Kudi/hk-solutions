@@ -71,7 +71,8 @@ these before proposing a change to how the repo is structured.
 | [0064](./0064-core-is-put-together-in-one-lib.md)                           | Core is put together in one lib                                      | Accepted                  |
 | [0065](./0065-the-frame-of-a-server.md)                                     | The frame of a server, and injecting by token                        | Accepted                  |
 | [0066](./0066-idempotency-for-a-handler-that-opens-its-own-transactions.md) | Idempotency for a handler that opens its own transactions            | Accepted                  |
-| [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                           | Accepted                  |
+| [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                           | Partly superseded by 0068 |
+| [0068](./0068-admission-checks-the-branch.md)                               | Admission checks the branch a request names                          | Accepted                  |
 
 ## Adding one
 
