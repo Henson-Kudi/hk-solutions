@@ -28,7 +28,7 @@ the desktop and the phone get it too. This lib only chooses which piece goes whe
 
 ## What is in it
 
-Identity (accounts, access), tenancy (businesses, locations), the chart of accounts, the ledger,
+Identity (accounts, sessions, access), tenancy (businesses, locations), the chart of accounts, the ledger,
 entitlements, billing (subscriptions, charging, what a business uses) and onboarding.
 
 ## What is not in it yet
@@ -39,7 +39,7 @@ nobody has written:
 - **contacts, the catalog, documents**: their questions to the other services (`ContactChart`,
   `CatalogUsage`, `NumberingProfiles`, …) are only answered by stand-ins in tests;
 - **the audit trail**: only identity has the piece that writes to it; the other services do not;
-- **the rest of identity** (sessions, passkeys, invitations, the PIN), **tenancy's settings, the
+- **the rest of identity** (passkeys, invitations, the PIN), **tenancy's settings, the
   ledger's opening balances and reports, changes to a subscription, files**: they need no new
   answer, and join with their routes so that each is tested where it is first used.
 

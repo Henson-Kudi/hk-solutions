@@ -18,12 +18,11 @@ import {
 import type { HealthRegistry, Metrics } from '@hk/platform/observability';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { GatewayController } from '../gateway/gateway.controller';
+import { RefusalStatusInterceptor } from './refusal-status';
+import { CORE, SHUTDOWN } from './tokens';
 
-/** The services of core, for the controllers. */
-export const CORE = Symbol('hk.core');
-
-/** Run once when the server is told to stop, after it has stopped answering. */
-export const SHUTDOWN = Symbol('hk.core.shutdown');
+export { CORE, SHUTDOWN } from './tokens';
 
 /**
  * Everything the app is made of, built outside Nest: in main.ts for the
@@ -46,7 +45,7 @@ export interface CoreAppParts {
  * the route-coverage test reads the same one, so a controller cannot be
  * served without being checked.
  */
-export const CORE_CONTROLLERS: ControllerClass[] = [];
+export const CORE_CONTROLLERS: ControllerClass[] = [GatewayController];
 
 // The cluster's probes and the metrics scraper carry no token. These two are
 // the only routes of core anyone can call without one: the gateway does not
@@ -61,7 +60,9 @@ Public()(MetricsController);
  * Installed for every route:
  * - InternalAuthGuard: no valid token, no entry, unless the route is public;
  * - IdempotencyInterceptor: a write runs at most once per Idempotency-Key,
- *   or says why it needs no key.
+ *   or says why it needs no key;
+ * - RefusalStatusInterceptor: a dead session is a 401 and a product the
+ *   business does not have is a 402.
  */
 @Module({})
 export class CoreAppModule {
@@ -81,6 +82,7 @@ export class CoreAppModule {
         { provide: IDEMPOTENCY, useValue: parts.idempotency },
         { provide: APP_GUARD, useClass: InternalAuthGuard },
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+        { provide: APP_INTERCEPTOR, useClass: RefusalStatusInterceptor },
         {
           provide: SHUTDOWN,
           useValue: { onApplicationShutdown: () => parts.close() },

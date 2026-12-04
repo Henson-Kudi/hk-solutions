@@ -81,9 +81,9 @@ describe("core's configuration", () => {
   });
 
   it('has no default for what HK charges and when', () => {
-    const { BILLING_RENEWAL_LEAD_DAYS: _left, ...without } = complete;
-
-    expect(keysOf(without)).toEqual(['BILLING_RENEWAL_LEAD_DAYS']);
+    expect(
+      keysOf({ ...complete, BILLING_RENEWAL_LEAD_DAYS: undefined }),
+    ).toEqual(['BILLING_RENEWAL_LEAD_DAYS']);
   });
 
   it.each(['-1', '7.5', 'a week', '367'])(

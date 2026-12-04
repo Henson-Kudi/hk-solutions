@@ -1,4 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { GATEWAY_SCOPES } from '@hk/contracts/core-api';
+import {
+  createFakeEmailSender,
+  createFakeSmsSender,
+} from '@hk/core/comms/application';
 import { coreTables, type CoreTables } from '@hk/core/schema';
 import { runMigrations, type Migration } from '@hk/platform/db';
 import {
@@ -33,6 +38,8 @@ export interface TestServer {
   sales: TokenSigner;
   /** Signs as the gateway with a key core was never given. */
   impostor: TokenSigner;
+  /** Where text messages end up: nothing leaves the machine. */
+  sms: ReturnType<typeof createFakeSmsSender>;
   /** Stops the app and drops the schema. */
   stop(): Promise<void>;
 }
@@ -94,6 +101,7 @@ export const startTestServer = async (
   ]);
 
   const memory = createMemoryLogger();
+  const sms = createFakeSmsSender();
   const settings: CoreSettings = {
     databaseUrl: schema.appUrl,
     schema: schema.name,
@@ -104,7 +112,11 @@ export const startTestServer = async (
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],
     },
-    serviceScopes: { sales: [PROBE_SCOPE] },
+    serviceScopes: {
+      gateway: Object.values(GATEWAY_SCOPES),
+      sales: [PROBE_SCOPE],
+    },
+    senders: { sms, email: createFakeEmailSender() },
     billingSettings: {
       priceMoveNoticeDays: 30,
       renewalLeadDays: 7,
@@ -141,6 +153,7 @@ export const startTestServer = async (
       issuer: 'gateway',
       privateJwk: impostorKeys.privateJwk,
     }),
+    sms,
     stop: async () => {
       await app.close();
       await schema.drop();

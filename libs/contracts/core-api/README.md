@@ -1,0 +1,32 @@
+# @hk/contracts/core-api
+
+What other services ask core over HTTP, written once for both sides: the routes, the scopes, and
+the shape of each request and answer (zod). Core's routes validate with it; a caller's client is
+built from it.
+
+It runs everywhere, like every contracts lib: no Node, no framework.
+
+## What the gateway asks (ADR 0067)
+
+| Question                     | Route                                  | Scope                            |
+| ---------------------------- | -------------------------------------- | -------------------------------- |
+| Whose session is this?       | `POST /internal/sessions/authenticate` | `identity.sessions:authenticate` |
+| May this request go through? | `POST /internal/admissions`            | `core.admissions:check`          |
+
+```ts
+import { CORE_GATEWAY_ROUTES, CORE_SERVICE, GATEWAY_SCOPES, admission, admissionRequest } from '@hk/contracts/core-api';
+```
+
+- **`authenticateSessionRequest` → `authenticatedSession`**: for a request that names no business.
+  401 `IDENTITY_SESSION_INVALID` when the token is not a live session.
+- **`admissionRequest` → `admission`**: for a request in a business. One call asks, in order: is
+  the session live (401), is the person a member allowed in that branch (403), is the business
+  open to them (403), does the business have the product (402). The answer is what the gateway
+  puts in the token it mints.
+
+Both are for the gateway's service token only. A person's token is refused.
+
+## Adding to it
+
+Add what a service asks core here, with its scope, before the route. A request is a
+`z.strictObject`: a field the contract does not have is refused, not ignored.
