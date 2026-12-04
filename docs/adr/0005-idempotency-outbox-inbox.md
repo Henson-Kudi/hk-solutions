@@ -1,6 +1,6 @@
 # ADR 0005: Idempotency, outbox and inbox
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0066
 - **Date:** 2026-11-27
 - **Decided by:** Henson
 - **Relates to:** ADR 0001 D9 (events), D17 (ledger), D22 (idempotency); ADR 0004 (tenant isolation)

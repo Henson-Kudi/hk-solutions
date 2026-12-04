@@ -10,6 +10,7 @@ import {
   Injectable,
   RequestMethod,
   SetMetadata,
+  applyDecorators,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
@@ -26,7 +27,17 @@ import { IDEMPOTENCY } from './tokens';
  */
 
 export const IDEMPOTENT_METADATA = 'hk:idempotent';
+/** 'one' or 'own': see IdempotentOptions. */
+export const IDEMPOTENT_TRANSACTIONS_METADATA = 'hk:idempotent-transactions';
 export const IDEMPOTENCY_EXEMPT_METADATA = 'hk:idempotency-exempt';
+
+export interface IdempotentOptions {
+  /**
+   * 'one' (the default): the handler runs inside the one transaction that
+   * also records the key. 'own': the handler opens its own.
+   */
+  transactions?: 'one' | 'own';
+}
 
 /**
  * Marks a handler that changes state. With IdempotencyInterceptor installed,
@@ -48,22 +59,25 @@ export const IDEMPOTENCY_EXEMPT_METADATA = 'hk:idempotency-exempt';
  * query and body.
  *
  * With `{ transactions: 'own' }` the handler opens its own transactions:
- * for a use case that reads and writes in several, one after the other.
- * Nothing is open around it, its response is stored once it has returned,
- * and it must be safe to run twice (decided on 2026-12-04, ADR 0065).
- * NOT BUILT YET: the option is accepted and changes nothing. Its
- * failure-path tests are merged first (idempotent-own-transactions.spec.ts).
+ *
+ *   @Post('subscriptions')
+ *   @Idempotent({ transactions: 'own' })
+ *
+ * That is for a use case that reads and writes in several, one after the
+ * other. Nothing is open around it, and its response is stored once it has
+ * returned. So if it fails, what it had already committed is not undone,
+ * and if the server stops before the response is stored, a retry runs it
+ * again: **it must be safe to run twice** (ADR 0066). Keep the plain form
+ * wherever the work fits in one transaction.
  */
-export interface IdempotentOptions {
-  /**
-   * 'one' (the default): the handler runs inside the one transaction that
-   * also records the key. 'own': the handler opens its own.
-   */
-  transactions?: 'one' | 'own';
-}
-
-export const Idempotent = (_options: IdempotentOptions = {}): MethodDecorator =>
-  SetMetadata(IDEMPOTENT_METADATA, true);
+export const Idempotent = (options: IdempotentOptions = {}): MethodDecorator =>
+  applyDecorators(
+    SetMetadata(IDEMPOTENT_METADATA, true),
+    SetMetadata(
+      IDEMPOTENT_TRANSACTIONS_METADATA,
+      options.transactions ?? 'one',
+    ),
+  );
 
 /**
  * Marks a state-changing handler that deliberately does not use an
@@ -138,25 +152,30 @@ export class IdempotencyInterceptor implements NestInterceptor {
       this.reflector.get<number | undefined>(HTTP_CODE_METADATA, handler) ??
       (method === 'POST' ? 201 : 200);
 
+    const call = {
+      key: typeof header === 'string' ? header : undefined,
+      operation: `${method} ${route}`,
+      request: {
+        params: request.params ?? {},
+        query: request.query ?? {},
+        body: request.body ?? null,
+      },
+    };
+    // Nest calls the handler when next.handle() is subscribed to. Subscribing
+    // inside execute's transaction is what makes the handler run in it; for
+    // a handler that opens its own, nothing is open when it is subscribed to.
+    const handle = async () => ({
+      status,
+      body: await lastValueFrom(next.handle(), { defaultValue: null }),
+    });
+    const ownTransactions =
+      this.reflector.get<unknown>(IDEMPOTENT_TRANSACTIONS_METADATA, handler) ===
+      'own';
+
     const run = async (): Promise<unknown> => {
-      const result = await this.idempotency.execute(
-        {
-          key: typeof header === 'string' ? header : undefined,
-          operation: `${method} ${route}`,
-          request: {
-            params: request.params ?? {},
-            query: request.query ?? {},
-            body: request.body ?? null,
-          },
-        },
-        // Subscribing here, inside execute's transaction, is what makes the
-        // handler run in it: Nest calls the handler when next.handle() is
-        // subscribed to.
-        async () => ({
-          status,
-          body: await lastValueFrom(next.handle(), { defaultValue: null }),
-        }),
-      );
+      const result = await (ownTransactions
+        ? this.idempotency.executeWithOwnTransactions(call, handle)
+        : this.idempotency.execute(call, handle));
       if (result.replayed) {
         http
           .getResponse<OutgoingResponse>()

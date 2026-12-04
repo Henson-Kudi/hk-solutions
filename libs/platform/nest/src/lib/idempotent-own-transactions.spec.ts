@@ -258,7 +258,7 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
       );
     });
 
-    it.failing('runs that use case, and answers normally', async () => {
+    it('runs that use case, and answers normally', async () => {
       const answered = await start('key-1');
 
       expect(answered.status).toBe(201);
@@ -268,15 +268,12 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
       expect(await committed()).toEqual(['subscription']);
     });
 
-    it.failing(
-      'opens no transaction around the handler: what it commits is there before it returns',
-      async () => {
-        await start('key-1');
+    it('opens no transaction around the handler: what it commits is there before it returns', async () => {
+      await start('key-1');
 
-        expect(state.openAtStart).toBe(false);
-        expect(state.seenWhileRunning).toEqual(['subscription']);
-      },
-    );
+      expect(state.openAtStart).toBe(false);
+      expect(state.seenWhileRunning).toEqual(['subscription']);
+    });
   });
 
   describe('a key', () => {
@@ -288,22 +285,19 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
       expect(state.runs).toBe(0);
     });
 
-    it.failing(
-      'replays the stored response with Idempotent-Replayed: true, and does not run the handler again',
-      async () => {
-        const first = await start('key-1');
-        const again = await start('key-1');
+    it('replays the stored response with Idempotent-Replayed: true, and does not run the handler again', async () => {
+      const first = await start('key-1');
+      const again = await start('key-1');
 
-        expect(first.status).toBe(201);
-        expect(again.status).toBe(201);
-        // What was answered first, not what the use case would say now.
-        expect(again.body).toEqual({ started: true, cycle: 'monthly' });
-        expect(again.headers['idempotent-replayed']).toBe('true');
-        expect(state.runs).toBe(1);
-      },
-    );
+      expect(first.status).toBe(201);
+      expect(again.status).toBe(201);
+      // What was answered first, not what the use case would say now.
+      expect(again.body).toEqual({ started: true, cycle: 'monthly' });
+      expect(again.headers['idempotent-replayed']).toBe('true');
+      expect(state.runs).toBe(1);
+    });
 
-    it.failing('is refused for a different request: 422', async () => {
+    it('is refused for a different request: 422', async () => {
       await start('key-1', { cycle: 'monthly' });
 
       const other = await start('key-1', { cycle: 'yearly' });
@@ -313,24 +307,21 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
       expect(state.runs).toBe(1);
     });
 
-    it.failing(
-      'belongs to the business of the request, as with plain @Idempotent()',
-      async () => {
-        await start('key-1');
+    it('belongs to the business of the request, as with plain @Idempotent()', async () => {
+      await start('key-1');
 
-        const stored = await schema.admin.query(
-          `select scope, operation, status, response_status from ${schema.name}.idempotency_keys`,
-        );
-        expect(stored.rows).toEqual([
-          {
-            scope: `${TENANT}:${BUSINESS}`,
-            operation: 'POST /subscriptions',
-            status: 'COMPLETED',
-            response_status: 201,
-          },
-        ]);
-      },
-    );
+      const stored = await schema.admin.query(
+        `select scope, operation, status, response_status from ${schema.name}.idempotency_keys`,
+      );
+      expect(stored.rows).toEqual([
+        {
+          scope: `${TENANT}:${BUSINESS}`,
+          operation: 'POST /subscriptions',
+          status: 'COMPLETED',
+          response_status: 201,
+        },
+      ]);
+    });
 
     it('replays the status code of a handler with its own', async () => {
       // No use case behind this route, so it already works as it will.
@@ -349,31 +340,28 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
   });
 
   describe('a handler that fails', () => {
-    it.failing(
-      'answers with its own error, keeps what it had committed, and lets the key retry at once',
-      async () => {
-        state.failAfterWork = true;
+    it('answers with its own error, keeps what it had committed, and lets the key retry at once', async () => {
+      state.failAfterWork = true;
 
-        const failed = await start('key-1');
+      const failed = await start('key-1');
 
-        expect(failed.status).toBe(409);
-        expect(failed.body).toMatchObject({ code: 'BILLING_STEP_FAILED' });
-        // The difference from plain @Idempotent(), where it would be undone.
-        expect(await committed()).toEqual(['subscription']);
-        const stored = await schema.admin.query(
-          `select key from ${schema.name}.idempotency_keys`,
-        );
-        expect(stored.rows).toEqual([]);
+      expect(failed.status).toBe(409);
+      expect(failed.body).toMatchObject({ code: 'BILLING_STEP_FAILED' });
+      // The difference from plain @Idempotent(), where it would be undone.
+      expect(await committed()).toEqual(['subscription']);
+      const stored = await schema.admin.query(
+        `select key from ${schema.name}.idempotency_keys`,
+      );
+      expect(stored.rows).toEqual([]);
 
-        // The retry runs the use case again, which finds its work done.
-        const retry = await start('key-1');
-        expect(retry.status).toBe(201);
-        expect(retry.body).toEqual({ started: false, cycle: 'monthly' });
-        expect(retry.headers['idempotent-replayed']).toBeUndefined();
-        expect(state.runs).toBe(2);
-        expect(await committed()).toEqual(['subscription']);
-      },
-    );
+      // The retry runs the use case again, which finds its work done.
+      const retry = await start('key-1');
+      expect(retry.status).toBe(201);
+      expect(retry.body).toEqual({ started: false, cycle: 'monthly' });
+      expect(retry.headers['idempotent-replayed']).toBeUndefined();
+      expect(state.runs).toBe(2);
+      expect(await committed()).toEqual(['subscription']);
+    });
   });
 });
 
