@@ -59,7 +59,9 @@ The server never applies a migration. On an older schema it starts, stays alive 
    `src/app/app.module.ts`. A controller that is served without being on that list fails a test.
 2. Say who may call it: `@RequirePermission(…)` for people, `@RequireScope(…)` for services. A
    scope a service may ask for is listed in `serviceScopes` (`src/app/core-parts.ts`).
-3. On a write, say what a repeat does: `@Idempotent()` or `@IdempotencyExempt(reason)`.
+3. On a write, say what a repeat does: `@Idempotent()` or `@IdempotencyExempt(reason)`. For a use
+   case that opens its own transactions, as most of core's do, `@Idempotent({ transactions: 'own' })`
+   (ADR 0066): it must be safe to run twice, and the route has a test that does.
 4. **Inject by token**: `@Inject(CORE) private readonly core: Core`. Never by type alone: the
    build does not write the types, and Nest would inject nothing without saying so. A test
    (`findImplicitInjections`) fails if any class does.
@@ -69,8 +71,6 @@ The server never applies a migration. On an older schema it starts, stays alive 
 - **No message can be sent.** No provider of SMS, email or WhatsApp is written, so the server is
   given no sender.
 - **Nothing is written to the audit trail** (see `@hk/core/assembly`).
-- Calling a use case that opens several transactions from an `@Idempotent()` route: an open
-  question, in ADR 0065.
 
 ## Tests
 

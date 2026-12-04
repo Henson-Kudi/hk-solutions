@@ -1,6 +1,6 @@
 # ADR 0006: Idempotency over HTTP, route coverage and key cleanup
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0066
 - **Date:** 2026-11-27
 - **Decided by:** Henson
 - **Relates to:** ADR 0001 D22 (idempotency); ADR 0005 (idempotency, outbox and inbox)

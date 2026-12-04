@@ -60,6 +60,11 @@ providers: [
 
 - An `@Idempotent()` handler runs inside the transaction that records the key, so its writes roll
   back if it throws. Keep it short and never call a remote service in it.
+- **`@Idempotent({ transactions: 'own' })`** is for a handler that calls a use case which opens
+  its own transactions, several and of both kinds (ADR 0066). Nothing is open around it. If it
+  fails, what it had committed stays; if the server stops before its response is stored, a retry
+  runs it again. **The use case must be safe to run twice**, and the route has a test that does.
+  Keep the plain form wherever the work fits in one transaction.
 - A replay returns the stored status and body with `Idempotent-Replayed: true`.
 - **It fails closed:** a write handler with neither decorator is answered 500 and does not run.
 - Every service has this test, so a forgotten handler fails CI:

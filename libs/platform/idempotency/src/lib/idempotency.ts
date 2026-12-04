@@ -25,9 +25,10 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /**
- * A money path (plan row 1.4). The tests in idempotency.spec.ts were written
- * and reviewed before this implementation, and are not to be changed to make
- * code pass. Changes here need Henson's line-by-line review.
+ * A money path (plan row 1.4). The tests in idempotency.spec.ts and in
+ * idempotency-own-transactions.spec.ts were written and reviewed before the
+ * implementation, and are not to be changed to make code pass. Changes here
+ * need Henson's line-by-line review.
  */
 
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
@@ -168,7 +169,7 @@ export interface Idempotency {
 
   /**
    * Executes `handler` once per key, with no transaction around it: for a
-   * handler that opens its own (decided on 2026-12-04, ADR 0065).
+   * handler that opens its own (ADR 0066).
    *
    * The key is checked and claimed exactly as by `execute`. What differs:
    *
@@ -184,13 +185,23 @@ export interface Idempotency {
    * - An attempt that outlived its lease and was taken over is told
    *   LEASE_LOST (409) when it returns. Its work is not undone either.
    *
-   * NOT BUILT YET. Its failure-path tests are merged first
-   * (idempotency-own-transactions.spec.ts).
+   * So the handler must be safe to run twice. Use `execute` whenever the
+   * work fits in one transaction: it has none of these gaps.
    */
   executeWithOwnTransactions(
     call: IdempotentCall,
     handler: OwnTransactionsHandler,
   ): Promise<IdempotentResult>;
+}
+
+/** What an attempt that holds the key is given to finish with. */
+interface Attempt {
+  /** Whether the request is a business's, so its transaction is a tenant one. */
+  inTenant: boolean;
+  complete(
+    runner: Pick<Transaction, 'update'>,
+    response: IdempotentResponse,
+  ): Promise<void>;
 }
 
 const IN_PROGRESS = 'IN_PROGRESS';
@@ -241,9 +252,14 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const retentionMs = options.retentionMs ?? DEFAULT_RETENTION_MS;
 
-  const execute = async (
+  /**
+   * What both ways of executing share: the key is checked and claimed, a
+   * repeat is answered from the store, and a failure releases the key.
+   * `finish` runs the handler and marks the key completed, each in its way.
+   */
+  const run = async (
     call: IdempotentCall,
-    handler: IdempotentHandler,
+    finish: (attempt: Attempt) => Promise<IdempotentResponse>,
   ): Promise<IdempotentResult> => {
     if (call.key === undefined) {
       throw new AppError(
@@ -381,25 +397,12 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     }
 
     /**
-     * Step 2: run the handler, and in the same transaction mark the key
-     * COMPLETED with the response. Either both commit or neither does:
-     *
-     * - the handler throws: everything rolls back, the key is released below;
-     * - the process dies after COMMIT: the key is COMPLETED with its response,
-     *   so a retry is answered from the store;
-     * - this attempt outlived its lease and another took the key: the update
-     *   matches no row, LEASE_LOST is thrown, and this transaction, with
-     *   whatever the handler did, rolls back.
+     * Marks the key COMPLETED with the response. It only matches while this
+     * attempt still holds the key: if it outlived its lease and another
+     * attempt took the key, no row matches and LEASE_LOST is thrown.
      */
-    const work = async (
-      transaction: Transaction,
-    ): Promise<IdempotentResponse> => {
-      const answered = await handler(transaction);
-      const response: IdempotentResponse = {
-        status: answered.status,
-        body: asJson(answered.body),
-      };
-      const completed = await transaction
+    const complete: Attempt['complete'] = async (runner, response) => {
+      const completed = await runner
         .update(table)
         .set({
           status: COMPLETED,
@@ -418,18 +421,18 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
           'This request took too long and was superseded by a retry.',
         );
       }
-      return response;
     };
 
     try {
-      const response = await (tenant
-        ? withTenantTransaction(database, work)
-        : withSystemTransaction(database, work));
+      const response = await finish({
+        inTenant: tenant !== undefined,
+        complete,
+      });
       return { response, replayed: false };
     } catch (error) {
       // Release the key so the caller can retry at once. This only matches
-      // while this attempt still holds an unfinished key: not after a commit
-      // (the key is COMPLETED), and not after a takeover (the token differs).
+      // while this attempt still holds an unfinished key: not after the key
+      // was completed, and not after a takeover (the token differs).
       try {
         await database.drizzle.delete(table).where(heldByThisAttempt);
       } catch {
@@ -439,10 +442,59 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     }
   };
 
+  /**
+   * Step 2 of `execute`: run the handler, and in the same transaction mark
+   * the key COMPLETED with the response. Either both commit or neither does:
+   *
+   * - the handler throws: everything rolls back, and the key is released;
+   * - the process dies after COMMIT: the key is COMPLETED with its response,
+   *   so a retry is answered from the store;
+   * - this attempt outlived its lease and another took the key: completing
+   *   fails with LEASE_LOST, and this transaction, with whatever the handler
+   *   did, rolls back.
+   */
+  const execute: Idempotency['execute'] = (call, handler) =>
+    run(call, ({ inTenant, complete }) => {
+      const work = async (
+        transaction: Transaction,
+      ): Promise<IdempotentResponse> => {
+        const answered = await handler(transaction);
+        const response: IdempotentResponse = {
+          status: answered.status,
+          body: asJson(answered.body),
+        };
+        await complete(transaction, response);
+        return response;
+      };
+      return inTenant
+        ? withTenantTransaction(database, work)
+        : withSystemTransaction(database, work);
+    });
+
+  /**
+   * Step 2 of `executeWithOwnTransactions`: run the handler with nothing
+   * open around it, then mark the key COMPLETED in a statement of its own.
+   * The two are not saved together:
+   *
+   * - the handler throws: the key is released. What the handler had already
+   *   committed stays;
+   * - the process dies after the handler's work and before the key is
+   *   completed: the key stays taken until its lease ends, then a retry runs
+   *   the handler again, which must find its work done;
+   * - this attempt outlived its lease and another took the key: completing
+   *   fails with LEASE_LOST. Its work stays too.
+   */
   const executeWithOwnTransactions: Idempotency['executeWithOwnTransactions'] =
-    async () => {
-      throw new Error('executeWithOwnTransactions is not built yet.');
-    };
+    (call, handler) =>
+      run(call, async ({ complete }) => {
+        const answered = await handler();
+        const response: IdempotentResponse = {
+          status: answered.status,
+          body: asJson(answered.body),
+        };
+        await complete(database.drizzle, response);
+        return response;
+      });
 
   return { execute, executeWithOwnTransactions };
 };
