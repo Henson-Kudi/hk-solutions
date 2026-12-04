@@ -1,8 +1,16 @@
-# Local development infrastructure. Not for production.
+# Local development. Not for production.
 #
 #   docker compose -f deploy/compose/docker-compose.yml up -d --wait
 #   docker compose -f deploy/compose/docker-compose.yml down        # keep data
 #   docker compose -f deploy/compose/docker-compose.yml down -v     # wipe data
+#
+# That starts what our code needs to run and be tested: PostgreSQL, Redis, an
+# object store and Gotenberg.
+#
+# Our own apps are in the "apps" profile, so they are not started by the
+# lines above. Each is built first, outside Docker (docs/adr/0063):
+#
+#   pnpm db:migrate        # creates the roles, then builds and runs apps/migrator
 #
 # Defaults work as they are. To change a port or password, copy .env.example to
 # .env in this folder (it is gitignored).
@@ -30,6 +38,65 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+
+  # Creates the roles and the empty schemas in the database above, then
+  # ends. It runs before the migrator, every time, and changes nothing that
+  # is already there. By hand:
+  #
+  #   docker compose -f deploy/compose/docker-compose.yml --profile apps run --rm bootstrap
+  #
+  # The bootstrap file gives no role a password. Here, and only here, the
+  # roles that log in get one, so a developer's machine has a database a
+  # service can log in to. These are local values, like the superuser's.
+  #
+  # It is in the "apps" profile because "up --wait" takes a container that
+  # has ended, even well, for a failure.
+  bootstrap:
+    profiles: [apps]
+    image: postgres:17-alpine
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${HK_PG_SUPERUSER:-postgres}
+      PGPASSWORD: ${HK_PG_SUPERUSER_PASSWORD:-postgres}
+      PGDATABASE: ${HK_PG_DATABASE:-hk}
+      MIGRATOR_PASSWORD: ${HK_PG_MIGRATOR_PASSWORD:-local-migrator}
+      CORE_PASSWORD: ${HK_PG_CORE_PASSWORD:-local-core}
+    volumes:
+      - ../sql:/sql:ro
+    entrypoint: ['sh', '-ec']
+    command:
+      - |
+        psql -v ON_ERROR_STOP=1 -f /sql/bootstrap.sql
+        psql -v ON_ERROR_STOP=1 \
+          -v migrator_password="$$MIGRATOR_PASSWORD" \
+          -v core_password="$$CORE_PASSWORD" \
+          -f /sql/local-passwords.sql
+
+  # Applies the migrations of the services in HK_SERVICES, then ends
+  # (docs/adr/0061). It logs in as hk_migrator, never as a service's role.
+  # Build the app before the image: pnpm db:migrate does both.
+  migrator:
+    profiles: [apps]
+    image: hk/migrator:local
+    build:
+      # The app's build output and nothing else (docs/adr/0063).
+      context: ../../dist/apps/migrator
+      dockerfile: ../../../deploy/docker/node-app.Dockerfile
+    restart: 'no'
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://hk_migrator:${HK_PG_MIGRATOR_PASSWORD:-local-migrator}@postgres:5432/${HK_PG_DATABASE:-hk}
+      HK_SERVICES: ${HK_SERVICES:-core}
+    # It writes nothing but its log, and needs no right a process can have.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
   redis:
     image: redis:7-alpine

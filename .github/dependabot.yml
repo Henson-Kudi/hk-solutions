@@ -48,6 +48,16 @@ updates:
     commit-message:
       prefix: ci
 
+  # The Node image our own images start from (docs/adr/0063).
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore
+      include: scope
+
   - package-ecosystem: docker-compose
     directory: /deploy/compose
     schedule:

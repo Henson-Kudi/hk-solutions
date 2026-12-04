@@ -13,6 +13,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@nx/devkit@24.1.0'
   - '@nx/docker@24.1.0'
+  - '@nx/esbuild@24.1.0'
   - '@nx/eslint@24.1.0'
   - '@nx/jest@24.1.0'
   - '@nx/js@24.1.0'
