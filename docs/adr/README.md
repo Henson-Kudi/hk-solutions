@@ -77,6 +77,7 @@ these before proposing a change to how the repo is structured.
 | [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                | Accepted                  |
 | [0071](./0071-rate-limits-and-the-address-of-a-request.md)                  | Rate limits, and the address a request came from                     | Accepted                  |
 | [0072](./0072-the-core-worker-and-its-outbox-relay.md)                      | The core worker, and its outbox relay                                | Accepted                  |
+| [0073](./0073-clearing-what-can-no-longer-be-used.md)                       | Clearing what can no longer be used                                  | Accepted                  |
 
 ## Adding one
 

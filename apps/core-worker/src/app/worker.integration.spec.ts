@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
+import { createDatabase } from '@hk/platform/db';
 import { createMemoryLogger } from '@hk/platform/logger';
 import {
   findImplicitInjections,
@@ -20,6 +21,7 @@ import {
 } from '../testing/test-worker';
 import { PUBLISH_TOO_SLOW } from '../outbox/guarded-publish';
 import { WORKER_CONTROLLERS } from './app.module';
+import { cleanupJobs } from './worker-parts';
 
 /**
  * Core's worker, as it is served, on a real PostgreSQL and a real Redis
@@ -256,6 +258,197 @@ describeWithBoth("core's worker", () => {
     });
   });
 
+  describe('the cleanup', () => {
+    it('sweeps its jobs in this order', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+      });
+      const database = createDatabase({
+        url: worker.schema.appUrl,
+        name: 'spec-jobs',
+      });
+      try {
+        expect(
+          cleanupJobs(database, worker.schema.tables).map((job) => job.name),
+        ).toEqual([
+          'expired one-time codes',
+          'expired passkey challenges',
+          'replaced token pairs',
+          'signed-out sessions',
+          'unused sessions',
+          'expired idempotency keys',
+        ]);
+      } finally {
+        await database.close();
+      }
+    });
+
+    it('deletes, every interval, the codes and idempotency keys that can no longer be used, keeps the rest, and says so', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        settings: (settings) => ({ ...settings, cleanupIntervalMs: 200 }),
+      });
+      const current = worker;
+      const at = (name: string): string => `${current.schema.name}.${name}`;
+      const day = 24 * 60 * 60 * 1000;
+      const ago = (ms: number): Date => new Date(Date.now() - ms);
+      // Written after the first pass: the next one must find them.
+      await waitFor(() => messages().includes('outbox relay started'), 10_000);
+      const code = async (expiresAt: Date): Promise<string> => {
+        const id = randomUUID();
+        await current.schema.admin.query(
+          `insert into ${at('otp_challenges')}
+             (id, user_id, identifier_kind, identifier_value, purpose, channel,
+              code_hash, created_at, expires_at)
+           values ($1, $2, 'email', 'ada@example.com', 'login', 'email', 'hash', $3, $3)`,
+          [id, randomUUID(), expiresAt],
+        );
+        return id;
+      };
+      const key = async (expiresAt: Date): Promise<string> => {
+        const id = randomUUID();
+        await current.schema.admin.query(
+          `insert into ${at('idempotency_keys')}
+             (id, scope, key, operation, request_hash, status, created_at, expires_at)
+           values ($1, 'spec', $2, 'spec.op', 'hash', 'COMPLETED', $3, $3)`,
+          [id, `key-${id}`, expiresAt],
+        );
+        return id;
+      };
+      const ids = async (name: string): Promise<string[]> =>
+        (
+          await current.schema.admin.query<{ id: string }>(
+            `select id from ${at(name)}`,
+          )
+        ).rows.map((row) => row.id);
+
+      await code(ago(2 * day));
+      const recentCode = await code(ago(60_000));
+      await key(ago(60_000));
+      const liveKey = await key(new Date(Date.now() + day));
+
+      await waitFor(
+        async () =>
+          (await ids('otp_challenges')).length === 1 &&
+          (await ids('idempotency_keys')).length === 1,
+        10_000,
+      );
+      expect(await ids('otp_challenges')).toEqual([recentCode]);
+      expect(await ids('idempotency_keys')).toEqual([liveKey]);
+      const said = current.memory.entries.filter(
+        (entry) => entry.message === 'cleanup deleted rows',
+      );
+      expect(said).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            level: 'info',
+            job: 'expired one-time codes',
+            deleted: 1,
+          }),
+          expect.objectContaining({
+            level: 'info',
+            job: 'expired idempotency keys',
+            deleted: 1,
+          }),
+        ]),
+      );
+      expect(
+        current.memory.entries.filter((entry) => entry.level === 'warn'),
+      ).toEqual([]);
+
+      // And again, a pass later: the interval is the setting's.
+      await code(ago(3 * day));
+      await waitFor(
+        async () => (await ids('otp_challenges')).length === 1,
+        5_000,
+      );
+      expect(await ids('otp_challenges')).toEqual([recentCode]);
+    });
+
+    it('deletes more than one batch of keys in a pass, a thousand at a time', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        // Behind, so that the worker's own sweeper leaves the keys to us.
+        built: (schema) => [
+          migration(schema, '0001_first'),
+          migration(schema, '0002_second'),
+        ],
+        applied: (schema) => [migration(schema, '0001_first')],
+      });
+      const current = worker;
+      await current.schema.admin.query(
+        `insert into ${current.schema.name}.idempotency_keys
+           (id, scope, key, operation, request_hash, status, created_at, expires_at)
+         select gen_random_uuid(), 'spec', 'key-' || n, 'spec.op', 'hash', 'COMPLETED',
+                now() - interval '2 days', now() - interval '1 day'
+         from generate_series(1, 1500) as n`,
+      );
+
+      // One pass, run by hand as the worker would: the parts' own jobs.
+      const database = createDatabase({
+        url: current.schema.appUrl,
+        name: 'spec-jobs',
+      });
+      try {
+        const keys = cleanupJobs(database, current.schema.tables).find(
+          (job) => job.name === 'expired idempotency keys',
+        );
+        expect(keys?.batchSize).toBe(1_000);
+        expect(await keys?.purge()).toBe(1_000);
+        expect(await keys?.purge()).toBe(500);
+      } finally {
+        await database.close();
+      }
+    });
+
+    it('stops sweeping when the worker stops, and touches nothing after', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        settings: (settings) => ({ ...settings, cleanupIntervalMs: 50 }),
+      });
+      const current = worker;
+      await waitFor(() => messages().includes('outbox relay started'), 10_000);
+
+      await current.close();
+      // Many intervals.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+      expect(
+        current.memory.entries.filter(
+          (entry) => entry.level === 'warn' || entry.level === 'error',
+        ),
+      ).toEqual([]);
+    });
+
+    it('deletes nothing while the schema is older than the code', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        built: (schema) => [
+          migration(schema, '0001_first'),
+          migration(schema, '0002_second'),
+        ],
+        applied: (schema) => [migration(schema, '0001_first')],
+        settings: (settings) => ({ ...settings, cleanupIntervalMs: 100 }),
+      });
+      const current = worker;
+      await current.schema.admin.query(
+        `insert into ${current.schema.name}.idempotency_keys
+           (id, scope, key, operation, request_hash, status, created_at, expires_at)
+         values ($1, 'spec', 'key-old', 'spec.op', 'hash', 'COMPLETED', now() - interval '2 days', now() - interval '1 day')`,
+        [randomUUID()],
+      );
+      // Several intervals.
+      await new Promise((resolve) => setTimeout(resolve, 800));
+
+      const left = await current.schema.admin.query(
+        `select count(*) as n from ${current.schema.name}.idempotency_keys`,
+      );
+      expect(Number(left.rows[0].n)).toBe(1);
+      expect(messages()).toContain('cleanup waits for the migrator');
+      expect(messages()).not.toContain('cleanup deleted rows');
+    });
+  });
+
   describe('its server', () => {
     it('is ready when its database, its schema and Redis are', async () => {
       worker = await startTestWorker(adminUrl as string, {
@@ -331,13 +524,13 @@ describeWithBoth("core's worker", () => {
           .split('\n')
           .filter((line) => line.includes('name=core-worker-outbox ')).length;
       expect(await postgres()).toBeGreaterThan(0);
-      const before = await redis();
-      expect(before).toBeGreaterThan(0);
+      // Only this worker's, once those of earlier tests have gone.
+      await waitFor(async () => (await redis()) === 1, 5_000);
 
       await current.close();
 
       expect(await postgres()).toBe(0);
-      expect(await redis()).toBe(before - 1);
+      expect(await redis()).toBe(0);
       // Nothing of it works on after the stop, on what is closed.
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(

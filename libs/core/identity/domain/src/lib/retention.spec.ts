@@ -1,0 +1,30 @@
+import { OTP_RULES } from './otp';
+import { IDENTITY_RETENTION } from './retention';
+import { SESSION_RULES } from './session';
+
+const DAY = 24 * 60 * 60;
+
+describe('how long identity keeps what can no longer be used', () => {
+  it('keeps the numbers Henson decided on 2026-12-05', () => {
+    expect(IDENTITY_RETENTION).toEqual({
+      codeSecondsAfterExpiry: DAY,
+      passkeyChallengeSecondsAfterExpiry: DAY,
+      replacedPairSecondsAfterExpiry: 30 * DAY,
+      endedSessionSeconds: 90 * DAY,
+    });
+  });
+
+  it('never deletes a code the resend limits still count', () => {
+    // A code is counted from when it was sent; it is deleted from when it
+    // expired, plus the margin.
+    expect(
+      OTP_RULES.ttlSeconds + IDENTITY_RETENTION.codeSecondsAfterExpiry,
+    ).toBeGreaterThan(OTP_RULES.resendWindowSeconds);
+  });
+
+  it('keeps a replaced pair past the moment its refresh token could still be retried', () => {
+    expect(IDENTITY_RETENTION.replacedPairSecondsAfterExpiry).toBeGreaterThan(
+      SESSION_RULES.retryGraceSeconds,
+    );
+  });
+});

@@ -1,9 +1,12 @@
-import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
+import { createPgIdentityCleanup } from '@hk/core/identity/infra-pg';
+import { CORE_SCHEMA, coreTables, type CoreTables } from '@hk/core/schema';
 import {
   createDatabase,
   createMigrationsCheck,
+  type Database,
   type Migration,
 } from '@hk/platform/db';
+import { createIdempotencyCleanup } from '@hk/platform/idempotency';
 import type { Logger } from '@hk/platform/logger';
 import {
   HealthRegistry,
@@ -13,6 +16,7 @@ import {
 import { createOutboxRelay, createQueuePublisher } from '@hk/platform/outbox';
 import { closeRedis, createRedis, pingRedis } from '@hk/platform/redis';
 import { pgSchema } from 'drizzle-orm/pg-core';
+import { createSweeper, type CleanupJob } from '../cleanup/sweeper';
 import { guardedPublish } from '../outbox/guarded-publish';
 import { createRelayRunner } from '../outbox/relay-runner';
 import type { WorkerConfig } from './config';
@@ -34,6 +38,8 @@ export interface WorkerSettings {
   publishTimeoutMs: number;
   /** How long to wait before asking again whether the schema is ready. */
   schemaRetryMs: number;
+  /** How long from the end of one cleanup pass to the start of the next. */
+  cleanupIntervalMs: number;
 }
 
 export const settingsFrom = (
@@ -46,7 +52,36 @@ export const settingsFrom = (
   migrations,
   publishTimeoutMs: 5_000,
   schemaRetryMs: 5_000,
+  cleanupIntervalMs: 60 * 60 * 1000,
 });
+
+/** Rows deleted per batch of the idempotency keys' job. */
+const IDEMPOTENCY_BATCH = 1_000;
+
+/**
+ * What the worker deletes once nothing needs it (ADR 0073), in the order
+ * it is swept: identity's expired codes and challenges, replaced token
+ * pairs and ended sessions, then the idempotency keys whose replay is no
+ * longer promised (ADR 0006).
+ */
+export const cleanupJobs = (
+  database: Database,
+  tables: CoreTables,
+): CleanupJob[] => {
+  const idempotency = createIdempotencyCleanup({
+    database,
+    table: tables.idempotencyKeys,
+    batchSize: IDEMPOTENCY_BATCH,
+  });
+  return [
+    ...createPgIdentityCleanup({ database, tables }),
+    {
+      name: 'expired idempotency keys',
+      batchSize: IDEMPOTENCY_BATCH,
+      purge: () => idempotency.purge(),
+    },
+  ];
+};
 
 /** Everything the worker is made of, built outside Nest. */
 export interface WorkerParts {
@@ -64,9 +99,12 @@ export interface WorkerParts {
  * pool opens a connection when one is first needed, and Redis connects in
  * the background.
  *
- * Its one job so far: core's outbox relay. It reads the events core's use
- * cases wrote in their transactions, and hands each to the queue named
- * after its topic (ADR 0003, platform/outbox).
+ * Its jobs so far:
+ * - core's outbox relay. It reads the events core's use cases wrote in
+ *   their transactions, and hands each to the queue named after its topic
+ *   (ADR 0003, platform/outbox);
+ * - the cleanup: every hour, it deletes what can no longer be used
+ *   (ADR 0073).
  */
 export const createWorkerParts = (
   settings: WorkerSettings,
@@ -111,6 +149,12 @@ export const createWorkerParts = (
     logger,
     retryMs: settings.schemaRetryMs,
   });
+  const sweeper = createSweeper({
+    jobs: cleanupJobs(database, tables),
+    schemaReady: () => migrations.check(),
+    logger,
+    intervalMs: settings.cleanupIntervalMs,
+  });
 
   // Nothing is sent to a worker, so ready says only whether it can work.
   // What an orchestrator restarts it on is /health/live.
@@ -136,10 +180,13 @@ export const createWorkerParts = (
     logger,
     health,
     metrics: createMetrics({ service: SERVICE_NAME }),
-    start: () => runner.start(),
+    start: () => {
+      runner.start();
+      sweeper.start();
+    },
     close: async () => {
-      // The relay first: it uses the other three.
-      await runner.stop();
+      // The work first: it uses the connections.
+      await Promise.all([runner.stop(), sweeper.stop()]);
       await publisher.close();
       await closeRedis(redis);
       await database.close();

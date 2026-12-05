@@ -3,14 +3,30 @@
 Core's worker (ADR 0072): what core does that no request waits for. It is a separate process
 from `apps/core`, built and shipped the same way (ADR 0063), and it logs in as core's own role.
 
-So far it does one thing:
+So far it does two things:
 
 | Work             | What                                                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------- |
 | the outbox relay | Hands each event core's use cases wrote in `core.outbox` to the queue named after its topic. |
+| the cleanup      | Every hour, deletes what can no longer be used (ADR 0073), below.                            |
 
-To come, each in its own PR (plan row 3.11): clearing what has expired (one-time codes, sessions,
-challenges, idempotency keys, files nobody holds), checking the audit trail's chain, and renewals.
+To come, each in its own PR (plan row 3.11): files nobody holds, checking the audit trail's chain,
+and renewals.
+
+## What the cleanup deletes
+
+| What                                     | Deleted                                          |
+| ---------------------------------------- | ------------------------------------------------ |
+| a one-time code, used or not             | 1 day after it expired                           |
+| a passkey challenge                      | 1 day after it expired                           |
+| a replaced token pair                    | 30 days after its refresh token stopped working  |
+| a signed-out session, with all its pairs | 90 days after it was signed out                  |
+| an unused session, with all its pairs    | 90 days after its refresh token stopped working  |
+| an idempotency key                       | once its replay is no longer promised (24 hours) |
+
+Each job deletes in batches, oldest first, and skips rows another copy of the worker holds. One
+pass deletes at most 100 batches per job; the rest waits an hour. The log says, per job, how many
+rows went (`cleanup deleted rows`) or why a job failed (`cleanup failed`).
 
 ## How it works
 
@@ -19,8 +35,10 @@ challenges, idempotency keys, files nobody holds), checking the audit trail's ch
 - **An event is handed to the queue only while Redis is connected, and within 5 seconds.**
   Otherwise the event stays in the outbox and the relay tries it again later, waiting longer each
   time. Delivery is at least once: a consumer may see an event twice, with the same id.
-- Several copies may run at once. Each takes events the others have not locked.
-- On SIGTERM it finishes the pass in progress, closes its connections, and ends with 0.
+- Several copies may run at once. Each takes events, and rows to delete, the others have not
+  locked.
+- On SIGTERM it finishes the relay's pass and the cleanup's batch in progress, closes its
+  connections, and ends with 0.
 
 ## Running it
 
