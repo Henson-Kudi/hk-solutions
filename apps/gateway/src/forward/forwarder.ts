@@ -12,6 +12,8 @@ export interface Forwarding {
   /** The 60-second token the gateway minted for this request (ADR 0007). */
   userToken: string;
   requestId?: string;
+  /** Where the request came from, as the gateway found it (ADR 0071). */
+  clientAddress?: string;
 }
 
 /** Sends a request on to a service, and its answer back, as they come. */
@@ -58,8 +60,8 @@ const flightOf = (request: IncomingMessage): InFlight => {
  *   it from;
  * - cookies: nothing behind the gateway uses any;
  * - what it says of its own address. A client can write anything there.
- *   Which address a request came from is passed on once the gateway knows
- *   which proxy in front of it to believe (with rate limits, plan row 3.11);
+ *   X-Forwarded-For is set again below, to the one address the gateway
+ *   found for itself (ADR 0071);
  * - Expect. This server has answered it already, and the library that
  *   sends the request on treats a request with one differently.
  *
@@ -148,6 +150,10 @@ export const createForwarder = (options: ForwarderOptions): Forwarder => {
           delete request.headers[header];
         }
         request.headers.authorization = `Bearer ${to.userToken}`;
+        if (to.clientAddress !== undefined) {
+          // The gateway's own finding, in place of whatever the client wrote.
+          request.headers['x-forwarded-for'] = to.clientAddress;
+        }
         if (to.requestId !== undefined) {
           request.headers['x-request-id'] = to.requestId;
         }

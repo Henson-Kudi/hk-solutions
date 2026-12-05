@@ -7,10 +7,14 @@ import type { RouteTable } from '../app/route-table';
 import {
   ADMISSIONS,
   FORWARDER,
+  LIMITS,
   ROUTES,
   SERVICE_URLS,
   SIGNER,
+  TRUSTED_PROXY_HOPS,
 } from '../app/tokens';
+import { clientAddressOf } from '../limits/client-address';
+import type { RateLimits } from '../limits/rate-limits';
 import type { Admissions } from './admissions';
 import type { Forwarder } from './forwarder';
 import { GATEWAY_ERRORS, accessTokenOf, modeOf, placeOf } from './request';
@@ -41,6 +45,8 @@ export class ForwardController {
     @Inject(SERVICE_URLS)
     private readonly serviceUrls: Readonly<Record<string, string>>,
     @Inject(FORWARDER) private readonly forwarder: Forwarder,
+    @Inject(LIMITS) private readonly limits: RateLimits,
+    @Inject(TRUSTED_PROXY_HOPS) private readonly trustedProxyHops: number,
   ) {}
 
   @All('v1/*path')
@@ -51,6 +57,13 @@ export class ForwardController {
     @Req() request: PublicRequest,
     @Res() response: ServerResponse,
   ): Promise<void> {
+    // Before anything else, and whatever is asked for: an address that
+    // asks too often costs nothing more than this count.
+    const address = clientAddressOf(request, this.trustedProxyHops);
+    if (address !== undefined) {
+      await this.limits.countAddress(address);
+    }
+
     // As the client wrote it. Parsing it as a URL would tidy ".." away, and
     // the table must see what the service would be sent.
     const written = request.originalUrl ?? request.url ?? '';
@@ -74,6 +87,10 @@ export class ForwardController {
       mode: modeOf(request.method),
     });
 
+    // Now that it is known who asks. Core has been asked by then: it is
+    // the only one who can say whose session a token is.
+    await this.limits.countPerson(admitted.userId);
+
     const target = this.serviceUrls[route.service];
     if (target === undefined) {
       throw new AppError(
@@ -96,6 +113,7 @@ export class ForwardController {
       target,
       path: `${upstreamPath}${query}`,
       userToken,
+      ...(address === undefined ? {} : { clientAddress: address }),
       ...(requestId === undefined ? {} : { requestId }),
     });
   }

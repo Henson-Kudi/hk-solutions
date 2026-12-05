@@ -34,6 +34,12 @@ export const testSettings = async (
   signingKey: (await testKeys()).privateJwk,
   admissionTimeoutMs: 400,
   upstreamTimeoutMs: 400,
+  // A Redis that is not there: limits are then counted in memory, and a
+  // test needs none. Too high to be reached unless a test lowers them.
+  redisUrl: 'redis://127.0.0.1:1',
+  trustedProxyHops: 0,
+  addressPerMinute: 1_000_000,
+  personPerMinute: 1_000_000,
   ...overrides,
 });
 
