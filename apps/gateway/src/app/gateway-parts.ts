@@ -11,8 +11,10 @@ import {
   type HealthCheck,
   type Metrics,
 } from '@hk/platform/observability';
+import { closeRedis, createRedis } from '@hk/platform/redis';
 import { createAdmissions, type Admissions } from '../forward/admissions';
 import { createForwarder, type Forwarder } from '../forward/forwarder';
+import { createRateLimits, type RateLimits } from '../limits/rate-limits';
 import type { GatewayConfig } from './config';
 import {
   coreRoutes,
@@ -35,6 +37,12 @@ export interface GatewaySettings {
   admissionTimeoutMs: number;
   /** How long a service may stay silent before the gateway gives up on it. */
   upstreamTimeoutMs: number;
+  /** Where rate limits are counted. May hold a password: never logged. */
+  redisUrl: string;
+  /** How many proxies of ours stand in front of the gateway. */
+  trustedProxyHops: number;
+  addressPerMinute: number;
+  personPerMinute: number;
 }
 
 export const settingsFrom = (config: GatewayConfig): GatewaySettings => ({
@@ -43,6 +51,10 @@ export const settingsFrom = (config: GatewayConfig): GatewaySettings => ({
   signingKey: config.INTERNAL_AUTH_SIGNING_KEY as PrivateJwk,
   admissionTimeoutMs: config.ADMISSION_TIMEOUT,
   upstreamTimeoutMs: config.UPSTREAM_TIMEOUT,
+  redisUrl: config.REDIS_URL,
+  trustedProxyHops: config.TRUSTED_PROXY_HOPS,
+  addressPerMinute: config.RATE_LIMIT_ADDRESS_PER_MINUTE,
+  personPerMinute: config.RATE_LIMIT_PERSON_PER_MINUTE,
 });
 
 /**
@@ -59,6 +71,10 @@ export interface GatewayParts {
   signer: TokenSigner;
   admissions: Admissions;
   forwarder: Forwarder;
+  limits: RateLimits;
+  trustedProxyHops: number;
+  /** Closes the connection to Redis. */
+  close(): Promise<void>;
 }
 
 /**
@@ -109,9 +125,25 @@ export const createGatewayParts = (
     privateJwk: settings.signingKey,
   });
 
+  // Readiness does not wait for Redis: without it, limits are counted in
+  // memory and requests go through all the same.
+  const redis = createRedis({
+    url: settings.redisUrl,
+    name: 'gateway-limits',
+    logger,
+  });
+
   return {
     logger,
     health,
+    limits: createRateLimits({
+      redis,
+      logger,
+      addressPerMinute: settings.addressPerMinute,
+      personPerMinute: settings.personPerMinute,
+    }),
+    trustedProxyHops: settings.trustedProxyHops,
+    close: () => closeRedis(redis),
     serviceUrls: settings.serviceUrls,
     signer,
     admissions: createAdmissions({

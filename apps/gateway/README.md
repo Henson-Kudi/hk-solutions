@@ -1,11 +1,11 @@
 # gateway
 
-What the outside world reaches (ADR 0069, ADR 0070). For each request it finds the service the
+What the outside world reaches (ADR 0069, 0070 and 0071). For each request it finds the service the
 URL belongs to, asks core whether the request may go through, and sends it on with a token of
 its own.
 
-**Not yet:** rate limits (next, plan row 3.11), routes that need no session or no business
-(sign-in, webhooks, "my businesses"), CORS and WebSockets. See ADR 0070.
+**Not yet:** routes that need no session or no business (sign-in, webhooks, "my businesses"),
+with the stricter limit sign-in is to have; CORS and WebSockets. See ADR 0070 and 0071.
 
 ## What happens to a request
 
@@ -27,6 +27,22 @@ its own.
 - **The body goes on as it came.** The gateway reads none.
 - **The gateway never sends a request twice.** After a 502 or 504 the client repeats it with the
   same idempotency key.
+
+## How often anyone may ask
+
+| Limit       | Counted for                | Default      |
+| ----------- | -------------------------- | ------------ |
+| per address | every request under `/v1`  | 600 a minute |
+| per person  | every request core lets in | 300 a minute |
+
+Over a limit: **429**, code `RATE_LIMITED`, with `Retry-After`.
+
+- The counts are in Redis, shared by every gateway. **When Redis is away the gateway counts in
+  its own memory** and requests keep going through. It says so once in the log.
+- **`TRUSTED_PROXY_HOPS` must be right.** It is how many proxies of ours are in front: `0` when
+  the gateway is reached directly, `1` behind one load balancer. Too low, and everybody is
+  counted as one address. Too high, and anybody can choose the address they are counted under.
+- A service is told the address the gateway found, in `X-Forwarded-For`.
 
 `src/forward/forward.controller.ts` is the order above. `src/forward/forwarder.ts` lists the
 headers a service is not given.
@@ -52,7 +68,7 @@ headers a service is not given.
 ```sh
 HK_SERVICE_URLS='{"core":"http://127.0.0.1:3000"}' \
 INTERNAL_AUTH_SIGNING_KEY='<the gateway\'s private key, as a JWK>' \
-PORT=3100 pnpm nx run gateway:serve
+REDIS_URL=redis://127.0.0.1:63790 TRUSTED_PROXY_HOPS=0 PORT=3100 pnpm nx run gateway:serve
 ```
 
 Core must hold the public half of that key, under `gateway`, in its
@@ -64,6 +80,10 @@ Core must hold the public half of that key, under `gateway`, in its
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
 | `HK_SERVICE_URLS`               | JSON: where each service is, by its name. Core must be in it. No user or password in a URL. |
 | `INTERNAL_AUTH_SIGNING_KEY`     | **A secret.** The gateway's private key: a P-256 JWK with a `kid`, as JSON.                 |
+| `REDIS_URL`                     | Where rate limits are counted. The gateway starts and serves without it being reachable.    |
+| `TRUSTED_PROXY_HOPS`            | **No default.** How many proxies of ours are in front of the gateway. See above.            |
+| `RATE_LIMIT_ADDRESS_PER_MINUTE` | Requests a minute from one address. `600` by default.                                       |
+| `RATE_LIMIT_PERSON_PER_MINUTE`  | Requests a minute for one signed-in person. `300` by default.                               |
 | `ADMISSION_TIMEOUT`             | How long core may take to say whether a request may go through. `3s` by default.            |
 | `UPSTREAM_TIMEOUT`              | How long a service may stay silent before the client is told 504. `30s` by default.         |
 | `CORE_HEALTH_TIMEOUT`           | How long core may take to say it is ready. `1500ms` by default.                             |

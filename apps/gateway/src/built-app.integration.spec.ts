@@ -72,6 +72,10 @@ describe('the built gateway', () => {
   const environment = async (): Promise<Record<string, string>> => ({
     HK_SERVICE_URLS: JSON.stringify({ core: core.url, sales: sales.url }),
     INTERNAL_AUTH_SIGNING_KEY: JSON.stringify((await testKeys()).privateJwk),
+    // Not there: limits are counted in memory, and the server starts and
+    // serves all the same.
+    REDIS_URL: `redis://127.0.0.1:${await freePort()}`,
+    TRUSTED_PROXY_HOPS: '0',
     PORT: String(await freePort()),
   });
 
@@ -144,6 +148,8 @@ describe('the built gateway', () => {
         issues: [
           expect.objectContaining({ key: 'HK_SERVICE_URLS' }),
           expect.objectContaining({ key: 'INTERNAL_AUTH_SIGNING_KEY' }),
+          expect.objectContaining({ key: 'REDIS_URL' }),
+          expect.objectContaining({ key: 'TRUSTED_PROXY_HOPS' }),
         ],
       }),
     ]);

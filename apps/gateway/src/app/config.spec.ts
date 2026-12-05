@@ -21,6 +21,8 @@ describe("the gateway's configuration", () => {
     complete = {
       HK_SERVICE_URLS: JSON.stringify({ core: 'http://core:3000' }),
       INTERNAL_AUTH_SIGNING_KEY: JSON.stringify(privateJwk),
+      REDIS_URL: 'redis://redis:6379',
+      TRUSTED_PROXY_HOPS: '1',
     };
   });
 
@@ -71,12 +73,18 @@ describe("the gateway's configuration", () => {
     expect(config.CORE_HEALTH_TIMEOUT).toBe(1500);
     expect(config.ADMISSION_TIMEOUT).toBe(3000);
     expect(config.UPSTREAM_TIMEOUT).toBe(30_000);
+    expect(config.REDIS_URL).toBe('redis://redis:6379');
+    expect(config.TRUSTED_PROXY_HOPS).toBe(1);
+    expect(config.RATE_LIMIT_ADDRESS_PER_MINUTE).toBe(600);
+    expect(config.RATE_LIMIT_PERSON_PER_MINUTE).toBe(300);
   });
 
   it('refuses to start without knowing where the services are, or without its key', () => {
     expect(keysOf({})).toEqual([
       'HK_SERVICE_URLS',
       'INTERNAL_AUTH_SIGNING_KEY',
+      'REDIS_URL',
+      'TRUSTED_PROXY_HOPS',
     ]);
   });
 
@@ -137,6 +145,42 @@ describe("the gateway's configuration", () => {
     });
   });
 
+  describe('rate limits', () => {
+    it('has no default for the number of proxies in front: it is said, not assumed', () => {
+      expect(keysOf({ ...complete, TRUSTED_PROXY_HOPS: undefined })).toEqual([
+        'TRUSTED_PROXY_HOPS',
+      ]);
+      expect(
+        readGatewayConfig({ ...complete, TRUSTED_PROXY_HOPS: '0' })
+          .TRUSTED_PROXY_HOPS,
+      ).toBe(0);
+    });
+
+    it.each([
+      ['TRUSTED_PROXY_HOPS', '-1'],
+      ['TRUSTED_PROXY_HOPS', '6'],
+      ['TRUSTED_PROXY_HOPS', 'one'],
+      ['RATE_LIMIT_ADDRESS_PER_MINUTE', '0'],
+      ['RATE_LIMIT_PERSON_PER_MINUTE', '0'],
+      ['RATE_LIMIT_PERSON_PER_MINUTE', 'many'],
+      ['REDIS_URL', 'http://redis:6379'],
+      ['REDIS_URL', `redis//:${PASSWORD}@redis`],
+    ])('refuses %s=%s, without repeating it', (name, value) => {
+      expect(keysOf({ ...complete, [name]: value })).toEqual([name]);
+    });
+
+    it('takes the two limits', () => {
+      const config = readGatewayConfig({
+        ...complete,
+        RATE_LIMIT_ADDRESS_PER_MINUTE: '1200',
+        RATE_LIMIT_PERSON_PER_MINUTE: '120',
+      });
+
+      expect(config.RATE_LIMIT_ADDRESS_PER_MINUTE).toBe(1200);
+      expect(config.RATE_LIMIT_PERSON_PER_MINUTE).toBe(120);
+    });
+  });
+
   describe('how long it waits', () => {
     it.each([
       ['CORE_HEALTH_TIMEOUT', '3s', 3000],
@@ -162,6 +206,10 @@ describe("the gateway's configuration", () => {
           CORE_HEALTH_TIMEOUT: '750ms',
           ADMISSION_TIMEOUT: '2s',
           UPSTREAM_TIMEOUT: '45s',
+          REDIS_URL: 'rediss://redis.internal:6380',
+          TRUSTED_PROXY_HOPS: '2',
+          RATE_LIMIT_ADDRESS_PER_MINUTE: '900',
+          RATE_LIMIT_PERSON_PER_MINUTE: '90',
         }),
       );
 
@@ -171,6 +219,10 @@ describe("the gateway's configuration", () => {
         signingKey: privateJwk,
         admissionTimeoutMs: 2000,
         upstreamTimeoutMs: 45_000,
+        redisUrl: 'rediss://redis.internal:6380',
+        trustedProxyHops: 2,
+        addressPerMinute: 900,
+        personPerMinute: 90,
       });
     });
   });

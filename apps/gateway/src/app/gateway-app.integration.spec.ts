@@ -48,6 +48,13 @@ describe("the gateway's server", () => {
     ({ app, parts, memory } = gateway);
   };
 
+  // The first test also pays for making the key and loading the server.
+  jest.setTimeout(30_000);
+
+  beforeAll(async () => {
+    await testKeys();
+  });
+
   beforeEach(async () => {
     core = await startFakeCore();
   });

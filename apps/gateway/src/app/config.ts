@@ -82,6 +82,23 @@ const schema = z.object({
   CORE_HEALTH_TIMEOUT: env.duration().default(1_500),
   /** The key the gateway signs with. The services hold its public half. */
   INTERNAL_AUTH_SIGNING_KEY: signingKey(),
+  /** Where rate limits are counted, so that every gateway shares the count. */
+  REDIS_URL: env.url(['redis:', 'rediss:']),
+  /**
+   * How many proxies of ours stand in front of the gateway: 0 when it is
+   * reached directly, 1 behind one load balancer. It has no default: with
+   * the wrong number, everybody is counted as one address, or anybody can
+   * pick the address they are counted under.
+   */
+  TRUSTED_PROXY_HOPS: env.integer({ min: 0, max: 5 }),
+  /** Requests a minute from one address. Many people can share one. */
+  RATE_LIMIT_ADDRESS_PER_MINUTE: env
+    .integer({ min: 1, max: 100_000 })
+    .default(600),
+  /** Requests a minute for one signed-in person. */
+  RATE_LIMIT_PERSON_PER_MINUTE: env
+    .integer({ min: 1, max: 100_000 })
+    .default(300),
   /** How long core may take to say whether a request may go through. */
   ADMISSION_TIMEOUT: env.duration().default(3_000),
   /** How long a service may stay silent before the client is told 504. */

@@ -6,7 +6,16 @@ import {
 import { Module, type DynamicModule } from '@nestjs/common';
 import { ForwardController } from '../forward/forward.controller';
 import type { GatewayParts } from './gateway-parts';
-import { ADMISSIONS, FORWARDER, ROUTES, SERVICE_URLS, SIGNER } from './tokens';
+import {
+  ADMISSIONS,
+  FORWARDER,
+  LIMITS,
+  ROUTES,
+  SERVICE_URLS,
+  SHUTDOWN,
+  SIGNER,
+  TRUSTED_PROXY_HOPS,
+} from './tokens';
 
 /** Every controller of the gateway: the one that lets a request through. */
 export const GATEWAY_CONTROLLERS: ControllerClass[] = [ForwardController];
@@ -39,6 +48,12 @@ export class GatewayAppModule {
         { provide: SIGNER, useValue: parts.signer },
         { provide: SERVICE_URLS, useValue: parts.serviceUrls },
         { provide: FORWARDER, useValue: parts.forwarder },
+        { provide: LIMITS, useValue: parts.limits },
+        { provide: TRUSTED_PROXY_HOPS, useValue: parts.trustedProxyHops },
+        {
+          provide: SHUTDOWN,
+          useValue: { onApplicationShutdown: () => parts.close() },
+        },
       ],
       exports: [ROUTES],
     };

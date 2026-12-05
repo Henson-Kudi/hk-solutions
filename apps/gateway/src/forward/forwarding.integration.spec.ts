@@ -299,7 +299,12 @@ describe('a request from the outside', () => {
         'expect',
       ];
       for (const header of held) {
-        expect([header, received[header]]).toEqual([header, undefined]);
+        // X-Forwarded-For is set again, to the address the gateway found
+        // for itself: here, the one the test connected from.
+        expect([header, received[header]]).toEqual([
+          header,
+          header === 'x-forwarded-for' ? '127.0.0.1' : undefined,
+        ]);
       }
       expect([...NOT_PASSED_ON].sort()).toEqual([...held].sort());
       expect(JSON.stringify(received)).not.toContain(ACCESS_TOKEN);
