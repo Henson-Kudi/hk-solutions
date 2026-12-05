@@ -54,7 +54,7 @@ describe("the worker's configuration", () => {
     );
   });
 
-  it("becomes the settings of the parts: core's schema, and a publish that may take 5 seconds", () => {
+  it("becomes the settings of the parts: core's schema, a publish that may take 5 seconds, and a cleanup every hour", () => {
     const migrations = [{ name: '0001_first', sql: 'select 1' }];
 
     expect(settingsFrom(readWorkerConfig(complete), migrations)).toEqual({
@@ -64,6 +64,7 @@ describe("the worker's configuration", () => {
       migrations,
       publishTimeoutMs: 5_000,
       schemaRetryMs: 5_000,
+      cleanupIntervalMs: 60 * 60 * 1000,
     });
   });
 });

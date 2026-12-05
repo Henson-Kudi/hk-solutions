@@ -139,6 +139,8 @@ export const identityTables = (schema: PgSchema) => {
         table.purpose,
         table.createdAt,
       ),
+      // For the job that clears expired codes (ADR 0073).
+      index('otp_challenges_expiry_idx').on(table.expiresAt),
       check('otp_challenges_attempts', sql`${table.attempts} >= 0`),
       check(
         'otp_challenges_kind',
@@ -180,6 +182,14 @@ export const identityTables = (schema: PgSchema) => {
     },
     (table) => [
       index('sessions_user_idx').on(table.userId, table.lastUsedAt),
+      // For the job that clears ended sessions (ADR 0073): those signed
+      // out, and those nobody used for long.
+      index('sessions_revoked_idx')
+        .on(table.revokedAt)
+        .where(sql`${table.revokedAt} is not null`),
+      index('sessions_idle_idx')
+        .on(table.lastUsedAt)
+        .where(sql`${table.revokedAt} is null`),
       check(
         'sessions_method',
         sql`${table.method} in ('password', 'otp', 'passkey')`,
@@ -229,6 +239,10 @@ export const identityTables = (schema: PgSchema) => {
       uniqueIndex('session_token_pairs_refresh_uq').on(table.refreshHash),
       index('session_token_pairs_session_idx').on(table.sessionId),
       index('session_token_pairs_parent_idx').on(table.parentId),
+      // For the job that clears replaced pairs (ADR 0073).
+      index('session_token_pairs_replaced_idx')
+        .on(table.refreshExpiresAt)
+        .where(sql`${table.rotatedAt} is not null`),
       check(
         'session_token_pairs_distinct_hashes',
         sql`${table.accessHash} <> ${table.refreshHash}`,

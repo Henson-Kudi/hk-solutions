@@ -95,6 +95,7 @@ export const startTestWorker = async (
     migrations: built(schema.name),
     publishTimeoutMs: 2_000,
     schemaRetryMs: 100,
+    cleanupIntervalMs: 60_000,
   };
   const parts = createWorkerParts(
     options.settings ? options.settings(settings) : settings,

@@ -1,0 +1,32 @@
+const DAY_SECONDS = 24 * 60 * 60;
+
+/**
+ * How long identity keeps what can no longer be used, before core's worker
+ * deletes it (ADR 0073). Decided by Henson on 2026-12-05.
+ *
+ * Deleting any of these never lets anyone in: a code, challenge or token
+ * that is gone is refused, as an expired one is. What a margin keeps is
+ * what an old row still tells core: a token pair that was replaced is what
+ * shows a refresh token was used twice, and so stolen.
+ */
+export const IDENTITY_RETENTION = {
+  /**
+   * A one-time code, after it expires. The resend limits look back
+   * the resend window only, far less than this.
+   */
+  codeSecondsAfterExpiry: DAY_SECONDS,
+  /** A passkey challenge, after it expires. */
+  passkeyChallengeSecondsAfterExpiry: DAY_SECONDS,
+  /**
+   * A replaced token pair, after its refresh token's lifetime ends. Until
+   * then, its refresh token coming back ends the session as stolen; after,
+   * it is refused as unknown and the session goes on.
+   */
+  replacedPairSecondsAfterExpiry: 30 * DAY_SECONDS,
+  /**
+   * A session, with all its pairs, after it ended: signed out, or unused
+   * for longer than a refresh token lives. The audit trail keeps the
+   * sign-ins and sign-outs themselves.
+   */
+  endedSessionSeconds: 90 * DAY_SECONDS,
+} as const;
