@@ -5,26 +5,33 @@ import {
   findImplicitInjections,
   findUncoveredRoutes,
 } from '@hk/platform/nest';
+import { waitFor } from '@hk/platform/testing';
 import type { INestApplication } from '@nestjs/common';
 import { ModulesContainer } from '@nestjs/core';
-import { waitFor } from '@hk/platform/testing';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { ForwardController } from '../forward/forward.controller';
 import { freePort, startFakeCore, type FakeCore } from '../testing/fake-core';
-import { GATEWAY_CONTROLLERS, GatewayAppModule } from './app.module';
-import { setupGatewayApp } from './create-app';
+import {
+  startTestGateway,
+  testKeys,
+  testSettings,
+  type TestGateway,
+} from '../testing/test-gateway';
+import { GATEWAY_CONTROLLERS } from './app.module';
 import { createGatewayParts, type GatewayParts } from './gateway-parts';
 import { ROUTES } from './tokens';
 
 /**
  * The gateway as it is served, with a stand-in for core: the frame its
- * routes will sit in. It needs no database.
+ * routes sit in. It needs no database. What it does with a request from
+ * the outside is in forward/forwarding.integration.spec.ts.
  *
  * The parts are made by createGatewayParts and installed by
  * setupGatewayApp, the same two functions the server uses.
  */
 describe("the gateway's server", () => {
   let core: FakeCore;
+  let gateway: TestGateway | undefined;
   let app: INestApplication;
   let parts: GatewayParts;
   let memory: MemoryLogger;
@@ -35,17 +42,10 @@ describe("the gateway's server", () => {
     coreUrl: string,
     coreHealthTimeoutMs = 400,
   ): Promise<void> => {
-    memory = createMemoryLogger();
-    parts = createGatewayParts(
-      { serviceUrls: { core: coreUrl }, coreHealthTimeoutMs },
-      memory.logger,
+    gateway = await startTestGateway(
+      await testSettings({ core: coreUrl }, { coreHealthTimeoutMs }),
     );
-    const moduleRef = await Test.createTestingModule({
-      imports: [GatewayAppModule.register(parts)],
-    }).compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    setupGatewayApp(app, parts);
-    await app.init();
+    ({ app, parts, memory } = gateway);
   };
 
   beforeEach(async () => {
@@ -53,7 +53,8 @@ describe("the gateway's server", () => {
   });
 
   afterEach(async () => {
-    await app?.close();
+    await gateway?.stop();
+    gateway = undefined;
     await core.stop();
   });
 
@@ -146,11 +147,11 @@ describe("the gateway's server", () => {
     });
   });
 
-  describe('everything else', () => {
-    it('is a 404 as problem details: nothing is forwarded yet', async () => {
+  describe('everything that is not under /v1', () => {
+    it('is a 404 as problem details, and nobody is asked', async () => {
       await start(core.url);
 
-      for (const path of ['/v1/sales/invoices', '/v1', '/', '/internal/x']) {
+      for (const path of ['/', '/internal/x', '/sales/invoices', '/v1']) {
         const answered = await http().get(path);
 
         expect(answered.status).toBe(404);
@@ -183,6 +184,10 @@ describe("the gateway's server", () => {
       );
     });
 
+    it('has one controller of its own: the one that lets a request through', () => {
+      expect(GATEWAY_CONTROLLERS).toEqual([ForwardController]);
+    });
+
     it('serves health and metrics, and the controllers on its own list, and no other', () => {
       const served = [...app.get(ModulesContainer).values()]
         .flatMap((module) => [...module.controllers.values()])
@@ -202,15 +207,24 @@ describe("the gateway's server", () => {
     });
   });
 
-  it('refuses to be made without knowing where core is', () => {
+  it('refuses to be made without knowing where core is', async () => {
+    const settings = await testSettings({ sales: 'http://sales:3000' });
+
     expect(() =>
-      createGatewayParts(
-        {
-          serviceUrls: { sales: 'http://sales:3000' },
-          coreHealthTimeoutMs: 400,
-        },
-        createMemoryLogger().logger,
-      ),
+      createGatewayParts(settings, createMemoryLogger().logger),
     ).toThrow(/where core is/);
+  });
+
+  it('refuses to be made with a key it cannot sign with', async () => {
+    const { publicJwk } = await testKeys();
+    const settings = await testSettings(
+      { core: 'http://core:3000' },
+      // The public half: what a service holds, not what the gateway signs with.
+      { signingKey: publicJwk as never },
+    );
+
+    expect(() =>
+      createGatewayParts(settings, createMemoryLogger().logger),
+    ).toThrow();
   });
 });

@@ -74,6 +74,7 @@ these before proposing a change to how the repo is structured.
 | [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                           | Partly superseded by 0068 |
 | [0068](./0068-admission-checks-the-branch.md)                               | Admission checks the branch a request names                          | Accepted                  |
 | [0069](./0069-the-gateway-and-its-routes.md)                                | The gateway, and which URL goes where                                | Accepted                  |
+| [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                | Accepted                  |
 
 ## Adding one
 

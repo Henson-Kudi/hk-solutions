@@ -1,4 +1,9 @@
-import { CORE_SERVICE } from '@hk/contracts/core-api';
+import { CORE_SERVICE, GATEWAY_SERVICE } from '@hk/contracts/core-api';
+import {
+  createTokenSigner,
+  type PrivateJwk,
+  type TokenSigner,
+} from '@hk/platform/internal-auth';
 import type { Logger } from '@hk/platform/logger';
 import {
   HealthRegistry,
@@ -6,6 +11,8 @@ import {
   type HealthCheck,
   type Metrics,
 } from '@hk/platform/observability';
+import { createAdmissions, type Admissions } from '../forward/admissions';
+import { createForwarder, type Forwarder } from '../forward/forwarder';
 import type { GatewayConfig } from './config';
 import {
   coreRoutes,
@@ -22,11 +29,20 @@ export interface GatewaySettings {
   /** Where each service is, by its name. Core is among them. */
   serviceUrls: Readonly<Record<string, string>>;
   coreHealthTimeoutMs: number;
+  /** The gateway's own key. The services hold its public half. A secret. */
+  signingKey: PrivateJwk;
+  /** How long core may take to say whether a request may go through. */
+  admissionTimeoutMs: number;
+  /** How long a service may stay silent before the gateway gives up on it. */
+  upstreamTimeoutMs: number;
 }
 
 export const settingsFrom = (config: GatewayConfig): GatewaySettings => ({
   serviceUrls: config.HK_SERVICE_URLS,
   coreHealthTimeoutMs: config.CORE_HEALTH_TIMEOUT,
+  signingKey: config.INTERNAL_AUTH_SIGNING_KEY as PrivateJwk,
+  admissionTimeoutMs: config.ADMISSION_TIMEOUT,
+  upstreamTimeoutMs: config.UPSTREAM_TIMEOUT,
 });
 
 /**
@@ -38,6 +54,11 @@ export interface GatewayParts {
   health: HealthRegistry;
   metrics: Metrics;
   routes: RouteTable;
+  serviceUrls: Readonly<Record<string, string>>;
+  /** Signs as the gateway: the question to core, and the token for a service. */
+  signer: TokenSigner;
+  admissions: Admissions;
+  forwarder: Forwarder;
 }
 
 /**
@@ -83,9 +104,23 @@ export const createGatewayParts = (
     createCoreCheck({ coreUrl, timeoutMs: settings.coreHealthTimeoutMs }),
   );
 
+  const signer = createTokenSigner({
+    issuer: GATEWAY_SERVICE,
+    privateJwk: settings.signingKey,
+  });
+
   return {
     logger,
     health,
+    serviceUrls: settings.serviceUrls,
+    signer,
+    admissions: createAdmissions({
+      coreUrl,
+      signer,
+      logger,
+      timeoutMs: settings.admissionTimeoutMs,
+    }),
+    forwarder: createForwarder({ timeoutMs: settings.upstreamTimeoutMs }),
     metrics: createMetrics({ service: SERVICE_NAME }),
     // No product ships a manifest to the gateway yet: each is known by its key.
     routes: createRouteTable([...coreRoutes(), ...productRoutes()]),

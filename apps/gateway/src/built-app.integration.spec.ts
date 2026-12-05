@@ -6,7 +6,15 @@ import {
   readBuiltApp,
   waitFor,
 } from '@hk/platform/testing';
-import { freePort, startFakeCore, type FakeCore } from './testing/fake-core';
+import {
+  ADMITTED,
+  admits,
+  freePort,
+  startFakeCore,
+  type FakeCore,
+} from './testing/fake-core';
+import { startFakeService, type FakeService } from './testing/fake-service';
+import { testKeys } from './testing/test-gateway';
 
 /**
  * The gateway as it is shipped: the built app, run as a process, with a
@@ -57,7 +65,15 @@ const startBuiltApp = (environment: Record<string, string>): Running => {
 
 describe('the built gateway', () => {
   let core: FakeCore;
+  let sales: FakeService;
   let running: Running | undefined;
+
+  /** What a deployment gives it. */
+  const environment = async (): Promise<Record<string, string>> => ({
+    HK_SERVICE_URLS: JSON.stringify({ core: core.url, sales: sales.url }),
+    INTERNAL_AUTH_SIGNING_KEY: JSON.stringify((await testKeys()).privateJwk),
+    PORT: String(await freePort()),
+  });
 
   const listening = async (server: Running): Promise<string> => {
     const port = (): unknown =>
@@ -68,6 +84,7 @@ describe('the built gateway', () => {
 
   beforeAll(async () => {
     core = await startFakeCore();
+    sales = await startFakeService();
   });
 
   afterEach(async () => {
@@ -79,6 +96,7 @@ describe('the built gateway', () => {
   });
 
   afterAll(async () => {
+    await sales.stop();
     await core.stop();
   });
 
@@ -91,7 +109,12 @@ describe('the built gateway', () => {
     const built = readBuiltApp(BUILT);
 
     expect(built.packagesLoaded).toEqual(
-      expect.arrayContaining(['@nestjs/core', 'pino', 'reflect-metadata']),
+      expect.arrayContaining([
+        '@nestjs/core',
+        'http-proxy-middleware',
+        'pino',
+        'reflect-metadata',
+      ]),
     );
     expect(packagesMissingFrom(built)).toEqual([]);
     for (const version of Object.values(built.packagesListed)) {
@@ -118,23 +141,23 @@ describe('the built gateway', () => {
         level: 'error',
         service: 'gateway',
         message: 'configuration is invalid',
-        issues: [expect.objectContaining({ key: 'HK_SERVICE_URLS' })],
+        issues: [
+          expect.objectContaining({ key: 'HK_SERVICE_URLS' }),
+          expect.objectContaining({ key: 'INTERNAL_AUTH_SIGNING_KEY' }),
+        ],
       }),
     ]);
   }, 30_000);
 
-  it('starts, is ready when core is, and answers 404 as problem details to the rest', async () => {
+  it('starts, is ready when core is, and answers 404 as problem details to what nobody owns', async () => {
     core.ready = 200;
-    running = startBuiltApp({
-      HK_SERVICE_URLS: JSON.stringify({ core: core.url }),
-      PORT: String(await freePort()),
-    });
+    running = startBuiltApp(await environment());
     const url = await listening(running);
 
     const live = await fetch(`${url}/health/live`);
     const ready = await fetch(`${url}/health/ready`);
     const metrics = await fetch(`${url}/metrics`);
-    const elsewhere = await fetch(`${url}/v1/sales/invoices`);
+    const elsewhere = await fetch(`${url}/v1/nothing/here`);
 
     expect(live.status).toBe(200);
     expect(ready.status).toBe(200);
@@ -154,12 +177,48 @@ describe('the built gateway', () => {
     );
   }, 60_000);
 
+  it('lets a request through to a service, with its body, and the answer back', async () => {
+    // What only the built app can get wrong here: the library that sends
+    // a request on is loaded from the image's own packages, and the server
+    // must leave the body unread for it.
+    core.ready = 200;
+    core.admit = admits();
+    sales.answer = () => ({
+      status: 201,
+      headers: { 'content-type': 'application/json' },
+      body: '{"id":9}',
+    });
+    running = startBuiltApp(await environment());
+    const url = await listening(running);
+
+    const answer = await fetch(`${url}/v1/sales/invoices?draft=1`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer hka_an-access-token-for-the-tests',
+        'x-business-id': ADMITTED.businessId,
+        'content-type': 'application/json',
+      },
+      body: '{"total":"1500.00"}',
+    });
+
+    expect(answer.status).toBe(201);
+    expect(await answer.json()).toEqual({ id: 9 });
+    expect(sales.requests).toHaveLength(1);
+    expect(sales.requests[0]).toMatchObject({
+      method: 'POST',
+      url: '/sales/invoices?draft=1',
+    });
+    expect(sales.requests[0]?.body.toString()).toBe('{"total":"1500.00"}');
+    expect(sales.requests[0]?.headers.authorization).not.toContain('hka_');
+    expect(running.output()).not.toContain('hka_an-access-token');
+    expect(running.lines().filter((line) => line['level'] === 'error')).toEqual(
+      [],
+    );
+  }, 60_000);
+
   it('is not ready while core is not', async () => {
     core.ready = 503;
-    running = startBuiltApp({
-      HK_SERVICE_URLS: JSON.stringify({ core: core.url }),
-      PORT: String(await freePort()),
-    });
+    running = startBuiltApp(await environment());
     const url = await listening(running);
 
     expect((await fetch(`${url}/health/ready`)).status).toBe(503);
@@ -173,10 +232,7 @@ describe('the built gateway', () => {
     'stops when asked to, and ends with 0',
     async () => {
       core.ready = 200;
-      running = startBuiltApp({
-        HK_SERVICE_URLS: JSON.stringify({ core: core.url }),
-        PORT: String(await freePort()),
-      });
+      running = startBuiltApp(await environment());
       await listening(running);
 
       running.child.kill('SIGTERM');
