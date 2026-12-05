@@ -85,7 +85,20 @@ export const CORE_PUBLIC_PREFIXES: readonly string[] = [];
  *                                                  or PRODUCT_READ_ONLY
  *
  * They are asked in that order, and the first refusal is the answer.
+ *
+ * ADMISSION_REFUSALS lists them: the code of each, and its status. The
+ * gateway passes these on to the client as core gave them, and no other
+ * answer of core's. A refusal core adds is added here.
  */
+export const ADMISSION_REFUSALS = {
+  IDENTITY_SESSION_INVALID: 401,
+  IDENTITY_ACCESS_DENIED: 403,
+  TENANCY_BUSINESS_IN_SETUP: 403,
+  TENANCY_BRANCH_NOT_FOUND: 404,
+  PRODUCT_NOT_ENABLED: 402,
+  PRODUCT_READ_ONLY: 402,
+} as const;
+
 export const admissionRequest = z.strictObject({
   accessToken,
   /** From the request's X-Business-Id header. */

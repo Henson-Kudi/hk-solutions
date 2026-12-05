@@ -4,14 +4,12 @@ import {
   type ControllerClass,
 } from '@hk/platform/nest';
 import { Module, type DynamicModule } from '@nestjs/common';
+import { ForwardController } from '../forward/forward.controller';
 import type { GatewayParts } from './gateway-parts';
-import { ROUTES } from './tokens';
+import { ADMISSIONS, FORWARDER, ROUTES, SERVICE_URLS, SIGNER } from './tokens';
 
-/**
- * Every controller of the gateway. None yet: what it does with a request
- * (who is asking, may it go through, where it goes) comes next.
- */
-export const GATEWAY_CONTROLLERS: ControllerClass[] = [];
+/** Every controller of the gateway: the one that lets a request through. */
+export const GATEWAY_CONTROLLERS: ControllerClass[] = [ForwardController];
 
 /**
  * The frame of the gateway. Unlike a service behind it, it has no guard
@@ -35,7 +33,13 @@ export class GatewayAppModule {
         }),
       ],
       controllers: GATEWAY_CONTROLLERS as never[],
-      providers: [{ provide: ROUTES, useValue: parts.routes }],
+      providers: [
+        { provide: ROUTES, useValue: parts.routes },
+        { provide: ADMISSIONS, useValue: parts.admissions },
+        { provide: SIGNER, useValue: parts.signer },
+        { provide: SERVICE_URLS, useValue: parts.serviceUrls },
+        { provide: FORWARDER, useValue: parts.forwarder },
+      ],
       exports: [ROUTES],
     };
   }

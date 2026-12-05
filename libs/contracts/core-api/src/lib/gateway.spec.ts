@@ -1,5 +1,6 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import {
+  ADMISSION_REFUSALS,
   CORE_GATEWAY_ROUTES,
   CORE_PUBLIC_PREFIXES,
   CORE_SERVICE,
@@ -42,6 +43,33 @@ describe('what the gateway asks core', () => {
     );
     for (const route of Object.values(CORE_GATEWAY_ROUTES)) {
       expect(route).toMatch(/^\/internal\/[a-z/-]+$/);
+    }
+  });
+});
+
+describe('the refusals of an admission', () => {
+  it('are the six of the five questions, each with the status the client gets', () => {
+    expect(ADMISSION_REFUSALS).toEqual({
+      IDENTITY_SESSION_INVALID: 401,
+      IDENTITY_ACCESS_DENIED: 403,
+      TENANCY_BUSINESS_IN_SETUP: 403,
+      TENANCY_BRANCH_NOT_FOUND: 404,
+      PRODUCT_NOT_ENABLED: 402,
+      PRODUCT_READ_ONLY: 402,
+    });
+  });
+
+  it('have no code that core also answers for a reason of its own', () => {
+    // Core answers these to the gateway itself: a bad service token, a
+    // missing scope, a bad question, a route that is not there. None may be
+    // passed on to a client as if it were about the client.
+    for (const code of [
+      'UNAUTHENTICATED',
+      'PERMISSION_DENIED',
+      'REQUEST_INVALID',
+      'NOT_FOUND',
+    ]) {
+      expect(Object.keys(ADMISSION_REFUSALS)).not.toContain(code);
     }
   });
 });

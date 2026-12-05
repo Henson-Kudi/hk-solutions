@@ -1,4 +1,5 @@
 import {
+  ADMISSION_REFUSALS,
   CORE_GATEWAY_ROUTES,
   GATEWAY_SCOPES,
   admission,
@@ -42,15 +43,30 @@ describeWithPostgres('what the gateway asks core', () => {
   const asGateway = (scopes: string[] = Object.values(GATEWAY_SCOPES)) =>
     server.gateway.serviceToken({ audience: 'core', scopes });
 
+  /**
+   * Every refusal an admission was given in this file, when asked as the
+   * gateway asks and in the form the contract gives: its code, and its status.
+   */
+  const refusals = new Map<string, number>();
+
   const ask = async (
     route: string,
     body: object,
     token?: string,
-  ): Promise<request.Response> =>
-    http()
+  ): Promise<request.Response> => {
+    const answer = await http()
       .post(route)
       .set('Authorization', `Bearer ${token ?? (await asGateway())}`)
       .send(body);
+    if (
+      route === CORE_GATEWAY_ROUTES.admit &&
+      token === undefined &&
+      answer.status > 400
+    ) {
+      refusals.set(String(answer.body.code), answer.status);
+    }
+    return answer;
+  };
 
   /** A person who signed up, proved their number is theirs, and signed in. */
   const signedIn = async () => {
@@ -627,6 +643,13 @@ describeWithPostgres('what the gateway asks core', () => {
         `select count(*) as n from ${server.schema.name}.idempotency_keys`,
       );
       expect(Number(keys.rows[0].n)).toBe(0);
+    });
+
+    it('refuses in the ways the contract lists, each with its status, and in no other', () => {
+      // Every refusal the tests above were given. The gateway passes on to
+      // the client exactly the listed ones, and answers 503 to any other
+      // (ADR 0070): a refusal core adds must be added to the contract.
+      expect(Object.fromEntries(refusals)).toEqual(ADMISSION_REFUSALS);
     });
   });
 });

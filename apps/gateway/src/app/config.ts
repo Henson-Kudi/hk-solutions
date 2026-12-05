@@ -44,12 +44,48 @@ const serviceUrls = (): z.ZodType<Record<string, string>, string> =>
         .refine((urls) => 'core' in urls, 'must say where core is'),
     ) as unknown as z.ZodType<Record<string, string>, string>;
 
+/**
+ * The gateway's own signing key, a private JWK as JSON: P-256, with its id.
+ * A secret, from the secret store. Whether it is a key the gateway can sign
+ * with is checked where the signer is made.
+ */
+const signingKey = (): z.ZodType<Record<string, unknown>, string> =>
+  z
+    .string()
+    .transform((text, context): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.addIssue({ code: 'custom', message: 'must be JSON' });
+        return z.NEVER;
+      }
+    })
+    .pipe(
+      z.looseObject(
+        {
+          kty: z.literal('EC'),
+          crv: z.literal('P-256'),
+          kid: z.string().min(1),
+          d: z.string().min(1),
+          x: z.string().min(1),
+          y: z.string().min(1),
+        },
+        'must be a private P-256 key as a JWK, with a kid',
+      ),
+    ) as unknown as z.ZodType<Record<string, unknown>, string>;
+
 const schema = z.object({
   ...serviceEnv,
   /** Where each service is. Core must be among them: nothing works without it. */
   HK_SERVICE_URLS: serviceUrls(),
   /** How long core may take to say it is ready before the gateway counts it as not. */
   CORE_HEALTH_TIMEOUT: env.duration().default(1_500),
+  /** The key the gateway signs with. The services hold its public half. */
+  INTERNAL_AUTH_SIGNING_KEY: signingKey(),
+  /** How long core may take to say whether a request may go through. */
+  ADMISSION_TIMEOUT: env.duration().default(3_000),
+  /** How long a service may stay silent before the client is told 504. */
+  UPSTREAM_TIMEOUT: env.duration().default(30_000),
 });
 
 export type GatewayConfig = Readonly<z.output<typeof schema>>;
