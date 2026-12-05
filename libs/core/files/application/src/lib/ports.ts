@@ -1,5 +1,7 @@
 import type {
   ContentType,
+  FileCleanup,
+  FileCleanupReason,
   FilePurpose,
   FileRecord,
   FileScope,
@@ -73,6 +75,39 @@ export interface FileRecords {
   markDeleted(scope: FileScope, id: string): Promise<FileRecord>;
   /** Removes a pending record whose upload failed. Does nothing otherwise. */
   discardPending(scope: FileScope, id: string): Promise<void>;
+}
+
+/**
+ * The files that may need clearing up, across every business (ADR 0074): a
+ * global table in production, outside row-level security, so that a sweep
+ * can find them. It only says where to look; the business's own record,
+ * read in that business, decides what is done.
+ *
+ * `schedule` and `cancel` run inside UnitOfWork.run, with the record change
+ * they go with, and only for that business. `claimDue` and `retryAt` run on
+ * their own. Every implementation passes fileCleanupsConformance.
+ */
+export interface FileCleanups {
+  /** Adds the file's clean-up, or replaces it: one per file. */
+  schedule(
+    scope: FileScope,
+    entry: { fileId: string; reason: FileCleanupReason; dueAt: string },
+  ): Promise<void>;
+  /** Removes the file's clean-up. Removing one that is not there is not an error. */
+  cancel(scope: FileScope, fileId: string): Promise<void>;
+  /**
+   * Takes up to `limit` clean-ups due at `now`, oldest first, and moves each
+   * one's due time to `leaseUntil`, so no other worker takes it meanwhile.
+   * One another worker is taking at the same moment is skipped, not waited
+   * for.
+   */
+  claimDue(
+    now: string,
+    limit: number,
+    leaseUntil: string,
+  ): Promise<FileCleanup[]>;
+  /** Counts a failed attempt and moves the clean-up to `dueAt`. */
+  retryAt(fileId: string, dueAt: string): Promise<void>;
 }
 
 /**

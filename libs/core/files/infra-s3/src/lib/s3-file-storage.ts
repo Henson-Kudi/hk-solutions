@@ -30,8 +30,13 @@ export interface S3ClientConfig {
   /** Leave out for Amazon S3. Set for every other S3-compatible service. */
   endpoint?: string;
   region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /**
+   * A key pair, for an S3-compatible service or a local one. Give both or
+   * neither: with neither, the SDK finds credentials itself (on AWS, the
+   * role the service runs as), and no long-lived key is needed.
+   */
+  accessKeyId?: string;
+  secretAccessKey?: string;
   /**
    * Address buckets as endpoint/bucket and not bucket.endpoint. Needed by
    * most S3-compatible services that are not Amazon. Defaults to true when an
@@ -50,6 +55,14 @@ export interface S3ClientConfig {
 }
 
 export const createS3Client = (config: S3ClientConfig): S3Client => {
+  if (
+    (config.accessKeyId === undefined) !==
+    (config.secretAccessKey === undefined)
+  ) {
+    throw new Error(
+      'Give both an access key id and a secret access key, or neither.',
+    );
+  }
   const checksums =
     config.checksums ??
     (config.endpoint === undefined ? 'when_supported' : 'when_required');
@@ -61,10 +74,14 @@ export const createS3Client = (config: S3ClientConfig): S3Client => {
     forcePathStyle: config.forcePathStyle ?? config.endpoint !== undefined,
     requestChecksumCalculation: mode,
     responseChecksumValidation: mode,
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
+    ...(config.accessKeyId === undefined || config.secretAccessKey === undefined
+      ? {}
+      : {
+          credentials: {
+            accessKeyId: config.accessKeyId,
+            secretAccessKey: config.secretAccessKey,
+          },
+        }),
   });
 };
 

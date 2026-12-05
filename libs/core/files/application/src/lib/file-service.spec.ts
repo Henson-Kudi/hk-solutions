@@ -6,8 +6,10 @@ import {
 import { sequentialIds } from '@hk/platform/test-kit';
 import { FixedClock, isDomainError } from '@hk/platform/universal';
 import {
+  fileCleanupsConformance,
   fileRecordsConformance,
   fileStorageConformance,
+  type FileCleanupsSubject,
   type FileRecordsSubject,
   type FileStorageSubject,
 } from './conformance';
@@ -18,12 +20,18 @@ import {
   type UploadInput,
 } from './file-service';
 import {
+  InMemoryFileCleanups,
   InMemoryFileRecords,
   InMemoryFileStorage,
   createInsecureTestHasher,
   inlineUnitOfWork,
 } from './in-memory';
-import type { ByteStream, FileRecords, FileStorage } from './ports';
+import type {
+  ByteStream,
+  FileCleanups,
+  FileRecords,
+  FileStorage,
+} from './ports';
 import { collectBytes, concatBytes, streamOf } from './streams';
 
 const scopeA: FileScope = {
@@ -76,14 +84,20 @@ const codeOfRejection = async (
 describe('file service', () => {
   let storage: InMemoryFileStorage;
   let records: InMemoryFileRecords;
+  let cleanups: InMemoryFileCleanups;
   let files: FileService;
 
   const build = (
-    overrides: { storage?: FileStorage; records?: FileRecords } = {},
+    overrides: {
+      storage?: FileStorage;
+      records?: FileRecords;
+      cleanups?: FileCleanups;
+    } = {},
   ) =>
     createFileService({
       storage: overrides.storage ?? storage,
       records: overrides.records ?? records,
+      cleanups: overrides.cleanups ?? cleanups,
       unitOfWork: inlineUnitOfWork,
       createHasher: createInsecureTestHasher,
       clock: new FixedClock('2026-11-28T09:00:00.000Z'),
@@ -93,7 +107,122 @@ describe('file service', () => {
   beforeEach(() => {
     storage = new InMemoryFileStorage();
     records = new InMemoryFileRecords();
+    cleanups = new InMemoryFileCleanups();
     files = build();
+  });
+
+  describe('the notes for core’s worker (ADR 0074)', () => {
+    /** Storage whose put or delete fails, the rest in memory. */
+    const failing = (what: 'put' | 'delete' | 'both'): FileStorage => ({
+      put: async (key, body, options) => {
+        if (what !== 'delete') throw new Error('storage is down');
+        return storage.put(key, body, options);
+      },
+      get: (key) => storage.get(key),
+      exists: (key) => storage.exists(key),
+      delete: async (key) => {
+        if (what !== 'put') throw new Error('storage is down');
+        return storage.delete(key);
+      },
+    });
+
+    it('notes an upload as it begins, to look at a day later, and drops the note once it is stored', async () => {
+      const notes: unknown[] = [];
+      files = build({
+        storage: {
+          put: async (key, body, options) => {
+            // While the bytes are on their way, the note is there.
+            notes.push(...cleanups.all());
+            return storage.put(key, body, options);
+          },
+          get: (key) => storage.get(key),
+          exists: (key) => storage.exists(key),
+          delete: (key) => storage.delete(key),
+        },
+      });
+
+      const uploaded = await upload();
+
+      expect(notes).toEqual([
+        {
+          fileId: uploaded.id,
+          tenantId: scopeA.tenantId,
+          businessId: scopeA.businessId,
+          reason: 'upload',
+          dueAt: '2026-11-29T09:00:00.000Z',
+          attempts: 0,
+        },
+      ]);
+      expect(cleanups.all()).toEqual([]);
+    });
+
+    it('drops the note of an upload that failed once its bytes are removed', async () => {
+      files = build({ storage: failing('put') });
+
+      await expect(upload()).rejects.toThrow('storage is down');
+
+      expect(records.all()).toEqual([]);
+      expect(cleanups.all()).toEqual([]);
+    });
+
+    it('leaves a removal noted, due now, when the bytes of a failed upload could not be removed', async () => {
+      files = build({ storage: failing('both') });
+
+      await expect(upload()).rejects.toThrow('storage is down');
+
+      expect(records.all()).toEqual([]);
+      expect(cleanups.all()).toEqual([
+        expect.objectContaining({
+          reason: 'removal',
+          dueAt: '2026-11-28T09:00:00.000Z',
+        }),
+      ]);
+    });
+
+    it('sends nothing to storage when the note cannot be written', async () => {
+      files = build({
+        cleanups: {
+          schedule: async () => {
+            throw new Error('the note was refused');
+          },
+          cancel: (scope, id) => cleanups.cancel(scope, id),
+          claimDue: (now, limit, lease) => cleanups.claimDue(now, limit, lease),
+          retryAt: (id, due) => cleanups.retryAt(id, due),
+        },
+      });
+      // That the record is then rolled back is the tenant transaction's
+      // part, shown on PostgreSQL.
+      await expect(upload()).rejects.toThrow('the note was refused');
+      expect(storage.keys()).toEqual([]);
+    });
+
+    it('drops the note of a removal once its bytes are gone', async () => {
+      const uploaded = await upload();
+
+      await files.remove(scopeA, uploaded.id);
+
+      expect(cleanups.all()).toEqual([]);
+    });
+
+    it('leaves a removal noted, an hour on, when the bytes could not be removed', async () => {
+      const uploaded = await upload();
+      files = build({ storage: failing('delete') });
+
+      await expect(files.remove(scopeA, uploaded.id)).rejects.toThrow(
+        'storage is down',
+      );
+
+      expect(cleanups.all()).toEqual([
+        {
+          fileId: uploaded.id,
+          tenantId: scopeA.tenantId,
+          businessId: scopeA.businessId,
+          reason: 'removal',
+          dueAt: '2026-11-28T10:00:00.000Z',
+          attempts: 0,
+        },
+      ]);
+    });
   });
 
   const upload = (overrides: Partial<UploadInput> = {}, scope = scopeA) =>
@@ -526,6 +655,18 @@ describe('InMemoryFileStorage conformance', () => {
     };
   };
   for (const testCase of fileStorageConformance) {
+    it(testCase.name, () => testCase.run(subject()));
+  }
+});
+
+describe('InMemoryFileCleanups conformance', () => {
+  const subject = (): FileCleanupsSubject => ({
+    cleanups: new InMemoryFileCleanups(),
+    scopeA,
+    scopeB,
+    within: (_scope, action) => action(),
+  });
+  for (const testCase of fileCleanupsConformance) {
     it(testCase.name, () => testCase.run(subject()));
   }
 });

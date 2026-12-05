@@ -5,6 +5,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 import {
+  InMemoryFileCleanups,
   InMemoryFileRecords,
   collectBytes,
   createFileService,
@@ -120,6 +121,51 @@ describe('S3FileStorage options', () => {
     region: 'us-east-1',
     accessKeyId: 'test',
     secretAccessKey: 'test',
+  });
+
+  it('uses the key pair it is given', async () => {
+    expect(await client.config.credentials()).toMatchObject({
+      accessKeyId: 'test',
+      secretAccessKey: 'test',
+    });
+  });
+
+  it('finds credentials itself when given no key pair, as on AWS with a role', async () => {
+    const saved = {
+      id: process.env['AWS_ACCESS_KEY_ID'],
+      secret: process.env['AWS_SECRET_ACCESS_KEY'],
+    };
+    // The first place the SDK's own chain looks.
+    process.env['AWS_ACCESS_KEY_ID'] = 'from-the-chain';
+    process.env['AWS_SECRET_ACCESS_KEY'] = 'from-the-chain-too'; // gitleaks:allow (made up for the tests)
+    try {
+      const chained = createS3Client({ region: 'eu-north-1' });
+      expect(await chained.config.credentials()).toMatchObject({
+        accessKeyId: 'from-the-chain',
+      });
+      chained.destroy();
+    } finally {
+      for (const [name, value] of [
+        ['AWS_ACCESS_KEY_ID', saved.id],
+        ['AWS_SECRET_ACCESS_KEY', saved.secret],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it('refuses half a key pair', () => {
+    expect(() =>
+      createS3Client({ region: 'eu-north-1', accessKeyId: 'only-the-id' }),
+    ).toThrow(/both .* or neither/);
+    expect(
+      () =>
+        createS3Client({
+          region: 'eu-north-1',
+          secretAccessKey: 'only-the-secret',
+        }), // gitleaks:allow (made up for the tests)
+    ).toThrow(/both .* or neither/);
   });
 
   it('refuses a part size below the S3 minimum', () => {
@@ -301,6 +347,7 @@ describeWithObjectStore('S3FileStorage', () => {
       files = createFileService({
         storage,
         records,
+        cleanups: new InMemoryFileCleanups(),
         unitOfWork: inlineUnitOfWork,
         createHasher: createNodeSha256,
         clock: systemClock,

@@ -20,7 +20,11 @@ import {
   ENTITLEMENTS_GLOBAL_TABLES,
   entitlementsTables,
 } from '@hk/core/entitlements/infra-pg';
-import { filesTable } from '@hk/core/files/infra-pg';
+import {
+  FILES_GLOBAL_TABLES,
+  fileCleanupsTable,
+  filesTable,
+} from '@hk/core/files/infra-pg';
 import {
   ACCESS_GLOBAL_TABLES,
   IDENTITY_GLOBAL_TABLES,
@@ -96,6 +100,7 @@ export const coreTables = (schema: PgSchema) =>
       auditEvents: auditEventsTable(schema),
       accountAuditEvents: accountAuditEventsTable(schema),
       files: filesTable(schema),
+      fileCleanups: fileCleanupsTable(schema),
     },
     identityTables(schema),
     accessTables(schema),
@@ -129,6 +134,7 @@ export const CORE_GLOBAL_TABLES: readonly string[] = [
   ...DOCUMENTS_GLOBAL_TABLES,
   ...ENTITLEMENTS_GLOBAL_TABLES,
   ...BILLING_GLOBAL_TABLES,
+  ...FILES_GLOBAL_TABLES,
   'outbox',
   'inbox',
   'idempotency_keys',

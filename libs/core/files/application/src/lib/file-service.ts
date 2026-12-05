@@ -1,4 +1,5 @@
 import {
+  FILE_CLEANUP_RULES,
   FILE_ERRORS,
   SNIFF_LENGTH,
   checkUpload,
@@ -11,10 +12,11 @@ import {
   type FileRecord,
   type FileScope,
 } from '@hk/core/files/domain';
-import { DomainError, type Clock } from '@hk/platform/universal';
+import { DomainError, isDomainError, type Clock } from '@hk/platform/universal';
 import type {
   ByteStream,
   CreateStreamHasher,
+  FileCleanups,
   FileRecords,
   FileStorage,
   UnitOfWork,
@@ -52,12 +54,21 @@ export interface OpenedFile {
 export interface FileServiceOptions {
   storage: FileStorage;
   records: FileRecords;
+  /**
+   * Where each upload and removal that has not finished is noted, in the
+   * same unit as its record, so that core's worker can clear up after one
+   * that never does (ADR 0074).
+   */
+  cleanups: FileCleanups;
   unitOfWork: UnitOfWork;
   createHasher: CreateStreamHasher;
   clock: Clock;
   /** Makes file ids. A UUID v7 generator in production. */
   newId: () => string;
 }
+
+const secondsAfter = (instant: Date, seconds: number): string =>
+  new Date(instant.getTime() + seconds * 1000).toISOString();
 
 export interface FileService {
   /**
@@ -83,7 +94,8 @@ const notFound = (): DomainError =>
   });
 
 export const createFileService = (options: FileServiceOptions): FileService => {
-  const { storage, records, unitOfWork, createHasher, clock, newId } = options;
+  const { storage, records, cleanups, unitOfWork, createHasher, clock, newId } =
+    options;
 
   const stored = async (scope: FileScope, id: string): Promise<FileRecord> => {
     const record = await unitOfWork.run(scope, () => records.find(scope, id));
@@ -142,17 +154,25 @@ export const createFileService = (options: FileServiceOptions): FileService => {
 
       const id = newId();
       const objectKey = objectKeyFor(scope, id);
-      await unitOfWork.run(scope, () =>
-        records.create(scope, {
+      const began = clock.now();
+      // The record and the note to clear it up if the upload never ends:
+      // one without the other is never written.
+      await unitOfWork.run(scope, async () => {
+        await records.create(scope, {
           id,
           purpose,
           name: safeFileName(input.name, contentType),
           contentType,
           objectKey,
-          createdAt: clock.now().toISOString(),
+          createdAt: began.toISOString(),
           createdBy: input.createdBy ?? null,
-        }),
-      );
+        });
+        await cleanups.schedule(scope, {
+          fileId: id,
+          reason: 'upload',
+          dueAt: secondsAfter(began, FILE_CLEANUP_RULES.abandonedUploadSeconds),
+        });
+      });
 
       const hasher = createHasher();
       let size = 0;
@@ -193,15 +213,51 @@ export const createFileService = (options: FileServiceOptions): FileService => {
       try {
         await storage.put(objectKey, counted, { contentType });
       } catch (error) {
-        // Leave nothing behind: no object, no record.
-        await storage.delete(objectKey).catch(() => undefined);
-        await unitOfWork.run(scope, () => records.discardPending(scope, id));
+        // Leave nothing behind: no object, no record. If the bytes could not
+        // be removed, the worker removes them later.
+        const removed = await storage.delete(objectKey).then(
+          () => true,
+          () => false,
+        );
+        await unitOfWork.run(scope, async () => {
+          await records.discardPending(scope, id);
+          if (removed) {
+            await cleanups.cancel(scope, id);
+          } else {
+            await cleanups.schedule(scope, {
+              fileId: id,
+              reason: 'removal',
+              dueAt: clock.now().toISOString(),
+            });
+          }
+        });
         throw error;
       }
 
-      return await unitOfWork.run(scope, () =>
-        records.markStored(scope, id, { size, sha256: hasher.digest() }),
-      );
+      try {
+        return await unitOfWork.run(scope, async () => {
+          const stored = await records.markStored(scope, id, {
+            size,
+            sha256: hasher.digest(),
+          });
+          await cleanups.cancel(scope, id);
+          return stored;
+        });
+      } catch (error) {
+        // The record is gone: the upload took so long that core's worker
+        // gave it up, and may already have removed the bytes and the note.
+        // The bytes just written are nobody's, so they are noted again.
+        if (isDomainError(error) && error.code === FILE_ERRORS.NOT_FOUND) {
+          await unitOfWork.run(scope, () =>
+            cleanups.schedule(scope, {
+              fileId: id,
+              reason: 'removal',
+              dueAt: clock.now().toISOString(),
+            }),
+          );
+        }
+        throw error;
+      }
     } finally {
       await closeSource().catch(() => undefined);
     }
@@ -216,11 +272,25 @@ export const createFileService = (options: FileServiceOptions): FileService => {
   const remove = async (scope: FileScope, id: string): Promise<FileRecord> => {
     const record = await stored(scope, id);
     // The record first: if removing the bytes then fails, the file is already
-    // gone as far as anyone can tell, and the leftover bytes are swept later.
-    const deleted = await unitOfWork.run(scope, () =>
-      records.markDeleted(scope, id),
-    );
+    // gone as far as anyone can tell, and the worker removes the bytes later.
+    const deleted = await unitOfWork.run(scope, async () => {
+      const marked = await records.markDeleted(scope, id);
+      await cleanups.schedule(scope, {
+        fileId: id,
+        reason: 'removal',
+        dueAt: secondsAfter(
+          clock.now(),
+          FILE_CLEANUP_RULES.removalGraceSeconds,
+        ),
+      });
+      return marked;
+    });
     await storage.delete(record.objectKey);
+    // The bytes are gone. If the note stays, the worker only removes them
+    // again, which is harmless.
+    await unitOfWork
+      .run(scope, () => cleanups.cancel(scope, id))
+      .catch(() => undefined);
     return deleted;
   };
 

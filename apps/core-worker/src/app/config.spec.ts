@@ -8,6 +8,8 @@ const PASSWORD = 'spec-only-not-a-real-password'; // gitleaks:allow (made up for
 const complete = {
   DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
   REDIS_URL: `redis://:${PASSWORD}@redis.internal:6379`,
+  S3_BUCKET: 'hk-files',
+  S3_REGION: 'eu-north-1',
 };
 
 const keysOf = (environment: Record<string, string | undefined>): string[] => {
@@ -34,7 +36,12 @@ describe("the worker's configuration", () => {
   });
 
   it('names what is missing, and nothing else', () => {
-    expect(keysOf({})).toEqual(['DATABASE_URL', 'REDIS_URL']);
+    expect(keysOf({})).toEqual([
+      'DATABASE_URL',
+      'REDIS_URL',
+      'S3_BUCKET',
+      'S3_REGION',
+    ]);
   });
 
   it.each([
@@ -45,6 +52,33 @@ describe("the worker's configuration", () => {
   ])('refuses %s=%s, without repeating it', (name, value) => {
     expect(keysOf({ ...complete, [name]: value })).toEqual([name]);
   });
+
+  it('takes an object store at an endpoint, with a key pair', () => {
+    const config = readWorkerConfig({
+      ...complete,
+      S3_ENDPOINT: 'http://objects.internal:9090',
+      S3_ACCESS_KEY_ID: 'spec-key-id',
+      S3_SECRET_ACCESS_KEY: PASSWORD,
+    });
+
+    expect(config).toMatchObject({
+      S3_ENDPOINT: 'http://objects.internal:9090',
+      S3_ACCESS_KEY_ID: 'spec-key-id',
+      S3_SECRET_ACCESS_KEY: PASSWORD,
+    });
+  });
+
+  it.each([
+    ['S3_SECRET_ACCESS_KEY', { S3_ACCESS_KEY_ID: 'spec-key-id' }],
+    ['S3_ACCESS_KEY_ID', { S3_SECRET_ACCESS_KEY: PASSWORD }],
+    ['S3_ENDPOINT', { S3_ENDPOINT: 'objects.internal:9090' }],
+    ['S3_ENDPOINT', { S3_ENDPOINT: 'ftp://objects.internal' }],
+  ])(
+    'refuses an object store missing or with a bad %s, without repeating it',
+    (name, extra) => {
+      expect(keysOf({ ...complete, ...extra })).toEqual([name]);
+    },
+  );
 
   it('takes TLS to Redis', () => {
     const tls = `rediss://:${PASSWORD}@redis.internal:6380`;
@@ -65,6 +99,27 @@ describe("the worker's configuration", () => {
       publishTimeoutMs: 5_000,
       schemaRetryMs: 5_000,
       cleanupIntervalMs: 60 * 60 * 1000,
+      objectStore: { bucket: 'hk-files', region: 'eu-north-1' },
+    });
+  });
+
+  it('passes the endpoint and the key pair on when given', () => {
+    const settings = settingsFrom(
+      readWorkerConfig({
+        ...complete,
+        S3_ENDPOINT: 'http://objects.internal:9090',
+        S3_ACCESS_KEY_ID: 'spec-key-id',
+        S3_SECRET_ACCESS_KEY: PASSWORD,
+      }),
+      [],
+    );
+
+    expect(settings.objectStore).toEqual({
+      bucket: 'hk-files',
+      region: 'eu-north-1',
+      endpoint: 'http://objects.internal:9090',
+      accessKeyId: 'spec-key-id',
+      secretAccessKey: PASSWORD,
     });
   });
 });
