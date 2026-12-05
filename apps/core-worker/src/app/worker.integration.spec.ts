@@ -680,6 +680,10 @@ describeWithBoth("core's worker", () => {
 
       await current.close();
 
+      // PostgreSQL lists a connection until its server process has ended,
+      // a moment after the client closed it: wait for that, not longer. A
+      // connection left open never reaches 0, and fails here.
+      await waitFor(async () => (await postgres()) === 0, 5_000);
       expect(await postgres()).toBe(0);
       expect(await redis()).toBe(0);
       // Nothing of it works on after the stop, on what is closed.
