@@ -3,6 +3,8 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  index,
+  integer,
   text,
   timestamp,
   uniqueIndex,
@@ -69,3 +71,58 @@ export const filesTable = (schema: PgSchema) =>
   );
 
 export type FilesTable = ReturnType<typeof filesTable>;
+
+/**
+ * The files that may need clearing up, across every business (ADR 0074).
+ *
+ *   export const fileCleanups = fileCleanupsTable(core);
+ *
+ * Needs Henson's line-by-line review, like every table definition that
+ * becomes a migration.
+ *
+ * THIS TABLE IS NOT TENANT-SCOPED, ON PURPOSE, like `user_businesses` (ADR
+ * 0020). Row-level security hides every business's files until one is
+ * chosen, so core's worker could not otherwise find the uploads that never
+ * ended and the bytes left behind. It holds the least that says where to
+ * look: the file's id, its business and tenant, why, and when. No name, no
+ * key, no type. It is written in the same tenant transaction as the record
+ * change it goes with, and only for that business. The file's own record,
+ * read inside its business, decides what is done.
+ */
+export const fileCleanupsTable = (schema: PgSchema) =>
+  schema.table(
+    'file_cleanups',
+    {
+      fileId: uuid('file_id').primaryKey(),
+      tenantId: uuid('tenant_id').notNull(),
+      businessId: uuid('business_id').notNull(),
+      /** "upload" or "removal". */
+      reason: text('reason').notNull(),
+      /** When to look at it; moved on while a worker holds it. */
+      dueAt: timestamp('due_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** How many times clearing it up has failed. */
+      attempts: integer('attempts').notNull().default(0),
+      createdAt: timestamp('created_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      index('file_cleanups_due_idx').on(table.dueAt, table.fileId),
+      check(
+        'file_cleanups_reason',
+        sql`${table.reason} in ('upload', 'removal')`,
+      ),
+      check('file_cleanups_attempts', sql`${table.attempts} >= 0`),
+    ],
+  );
+
+export type FileCleanupsTable = ReturnType<typeof fileCleanupsTable>;
+
+/**
+ * The files table that is global, as a "table" name for the tenancy schema
+ * check's exempt list. `files` is not on it and must never be.
+ */
+export const FILES_GLOBAL_TABLES = ['file_cleanups'] as const;

@@ -172,6 +172,8 @@ describe('the built worker', () => {
         issues: [
           expect.objectContaining({ key: 'DATABASE_URL' }),
           expect.objectContaining({ key: 'REDIS_URL' }),
+          expect.objectContaining({ key: 'S3_BUCKET' }),
+          expect.objectContaining({ key: 'S3_REGION' }),
         ],
       }),
     ]);
@@ -203,6 +205,12 @@ describeWithBoth('the built worker on PostgreSQL and Redis', () => {
     environment = {
       DATABASE_URL: scratch.url,
       REDIS_URL: redisUrl as string,
+      // Nothing is cleared up here: the store is never called.
+      S3_BUCKET: 'hk-files',
+      S3_REGION: 'us-east-1',
+      S3_ENDPOINT: 'http://127.0.0.1:9',
+      S3_ACCESS_KEY_ID: 'spec',
+      S3_SECRET_ACCESS_KEY: 'spec-only', // gitleaks:allow (made up for the tests)
     };
   }, 120_000);
 

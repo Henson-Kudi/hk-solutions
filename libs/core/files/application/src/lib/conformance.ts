@@ -1,4 +1,8 @@
-import { FILE_ERRORS, type FileScope } from '@hk/core/files/domain';
+import {
+  FILE_ERRORS,
+  type FileCleanup,
+  type FileScope,
+} from '@hk/core/files/domain';
 import {
   ConformanceFailure,
   expectEqual,
@@ -8,6 +12,7 @@ import {
 import { isDomainError } from '@hk/platform/universal';
 import type {
   ByteStream,
+  FileCleanups,
   FileRecords,
   FileStorage,
   NewFileRecord,
@@ -538,6 +543,213 @@ export const fileRecordsConformance: readonly RecordsCase[] = [
 
       const found = await within(scopeA, () => records.find(scopeA, input.id));
       expectEqual(found?.status, 'stored', 'A’s file is untouched');
+    },
+  },
+];
+
+// ── FileCleanups ────────────────────────────────────────────────────────────
+
+export interface FileCleanupsSubject {
+  cleanups: FileCleanups;
+  /** Two different businesses. Each case starts with no notes at all. */
+  scopeA: FileScope;
+  scopeB: FileScope;
+  /** Runs schedule and cancel as the adapter needs: a tenant transaction on PostgreSQL. */
+  within<T>(scope: FileScope, action: () => Promise<T>): Promise<T>;
+}
+
+type CleanupsCase = ConformanceCase<FileCleanupsSubject>;
+
+const at = (minute: number): string =>
+  new Date(Date.UTC(2026, 11, 5, 12, minute)).toISOString();
+
+const fileIdsOf = (notes: readonly FileCleanup[]): string[] =>
+  notes.map((note) => note.fileId);
+
+export const fileCleanupsConformance: readonly CleanupsCase[] = [
+  {
+    name: 'a note is taken once it is due, with its business, reason and no failures, and not before',
+    run: async ({ cleanups, scopeA, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'upload',
+          dueAt: at(10),
+        }),
+      );
+
+      expectEqual(
+        await cleanups.claimDue(at(9), 10, at(20)),
+        [],
+        'before it is due',
+      );
+      expectEqual(
+        await cleanups.claimDue(at(10), 10, at(20)),
+        [
+          {
+            fileId: fileId(1),
+            tenantId: scopeA.tenantId,
+            businessId: scopeA.businessId,
+            reason: 'upload',
+            dueAt: at(10),
+            attempts: 0,
+          },
+        ],
+        'when it is due',
+      );
+    },
+  },
+  {
+    name: 'a note taken is not taken again until its lease ends',
+    run: async ({ cleanups, scopeA, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'removal',
+          dueAt: at(0),
+        }),
+      );
+      await cleanups.claimDue(at(1), 10, at(11));
+
+      expectEqual(
+        fileIdsOf(await cleanups.claimDue(at(10), 10, at(30))),
+        [],
+        'during the lease',
+      );
+      const again = await cleanups.claimDue(at(11), 10, at(30));
+      expectEqual(fileIdsOf(again), [fileId(1)], 'when the lease ends');
+      expectEqual(again[0]?.dueAt, at(11), 'due when the lease ended');
+    },
+  },
+  {
+    name: 'notes are taken oldest first, at most the limit, across businesses',
+    run: async ({ cleanups, scopeA, scopeB, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'upload',
+          dueAt: at(3),
+        }),
+      );
+      await within(scopeB, () =>
+        cleanups.schedule(scopeB, {
+          fileId: fileId(2),
+          reason: 'upload',
+          dueAt: at(1),
+        }),
+      );
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(3),
+          reason: 'removal',
+          dueAt: at(2),
+        }),
+      );
+
+      const first = await cleanups.claimDue(at(5), 2, at(30));
+      expectEqual(fileIdsOf(first), [fileId(2), fileId(3)], 'the oldest two');
+      expectEqual(first[0]?.businessId, scopeB.businessId, 'B’s note says B');
+      expectEqual(
+        fileIdsOf(await cleanups.claimDue(at(5), 2, at(30))),
+        [fileId(1)],
+        'the rest',
+      );
+    },
+  },
+  {
+    name: 'a file has one note: scheduling again replaces its reason and time',
+    run: async ({ cleanups, scopeA, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'upload',
+          dueAt: at(30),
+        }),
+      );
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'removal',
+          dueAt: at(5),
+        }),
+      );
+
+      const due = await cleanups.claimDue(at(40), 10, at(50));
+      expectEqual(due.length, 1, 'one note');
+      expectEqual(due[0]?.reason, 'removal', 'the new reason');
+      expectEqual(due[0]?.dueAt, at(5), 'the new time');
+    },
+  },
+  {
+    name: 'cancel removes a note, cancelling one that is not there is not an error, and another business cannot cancel it',
+    run: async ({ cleanups, scopeA, scopeB, within }) => {
+      for (const n of [1, 2]) {
+        await within(scopeA, () =>
+          cleanups.schedule(scopeA, {
+            fileId: fileId(n),
+            reason: 'upload',
+            dueAt: at(0),
+          }),
+        );
+      }
+
+      await within(scopeA, () => cleanups.cancel(scopeA, fileId(1)));
+      await within(scopeA, () => cleanups.cancel(scopeA, fileId(99)));
+      await within(scopeB, () => cleanups.cancel(scopeB, fileId(2)));
+
+      expectEqual(
+        fileIdsOf(await cleanups.claimDue(at(1), 10, at(30))),
+        [fileId(2)],
+        'only A’s cancelled note is gone',
+      );
+    },
+  },
+  {
+    name: 'retryAt counts the failure and moves the note',
+    run: async ({ cleanups, scopeA, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'removal',
+          dueAt: at(0),
+        }),
+      );
+      await cleanups.claimDue(at(0), 10, at(10));
+
+      await cleanups.retryAt(fileId(1), at(40));
+      await cleanups.retryAt(fileId(1), at(50));
+      await cleanups.retryAt(fileId(99), at(50));
+
+      expectEqual(
+        await cleanups.claimDue(at(49), 10, at(60)),
+        [],
+        'not before the new time',
+      );
+      const due = await cleanups.claimDue(at(50), 10, at(60));
+      expectEqual(due[0]?.attempts, 2, 'two failures');
+    },
+  },
+  {
+    name: 'scheduling again starts the count of failures afresh',
+    run: async ({ cleanups, scopeA, within }) => {
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'removal',
+          dueAt: at(0),
+        }),
+      );
+      await cleanups.retryAt(fileId(1), at(0));
+      await within(scopeA, () =>
+        cleanups.schedule(scopeA, {
+          fileId: fileId(1),
+          reason: 'upload',
+          dueAt: at(0),
+        }),
+      );
+
+      const due = await cleanups.claimDue(at(0), 10, at(10));
+      expectTrue(due[0]?.attempts === 0, 'no failures counted');
     },
   },
 ];

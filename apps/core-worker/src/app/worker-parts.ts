@@ -1,4 +1,19 @@
+import {
+  createFileCleanup,
+  type FileStorage,
+} from '@hk/core/files/application';
+import {
+  PgFileCleanups,
+  PgFileRecords,
+  createPgUnitOfWork,
+} from '@hk/core/files/infra-pg';
+import {
+  S3FileStorage,
+  createS3Client,
+  type S3ClientConfig,
+} from '@hk/core/files/infra-s3';
 import { createPgIdentityCleanup } from '@hk/core/identity/infra-pg';
+import { systemClock } from '@hk/platform/universal';
 import { CORE_SCHEMA, coreTables, type CoreTables } from '@hk/core/schema';
 import {
   createDatabase,
@@ -40,6 +55,21 @@ export interface WorkerSettings {
   schemaRetryMs: number;
   /** How long from the end of one cleanup pass to the start of the next. */
   cleanupIntervalMs: number;
+  /**
+   * Where core's files are. The secret access key, when given, is never
+   * logged.
+   */
+  objectStore: ObjectStoreSettings;
+}
+
+export interface ObjectStoreSettings {
+  bucket: string;
+  region: string;
+  /** Left out for Amazon S3. */
+  endpoint?: string;
+  /** Both or neither: left out, the SDK finds credentials itself. */
+  accessKeyId?: string;
+  secretAccessKey?: string;
 }
 
 export const settingsFrom = (
@@ -53,6 +83,34 @@ export const settingsFrom = (
   publishTimeoutMs: 5_000,
   schemaRetryMs: 5_000,
   cleanupIntervalMs: 60 * 60 * 1000,
+  objectStore: {
+    bucket: config.S3_BUCKET,
+    region: config.S3_REGION,
+    ...(config.S3_ENDPOINT === undefined
+      ? {}
+      : { endpoint: config.S3_ENDPOINT }),
+    ...(config.S3_ACCESS_KEY_ID === undefined ||
+    config.S3_SECRET_ACCESS_KEY === undefined
+      ? {}
+      : {
+          accessKeyId: config.S3_ACCESS_KEY_ID,
+          secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+        }),
+  },
+});
+
+/** The object store client's settings, from the worker's. */
+export const s3ClientConfigOf = (
+  settings: ObjectStoreSettings,
+): S3ClientConfig => ({
+  region: settings.region,
+  ...(settings.endpoint === undefined ? {} : { endpoint: settings.endpoint }),
+  ...(settings.accessKeyId === undefined
+    ? {}
+    : { accessKeyId: settings.accessKeyId }),
+  ...(settings.secretAccessKey === undefined
+    ? {}
+    : { secretAccessKey: settings.secretAccessKey }),
 });
 
 /** Rows deleted per batch of the idempotency keys' job. */
@@ -61,12 +119,14 @@ const IDEMPOTENCY_BATCH = 1_000;
 /**
  * What the worker deletes once nothing needs it (ADR 0073), in the order
  * it is swept: identity's expired codes and challenges, replaced token
- * pairs and ended sessions, then the idempotency keys whose replay is no
- * longer promised (ADR 0006).
+ * pairs and ended sessions, the idempotency keys whose replay is no longer
+ * promised (ADR 0006), then the files whose upload or removal never
+ * finished (ADR 0074).
  */
 export const cleanupJobs = (
   database: Database,
   tables: CoreTables,
+  storage: FileStorage,
 ): CleanupJob[] => {
   const idempotency = createIdempotencyCleanup({
     database,
@@ -80,6 +140,13 @@ export const cleanupJobs = (
       batchSize: IDEMPOTENCY_BATCH,
       purge: () => idempotency.purge(),
     },
+    createFileCleanup({
+      storage,
+      records: new PgFileRecords(tables.files),
+      cleanups: new PgFileCleanups(tables.fileCleanups, database),
+      unitOfWork: createPgUnitOfWork(database),
+      clock: systemClock,
+    }),
   ];
 };
 
@@ -116,6 +183,12 @@ export const createWorkerParts = (
     logger,
   });
   const tables = coreTables(pgSchema(settings.schema));
+  // Used by the cleanup only, to remove the bytes of files nobody holds.
+  const objects = createS3Client(s3ClientConfigOf(settings.objectStore));
+  const storage = new S3FileStorage({
+    client: objects,
+    bucket: settings.objectStore.bucket,
+  });
 
   // A connection that gives up on a command, not one that waits for Redis
   // for as long as it takes: the relay must not wait inside its
@@ -150,7 +223,7 @@ export const createWorkerParts = (
     retryMs: settings.schemaRetryMs,
   });
   const sweeper = createSweeper({
-    jobs: cleanupJobs(database, tables),
+    jobs: cleanupJobs(database, tables, storage),
     schemaReady: () => migrations.check(),
     logger,
     intervalMs: settings.cleanupIntervalMs,
@@ -190,6 +263,7 @@ export const createWorkerParts = (
       await publisher.close();
       await closeRedis(redis);
       await database.close();
+      objects.destroy();
     },
   };
 };

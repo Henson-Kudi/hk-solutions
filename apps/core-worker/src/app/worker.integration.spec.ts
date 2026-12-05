@@ -1,6 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
+import {
+  InMemoryFileStorage,
+  createFileService,
+  streamOf,
+} from '@hk/core/files/application';
+import { objectKeyFor } from '@hk/core/files/domain';
+import {
+  PgFileCleanups,
+  PgFileRecords,
+  createPgUnitOfWork,
+} from '@hk/core/files/infra-pg';
+import {
+  S3FileStorage,
+  createNodeSha256,
+  createS3Client,
+  ensureBucket,
+} from '@hk/core/files/infra-s3';
 import { createDatabase } from '@hk/platform/db';
+import { systemClock } from '@hk/platform/universal';
 import { createMemoryLogger } from '@hk/platform/logger';
 import {
   findImplicitInjections,
@@ -10,7 +28,14 @@ import {
 import type { OutboxEvent } from '@hk/platform/outbox';
 import { createWorker, type JobContext } from '@hk/platform/queue';
 import { closeRedis, createRedis, type RedisClient } from '@hk/platform/redis';
-import { postgresTestUrl, redisTestUrl, waitFor } from '@hk/platform/testing';
+import {
+  acquireObjectStore,
+  objectStoreAvailable,
+  postgresTestUrl,
+  redisTestUrl,
+  waitFor,
+  type StartedObjectStore,
+} from '@hk/platform/testing';
 import { ModulesContainer } from '@nestjs/core';
 import request from 'supertest';
 import { startSilentRedis } from '../testing/silent-redis';
@@ -30,6 +55,7 @@ import { cleanupJobs } from './worker-parts';
 const adminUrl = postgresTestUrl();
 const redisUrl = redisTestUrl();
 const describeWithBoth = adminUrl && redisUrl ? describe : describe.skip;
+const describeWithStore = objectStoreAvailable() ? describe : describe.skip;
 
 describe('test setup', () => {
   it('has a PostgreSQL and a Redis to test against when running in CI', () => {
@@ -269,7 +295,11 @@ describeWithBoth("core's worker", () => {
       });
       try {
         expect(
-          cleanupJobs(database, worker.schema.tables).map((job) => job.name),
+          cleanupJobs(
+            database,
+            worker.schema.tables,
+            new InMemoryFileStorage(),
+          ).map((job) => job.name),
         ).toEqual([
           'expired one-time codes',
           'expired passkey challenges',
@@ -277,10 +307,129 @@ describeWithBoth("core's worker", () => {
           'signed-out sessions',
           'unused sessions',
           'expired idempotency keys',
+          'orphaned files',
         ]);
       } finally {
         await database.close();
       }
+    });
+
+    describeWithStore('with the object store', () => {
+      let store: StartedObjectStore;
+      const bucket = `spec-${randomUUID().slice(0, 8)}`;
+
+      beforeAll(async () => {
+        store = (await acquireObjectStore()) as StartedObjectStore;
+        const client = createS3Client(store);
+        await ensureBucket(client, bucket);
+        client.destroy();
+      });
+
+      afterAll(async () => {
+        await store?.stop();
+      });
+
+      it('removes the record and the bytes of an upload that never ended, and leaves a stored file alone', async () => {
+        const objectStore = {
+          bucket,
+          region: store.region,
+          endpoint: store.endpoint,
+          accessKeyId: store.accessKeyId,
+          secretAccessKey: store.secretAccessKey,
+        };
+        worker = await startTestWorker(adminUrl as string, {
+          redisUrl: redisUrl as string,
+          objectStore,
+          settings: (settings) => ({ ...settings, cleanupIntervalMs: 200 }),
+        });
+        const current = worker;
+        const scope = { tenantId: randomUUID(), businessId: randomUUID() };
+        const database = createDatabase({
+          url: current.schema.appUrl,
+          name: 'spec-files',
+        });
+        const client = createS3Client(store);
+        try {
+          const storage = new S3FileStorage({ client, bucket });
+          const records = new PgFileRecords(current.schema.tables.files);
+          const cleanups = new PgFileCleanups(
+            current.schema.tables.fileCleanups,
+            database,
+          );
+          const unitOfWork = createPgUnitOfWork(database);
+          const files = createFileService({
+            storage,
+            records,
+            cleanups,
+            unitOfWork,
+            createHasher: createNodeSha256,
+            clock: systemClock,
+            newId: () => randomUUID(),
+          });
+          const pdf = new Uint8Array(500).fill(0x20);
+          pdf.set(Array.from('%PDF-1.7\n', (char) => char.charCodeAt(0)));
+          const kept = await files.upload(scope, {
+            purpose: 'attachment',
+            name: 'invoice.pdf',
+            declaredType: 'application/pdf',
+            body: streamOf(pdf),
+          });
+          // An upload that never ended: its record, its note, its bytes,
+          // and a day gone by.
+          const abandoned = randomUUID();
+          await unitOfWork.run(scope, async () => {
+            await records.create(scope, {
+              id: abandoned,
+              purpose: 'attachment',
+              name: 'scan.pdf',
+              contentType: 'application/pdf',
+              objectKey: objectKeyFor(scope, abandoned),
+              createdAt: new Date().toISOString(),
+              createdBy: null,
+            });
+            await cleanups.schedule(scope, {
+              fileId: abandoned,
+              reason: 'upload',
+              dueAt: new Date(Date.now() - 1000).toISOString(),
+            });
+          });
+          await storage.put(objectKeyFor(scope, abandoned), streamOf(pdf), {
+            contentType: 'application/pdf',
+          });
+
+          await waitFor(
+            async () => !(await storage.exists(objectKeyFor(scope, abandoned))),
+            10_000,
+          );
+
+          expect(await storage.exists(kept.objectKey)).toBe(true);
+          const rows = await current.schema.admin.query(
+            `select id, status from ${current.schema.name}.files`,
+          );
+          expect(rows.rows).toEqual([{ id: kept.id, status: 'stored' }]);
+          await waitFor(
+            async () =>
+              (
+                await current.schema.admin.query(
+                  `select 1 from ${current.schema.name}.file_cleanups`,
+                )
+              ).rows.length === 0,
+            5_000,
+          );
+          expect(
+            current.memory.entries.filter(
+              (entry) => entry.message === 'cleanup deleted rows',
+            ),
+          ).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ job: 'orphaned files', deleted: 1 }),
+            ]),
+          );
+        } finally {
+          client.destroy();
+          await database.close();
+        }
+      });
     });
 
     it('deletes, every interval, the codes and idempotency keys that can no longer be used, keeps the rest, and says so', async () => {
@@ -390,9 +539,11 @@ describeWithBoth("core's worker", () => {
         name: 'spec-jobs',
       });
       try {
-        const keys = cleanupJobs(database, current.schema.tables).find(
-          (job) => job.name === 'expired idempotency keys',
-        );
+        const keys = cleanupJobs(
+          database,
+          current.schema.tables,
+          new InMemoryFileStorage(),
+        ).find((job) => job.name === 'expired idempotency keys');
         expect(keys?.batchSize).toBe(1_000);
         expect(await keys?.purge()).toBe(1_000);
         expect(await keys?.purge()).toBe(500);

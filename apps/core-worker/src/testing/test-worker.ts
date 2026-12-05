@@ -15,6 +15,7 @@ import { WorkerAppModule } from '../app/app.module';
 import { setupWorkerApp } from '../app/create-app';
 import {
   createWorkerParts,
+  type ObjectStoreSettings,
   type WorkerParts,
   type WorkerSettings,
 } from '../app/worker-parts';
@@ -55,6 +56,8 @@ export interface TestWorkerOptions {
   applied?: (schema: string) => Migration[];
   /** Replaces settings. */
   settings?: (settings: WorkerSettings) => WorkerSettings;
+  /** Where core's files are. One that is never called, by default. */
+  objectStore?: ObjectStoreSettings;
 }
 
 export const startTestWorker = async (
@@ -96,6 +99,14 @@ export const startTestWorker = async (
     publishTimeoutMs: 2_000,
     schemaRetryMs: 100,
     cleanupIntervalMs: 60_000,
+    // A store that is never called, unless the test gives its own.
+    objectStore: options.objectStore ?? {
+      bucket: 'hk-files',
+      region: 'us-east-1',
+      endpoint: 'http://127.0.0.1:9',
+      accessKeyId: 'spec',
+      secretAccessKey: 'spec-only', // gitleaks:allow (made up for the tests)
+    },
   };
   const parts = createWorkerParts(
     options.settings ? options.settings(settings) : settings,

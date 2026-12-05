@@ -1,5 +1,7 @@
 import {
   FILE_ERRORS,
+  type FileCleanup,
+  type FileCleanupReason,
   type FileRecord,
   type FileScope,
 } from '@hk/core/files/domain';
@@ -7,6 +9,7 @@ import { DomainError } from '@hk/platform/universal';
 import type {
   ByteStream,
   CreateStreamHasher,
+  FileCleanups,
   FileRecords,
   FileStorage,
   NewFileRecord,
@@ -147,6 +150,79 @@ export class InMemoryFileRecords implements FileRecords {
   /** FOR TESTS: every record held, whatever the business. */
   all(): FileRecord[] {
     return [...this.rows.values()];
+  }
+}
+
+/** Clean-up notes held in memory. For tests and local tools. */
+export class InMemoryFileCleanups implements FileCleanups {
+  private readonly notes = new Map<string, FileCleanup>();
+
+  async schedule(
+    scope: FileScope,
+    entry: { fileId: string; reason: FileCleanupReason; dueAt: string },
+  ): Promise<void> {
+    this.notes.set(
+      entry.fileId,
+      Object.freeze({
+        fileId: entry.fileId,
+        tenantId: scope.tenantId,
+        businessId: scope.businessId,
+        reason: entry.reason,
+        dueAt: new Date(entry.dueAt).toISOString(),
+        attempts: 0,
+      }),
+    );
+  }
+
+  async cancel(scope: FileScope, fileId: string): Promise<void> {
+    const note = this.notes.get(fileId);
+    if (
+      note &&
+      note.tenantId === scope.tenantId &&
+      note.businessId === scope.businessId
+    ) {
+      this.notes.delete(fileId);
+    }
+  }
+
+  async claimDue(
+    now: string,
+    limit: number,
+    leaseUntil: string,
+  ): Promise<FileCleanup[]> {
+    const at = Date.parse(now);
+    const due = [...this.notes.values()]
+      .filter((note) => Date.parse(note.dueAt) <= at)
+      .sort(
+        (a, b) =>
+          Date.parse(a.dueAt) - Date.parse(b.dueAt) ||
+          a.fileId.localeCompare(b.fileId),
+      )
+      .slice(0, limit);
+    const lease = new Date(leaseUntil).toISOString();
+    for (const note of due) {
+      this.notes.set(note.fileId, Object.freeze({ ...note, dueAt: lease }));
+    }
+    return due;
+  }
+
+  async retryAt(fileId: string, dueAt: string): Promise<void> {
+    const note = this.notes.get(fileId);
+    if (note) {
+      this.notes.set(
+        fileId,
+        Object.freeze({
+          ...note,
+          dueAt: new Date(dueAt).toISOString(),
+          attempts: note.attempts + 1,
+        }),
+      );
+    }
+  }
+
+  /** FOR TESTS: every note held, whatever the business. */
+  all(): FileCleanup[] {
+    return [...this.notes.values()];
   }
 }
 
