@@ -1,0 +1,73 @@
+{
+  "name": "core-worker",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/core-worker/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:core", "app:core-worker"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "apps/core-worker/src/main.ts",
+        "outputPath": "dist/apps/core-worker",
+        "outputFileName": "main.js",
+        "tsConfig": "apps/core-worker/tsconfig.app.json",
+        "platform": "node",
+        "target": "node24",
+        "format": ["cjs"],
+        "bundle": true,
+        "thirdParty": false,
+        "generatePackageJson": true,
+        "skipTypeCheck": true,
+        "sourcemap": true,
+        "metafile": true,
+        "assets": [
+          {
+            "input": "libs/core/schema/src/migrations",
+            "glob": "*.sql",
+            "output": "migrations/core"
+          }
+        ],
+        "esbuildOptions": {
+          "outExtension": {
+            ".js": ".js"
+          }
+        }
+      },
+      "inputs": ["production", "^production"],
+      "cache": true
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "node --enable-source-maps dist/apps/core-worker/main.js"
+      }
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "options": {
+        "env": {
+          "...": true,
+          "NODE_OPTIONS": "--experimental-vm-modules"
+        }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        "{workspaceRoot}/deploy/sql/bootstrap.sql",
+        {
+          "env": "HK_TEST_DATABASE_URL"
+        },
+        {
+          "env": "HK_TEST_REDIS_URL"
+        },
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}

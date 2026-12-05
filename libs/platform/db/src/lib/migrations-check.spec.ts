@@ -1,15 +1,17 @@
-import type { Migration, MigrationPlan } from '@hk/platform/db';
+import type { Migration, MigrationPlan } from './migrate';
 import { MIGRATIONS_PENDING, createMigrationsCheck } from './migrations-check';
 
 /**
  * The rule of the check, with the answer of the database given by the test.
- * That it really asks PostgreSQL is in core-app.integration.spec.ts.
+ * That it really asks PostgreSQL is in apps/core's core-app.integration.spec.ts
+ * and apps/core-worker's worker.integration.spec.ts.
  */
 const migration = (name: string): Migration => ({ name, sql: 'select 1' });
 
 const checkWith = (answers: (MigrationPlan | Error)[]) => {
   let asked = 0;
   const check = createMigrationsCheck({
+    name: 'spec',
     url: 'postgres://unused',
     schema: 'core',
     migrations: [],

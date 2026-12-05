@@ -3,6 +3,7 @@ export * from './lib/columns';
 export * from './lib/contract-statements';
 export * from './lib/database';
 export * from './lib/migrate';
+export * from './lib/migrations-check';
 export * from './lib/schema-check';
 export * from './lib/scoped-repository';
 export * from './lib/tenant-context';

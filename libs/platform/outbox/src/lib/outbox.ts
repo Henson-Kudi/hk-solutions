@@ -153,7 +153,11 @@ export interface OutboxRelay {
 }
 
 export interface QueuePublisherOptions {
-  /** A connection created with purpose "queue". */
+  /**
+   * A connection created with purpose "commands", which gives up on a
+   * command, not one made for queue workers: the relay hands events over
+   * inside its transaction, and must not wait there for Redis (ADR 0072).
+   */
   connection: RedisClient;
 }
 
