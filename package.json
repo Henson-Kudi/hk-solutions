@@ -55,7 +55,7 @@
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@eslint/js": "^10.0.0",
-    "@expo/cli": "~56.1.14",
+    "@expo/cli": "~58.1.22",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.6.3",
     "@nx/esbuild": "24.1.0",
