@@ -1,13 +1,17 @@
+import { DomainError } from '@hk/platform/universal';
+import { Client } from 'pg';
 import {
   readMigrationStatus,
   type Migration,
   type MigrationPlan,
-} from '@hk/platform/db';
-import type { HealthCheck } from '@hk/platform/observability';
-import { DomainError } from '@hk/platform/universal';
-import { Client } from 'pg';
+} from './migrate';
 
 export interface MigrationsCheckOptions {
+  /**
+   * Who asks: "core", "core-worker". The connection is named after it, so
+   * that it can be told apart in the database's list of connections.
+   */
+  name: string;
   /** The service's own database URL. Reading the history needs no more. */
   url: string;
   schema: string;
@@ -20,7 +24,9 @@ export interface MigrationsCheckOptions {
 export const MIGRATIONS_PENDING = 'MIGRATIONS_PENDING';
 
 /**
- * Not ready while the schema is older than this code (ADR 0061).
+ * Not ready while the schema is older than this code (ADR 0061, ADR 0065).
+ * Each server of a service uses it: the one that answers requests and the
+ * worker (ADR 0072).
  *
  * A service never migrates itself. It waits: until the migrator has run,
  * /health/ready answers 503, so no request is sent to a server whose code
@@ -33,15 +39,27 @@ export const MIGRATIONS_PENDING = 'MIGRATIONS_PENDING';
  * Once the schema is seen to be up to date it is not asked again: a schema
  * only moves forward.
  */
+/**
+ * A readiness check, in the shape @hk/platform/observability's health
+ * registry takes. It is written out here so that this lib does not depend
+ * on that one.
+ */
+export interface MigrationsCheck {
+  name: 'migrations';
+  kind: 'readiness';
+  /** Resolves when the schema has every migration; throws when it has not. */
+  check(): Promise<void>;
+}
+
 export const createMigrationsCheck = (
   options: MigrationsCheckOptions,
-): HealthCheck => {
+): MigrationsCheck => {
   const readStatus =
     options.readStatus ??
     (async (): Promise<MigrationPlan> => {
       const client = new Client({
         connectionString: options.url,
-        application_name: 'hk-core-migrations-check',
+        application_name: `hk-${options.name}-migrations-check`,
         connectionTimeoutMillis: 1_500,
       });
       // Without a listener, an error on the connection stops the process.

@@ -76,6 +76,7 @@ these before proposing a change to how the repo is structured.
 | [0069](./0069-the-gateway-and-its-routes.md)                                | The gateway, and which URL goes where                                | Accepted                  |
 | [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                | Accepted                  |
 | [0071](./0071-rate-limits-and-the-address-of-a-request.md)                  | Rate limits, and the address a request came from                     | Accepted                  |
+| [0072](./0072-the-core-worker-and-its-outbox-relay.md)                      | The core worker, and its outbox relay                                | Accepted                  |
 
 ## Adding one
 

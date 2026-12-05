@@ -5,7 +5,11 @@ import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
 import { createPackRegistry } from '@hk/country-packs/kernel';
-import { createDatabase, type Migration } from '@hk/platform/db';
+import {
+  createDatabase,
+  createMigrationsCheck,
+  type Migration,
+} from '@hk/platform/db';
 import { createIdempotency } from '@hk/platform/idempotency';
 import {
   createServiceScopeRegistry,
@@ -18,7 +22,6 @@ import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
 import { pgSchema } from 'drizzle-orm/pg-core';
 import type { CoreAppParts } from './app.module';
 import { secretBytes, type CoreConfig } from './config';
-import { createMigrationsCheck } from './migrations-check';
 
 /** The name other services address core by, in a token's audience. */
 export const SERVICE_NAME = 'core';
@@ -109,6 +112,7 @@ export const createCoreParts = (
     })
     .register(
       createMigrationsCheck({
+        name: SERVICE_NAME,
         url: settings.databaseUrl,
         schema: settings.schema,
         migrations: settings.migrations,
