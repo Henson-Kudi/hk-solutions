@@ -152,11 +152,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      apps-redis:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://hk_core_app:${HK_PG_CORE_PASSWORD:-local-core}@postgres:5432/${HK_PG_DATABASE:-hk}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://apps-redis:6379
       S3_BUCKET: ${HK_S3_BUCKET:-hk-files}
       S3_REGION: us-east-1
       S3_ENDPOINT: http://objectstore:9090
@@ -186,12 +186,12 @@ services:
       dockerfile: ../../../deploy/docker/node-app.Dockerfile
     restart: unless-stopped
     depends_on:
-      redis:
+      apps-redis:
         condition: service_healthy
     environment:
       HK_SERVICE_URLS: '{"core":"http://core:3000"}'
       INTERNAL_AUTH_SIGNING_KEY: ${HK_GATEWAY_SIGNING_KEY:-}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://apps-redis:6379
       # Reached directly, with no proxy of ours in front.
       TRUSTED_PROXY_HOPS: 0
     ports:
@@ -201,6 +201,31 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+
+  # The Redis of the apps above, and of nothing else. The tests use the one
+  # below: a Redis client's name is the same in a test as in the stack
+  # (core-worker-outbox, gateway-limits), and a test that counts the
+  # connections of its worker must not count the stack's. No port: only the
+  # apps reach it.
+  apps-redis:
+    profiles: [apps]
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    volumes:
+      - apps-redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   redis:
     image: redis:7-alpine
@@ -263,3 +288,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  apps-redis-data:
