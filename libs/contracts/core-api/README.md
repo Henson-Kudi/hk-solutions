@@ -27,6 +27,15 @@ import { CORE_GATEWAY_ROUTES, CORE_SERVICE, GATEWAY_SCOPES, admission, admission
 
 Both are for the gateway's service token only. A person's token is refused.
 
+## Signing up and signing in (ADR 0080)
+
+`CORE_AUTH_ROUTES` lists core's routes under `/auth`, which need no session: the gateway
+forwards them with its own token, scope `core.public:forward` (`GATEWAY_FORWARD_SCOPE`). Each
+has its request and answer here (`signUpRequest`, `sessionTokens` …). `WAIT_REFUSALS` are the
+refusals answered 429 with a `Retry-After` header.
+
+`CORE_PUBLIC_ROUTES` lists the prefixes of core the gateway routes, each with its kind (ADR 0079).
+
 ## Adding to it
 
 Add what a service asks core here, with its scope, before the route. A request is a

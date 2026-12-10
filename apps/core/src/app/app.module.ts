@@ -19,6 +19,7 @@ import type { HealthRegistry, Metrics } from '@hk/platform/observability';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { GatewayController } from '../gateway/gateway.controller';
+import { AuthController } from '../identity/auth.controller';
 import { RefusalStatusInterceptor } from './refusal-status';
 import { CORE, SHUTDOWN } from './tokens';
 
@@ -45,7 +46,10 @@ export interface CoreAppParts {
  * the route-coverage test reads the same one, so a controller cannot be
  * served without being checked.
  */
-export const CORE_CONTROLLERS: ControllerClass[] = [GatewayController];
+export const CORE_CONTROLLERS: ControllerClass[] = [
+  GatewayController,
+  AuthController,
+];
 
 // The cluster's probes and the metrics scraper carry no token. These two are
 // the only routes of core anyone can call without one: the gateway does not

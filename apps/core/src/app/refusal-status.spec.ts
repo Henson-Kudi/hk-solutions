@@ -1,3 +1,4 @@
+import { WAIT_REFUSALS } from '@hk/contracts/core-api';
 import { AppError } from '@hk/platform/errors';
 import { DomainError } from '@hk/platform/universal';
 import { STATUS_OF_REFUSAL, withStatusOfRefusal } from './refusal-status';
@@ -7,14 +8,50 @@ import { STATUS_OF_REFUSAL, withStatusOfRefusal } from './refusal-status';
  * answers 401 and 402 over HTTP is in gateway.integration.spec.ts.
  */
 describe('the status of a refusal over HTTP', () => {
-  it('is 401 for a session that is not live and for a wrong password, 402 for a product the business lacks', () => {
+  it('is 401 for a session that is not live and for a wrong password, 402 for a product the business lacks, 429 for "wait"', () => {
     // Written out, so that a change to this table is a change to this test.
     expect(STATUS_OF_REFUSAL).toEqual({
       IDENTITY_SESSION_INVALID: 401,
       IDENTITY_CREDENTIALS_INVALID: 401,
       PRODUCT_NOT_ENABLED: 402,
       PRODUCT_READ_ONLY: 402,
+      IDENTITY_OTP_RESEND_TOO_SOON: 429,
+      IDENTITY_OTP_RESEND_LIMIT: 429,
+      IDENTITY_ACCOUNT_LOCKED: 429,
     });
+  });
+
+  it('answers 429 for exactly the refusals the contract tells clients to wait on (ADR 0080)', () => {
+    const waits = Object.entries(STATUS_OF_REFUSAL)
+      .filter(([, status]) => status === 429)
+      .map(([code]) => code);
+    expect(waits.sort()).toEqual([...WAIT_REFUSALS].sort());
+  });
+
+  it('says in Retry-After how many whole seconds to wait', () => {
+    const locked = new DomainError('IDENTITY_ACCOUNT_LOCKED', 'Wait.', {
+      kind: 'forbidden',
+      details: { retryAfterSeconds: 41.2 },
+    });
+
+    expect(withStatusOfRefusal(locked)).toMatchObject({
+      status: 429,
+      headers: { 'Retry-After': '42' },
+      details: { retryAfterSeconds: 41.2 },
+    });
+  });
+
+  it('sends no Retry-After when the refusal does not say how long', () => {
+    const vague = new DomainError('IDENTITY_OTP_RESEND_LIMIT', 'Wait.', {
+      kind: 'conflict',
+    });
+    const notWaiting = new DomainError('PRODUCT_NOT_ENABLED', 'No.', {
+      kind: 'forbidden',
+      details: { retryAfterSeconds: 5 },
+    });
+
+    expect(withStatusOfRefusal(vague)).toMatchObject({ headers: {} });
+    expect(withStatusOfRefusal(notWaiting)).toMatchObject({ headers: {} });
   });
 
   it.each(Object.entries(STATUS_OF_REFUSAL))(

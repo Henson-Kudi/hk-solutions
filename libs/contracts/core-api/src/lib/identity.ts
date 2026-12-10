@@ -1,0 +1,145 @@
+import { z } from 'zod';
+
+/**
+ * Signing up and signing in: core's routes for a person with no session
+ * yet (ADR 0079, ADR 0080).
+ *
+ * They are all under /auth, a prefix of the `public` kind: the gateway
+ * forwards them with a service token of its own, and counts the client's
+ * address against the stricter public limit. A client reaches them at
+ * /v1/auth/....
+ *
+ * No answer says whether a phone number or email has an account: an
+ * identifier nobody holds gets the answer a real one would.
+ */
+export const AUTH_PREFIX = '/auth';
+
+export const CORE_AUTH_ROUTES = {
+  signUp: '/auth/sign-up',
+  verifyCode: '/auth/verify-code',
+  resendCode: '/auth/resend-code',
+  signInWithPassword: '/auth/sign-in/password',
+  requestSignInCode: '/auth/sign-in-code',
+  signInWithCode: '/auth/sign-in/code',
+  refresh: '/auth/refresh',
+  requestPasswordReset: '/auth/password-reset-code',
+  resetPassword: '/auth/password-reset',
+} as const;
+
+/** Where a code may be sent. */
+export const codeChannel = z.enum(['email', 'sms', 'whatsapp']);
+export type CodeChannel = z.infer<typeof codeChannel>;
+
+/**
+ * The limits below only stop a request that is plainly not what a client
+ * sends. Core checks each value itself, and its refusal says what is wrong:
+ * a password of 200 characters is IDENTITY_PASSWORD_WEAK, not a bad request.
+ */
+/** A phone number in international form, or an email. */
+const identifier = z.string().min(1).max(320);
+/** Six digits, as core checks. */
+const code = z.string().min(1).max(16);
+const password = z.string().min(1).max(1024);
+/** What the person calls the device: "Ada's phone". Optional. */
+const deviceName = z.string().max(200).nullable().optional();
+const channel = codeChannel.nullable().optional();
+
+export const signUpRequest = z.strictObject({
+  name: z.string().min(1).max(200),
+  /** At least one of phone and email. */
+  phone: identifier.nullable().optional(),
+  email: identifier.nullable().optional(),
+  /** Optional: a person may sign in with codes only. */
+  password: password.nullable().optional(),
+  /** "en" or "fr". Anything else is the default. */
+  locale: z.string().max(35).nullable().optional(),
+  /** How the person would like codes sent to their phone. */
+  preferredChannel: channel,
+});
+export type SignUpRequest = z.infer<typeof signUpRequest>;
+
+export const verifyCodeRequest = z.strictObject({ identifier, code });
+export type VerifyCodeRequest = z.infer<typeof verifyCodeRequest>;
+
+/** Asks for a code: again at sign-up, to sign in, or to reset a password. */
+export const codeRequest = z.strictObject({ identifier, channel });
+export type CodeRequest = z.infer<typeof codeRequest>;
+
+export const signInWithPasswordRequest = z.strictObject({
+  identifier,
+  password,
+  deviceName,
+});
+export type SignInWithPasswordRequest = z.infer<
+  typeof signInWithPasswordRequest
+>;
+
+export const signInWithCodeRequest = z.strictObject({
+  identifier,
+  code,
+  deviceName,
+});
+export type SignInWithCodeRequest = z.infer<typeof signInWithCodeRequest>;
+
+export const refreshRequest = z.strictObject({
+  refreshToken: z.string().min(1).max(512),
+});
+export type RefreshRequest = z.infer<typeof refreshRequest>;
+
+export const resetPasswordRequest = z.strictObject({
+  identifier,
+  code,
+  newPassword: password,
+});
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequest>;
+
+/** Where a code went, in a form safe to show: "+237•••••001". */
+export const codeSent = z.object({
+  kind: z.enum(['phone', 'email']),
+  destination: z.string(),
+  channel: codeChannel,
+  /** ISO 8601. The code stops working after this. */
+  expiresAt: z.string(),
+});
+export type CodeSent = z.infer<typeof codeSent>;
+
+export const signedUp = z.object({
+  userId: z.uuid(),
+  codeSent,
+});
+export type SignedUp = z.infer<typeof signedUp>;
+
+export const codeVerified = z.object({
+  userId: z.uuid(),
+  /** True when nothing is left to verify: the person may sign in. */
+  complete: z.boolean(),
+  /** The next code, when another phone number or email needs verifying. */
+  codeSent: codeSent.nullable(),
+});
+export type CodeVerified = z.infer<typeof codeVerified>;
+
+/**
+ * A session's tokens. The access token goes in each request's
+ * Authorization header; the refresh token only to /auth/refresh.
+ */
+export const sessionTokens = z.object({
+  userId: z.uuid(),
+  sessionId: z.uuid(),
+  accessToken: z.string(),
+  /** ISO 8601. */
+  accessExpiresAt: z.string(),
+  refreshToken: z.string(),
+  /** ISO 8601. */
+  refreshExpiresAt: z.string(),
+});
+export type SessionTokens = z.infer<typeof sessionTokens>;
+
+/**
+ * The refusals that mean "wait, then try again". They are answered 429,
+ * with the seconds to wait in a Retry-After header (ADR 0080).
+ */
+export const WAIT_REFUSALS = [
+  'IDENTITY_OTP_RESEND_TOO_SOON',
+  'IDENTITY_OTP_RESEND_LIMIT',
+  'IDENTITY_ACCOUNT_LOCKED',
+] as const;

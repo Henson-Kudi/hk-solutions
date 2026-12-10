@@ -1,0 +1,152 @@
+import { CORE_PUBLIC_ROUTES } from './gateway';
+import {
+  AUTH_PREFIX,
+  CORE_AUTH_ROUTES,
+  WAIT_REFUSALS,
+  codeRequest,
+  codeSent,
+  codeVerified,
+  refreshRequest,
+  resetPasswordRequest,
+  sessionTokens,
+  signInWithCodeRequest,
+  signInWithPasswordRequest,
+  signUpRequest,
+  signedUp,
+  verifyCodeRequest,
+} from './identity';
+
+const USER = '018f2c3a-7b1e-7000-8000-000000000001';
+const SESSION = '018f2c3a-7b1e-7000-8000-000000000002';
+const PHONE = '+237600000001';
+const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
+
+describe('the routes of signing up and signing in (ADR 0080)', () => {
+  it('are all under /auth, which needs no session', () => {
+    for (const route of Object.values(CORE_AUTH_ROUTES)) {
+      expect(route.startsWith(`${AUTH_PREFIX}/`)).toBe(true);
+      expect(route).toMatch(/^\/[a-z-]+(\/[a-z-]+)*$/);
+    }
+    expect(CORE_PUBLIC_ROUTES).toContainEqual({
+      prefix: AUTH_PREFIX,
+      kind: 'public',
+    });
+  });
+
+  it('are each one address', () => {
+    const routes = Object.values(CORE_AUTH_ROUTES);
+    expect(new Set(routes).size).toBe(routes.length);
+  });
+
+  it('tell a client to wait on three refusals', () => {
+    expect([...WAIT_REFUSALS].sort()).toEqual([
+      'IDENTITY_ACCOUNT_LOCKED',
+      'IDENTITY_OTP_RESEND_LIMIT',
+      'IDENTITY_OTP_RESEND_TOO_SOON',
+    ]);
+  });
+});
+
+describe('a request to sign up', () => {
+  it('takes a name, a phone or email, and optionally a password, a language and a channel', () => {
+    const full = {
+      name: 'Ada Example',
+      phone: PHONE,
+      email: 'ada@example.com',
+      password: PASSWORD,
+      locale: 'fr',
+      preferredChannel: 'whatsapp',
+    };
+    expect(signUpRequest.parse(full)).toEqual(full);
+    expect(signUpRequest.parse({ name: 'Ada Example', phone: PHONE })).toEqual({
+      name: 'Ada Example',
+      phone: PHONE,
+    });
+  });
+
+  it.each([
+    ['no name', { phone: PHONE }],
+    ['an empty name', { name: '', phone: PHONE }],
+    ['a channel that does not exist', { name: 'Ada', preferredChannel: 'fax' }],
+    ['a password of a megabyte', { name: 'Ada', password: 'x'.repeat(2048) }],
+    ['a field the contract does not have', { name: 'Ada', role: 'owner' }],
+  ])('refuses %s', (_case, body) => {
+    expect(signUpRequest.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('the other requests', () => {
+  it.each([
+    ['verify a code', verifyCodeRequest, { identifier: PHONE, code: '123456' }],
+    ['ask for a code', codeRequest, { identifier: PHONE, channel: 'sms' }],
+    ['ask for a code, any channel', codeRequest, { identifier: PHONE }],
+    [
+      'sign in with a password',
+      signInWithPasswordRequest,
+      { identifier: PHONE, password: PASSWORD, deviceName: 'Ada’s phone' },
+    ],
+    [
+      'sign in with a code',
+      signInWithCodeRequest,
+      { identifier: PHONE, code: '123456' },
+    ],
+    ['refresh', refreshRequest, { refreshToken: 'hkr_abc' }],
+    [
+      'reset a password',
+      resetPasswordRequest,
+      { identifier: PHONE, code: '123456', newPassword: PASSWORD },
+    ],
+  ])('to %s takes what it needs', (_case, schema, body) => {
+    expect(schema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['no identifier', verifyCodeRequest, { code: '123456' }],
+    ['no code', signInWithCodeRequest, { identifier: PHONE }],
+    ['no password', signInWithPasswordRequest, { identifier: PHONE }],
+    ['an empty refresh token', refreshRequest, { refreshToken: '' }],
+    [
+      'a token where a code goes',
+      verifyCodeRequest,
+      { identifier: PHONE, code: 'x'.repeat(40) },
+    ],
+    ['an extra field', codeRequest, { identifier: PHONE, userId: USER }],
+  ])('refuse %s', (_case, schema, body) => {
+    expect(schema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('the answers', () => {
+  const sent = {
+    kind: 'phone',
+    destination: '+237•••••001',
+    channel: 'sms',
+    expiresAt: '2026-12-10T09:10:00.000Z',
+  };
+
+  it('say where a code went, masked, and until when it works', () => {
+    expect(codeSent.parse(sent)).toEqual(sent);
+    expect(signedUp.parse({ userId: USER, codeSent: sent })).toEqual({
+      userId: USER,
+      codeSent: sent,
+    });
+    expect(
+      codeVerified.parse({ userId: USER, complete: true, codeSent: null }),
+    ).toEqual({ userId: USER, complete: true, codeSent: null });
+  });
+
+  it('give a session its two tokens and when each ends', () => {
+    const tokens = {
+      userId: USER,
+      sessionId: SESSION,
+      accessToken: 'hka_x',
+      accessExpiresAt: '2026-12-10T09:15:00.000Z',
+      refreshToken: 'hkr_x',
+      refreshExpiresAt: '2027-01-09T09:00:00.000Z',
+    };
+    expect(sessionTokens.parse(tokens)).toEqual(tokens);
+    expect(
+      sessionTokens.safeParse({ ...tokens, refreshToken: undefined }).success,
+    ).toBe(false);
+  });
+});

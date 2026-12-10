@@ -4,12 +4,13 @@ Core's HTTP server (ADR 0065). It puts core together with `@hk/core/assembly` an
 
 Its routes come service by service (plan row 3.11). So far:
 
-| Route                                  | For                 | What                                    |
-| -------------------------------------- | ------------------- | --------------------------------------- |
-| `POST /internal/sessions/authenticate` | the gateway's token | Whose session is this? (ADR 0067)       |
-| `POST /internal/admissions`            | the gateway's token | May this request go through? (ADR 0067) |
-| `GET /health/live`, `/health/ready`    | anyone, not routed  | Alive, and ready                        |
-| `GET /metrics`                         | anyone, not routed  | Prometheus                              |
+| Route                                  | For                     | What                                                                |
+| -------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| `POST /internal/sessions/authenticate` | the gateway's token     | Whose session is this? (ADR 0067)                                   |
+| `POST /internal/admissions`            | the gateway's token     | May this request go through? (ADR 0067)                             |
+| `POST /auth/...`, nine routes          | the gateway, forwarding | Signing up, signing in, refreshing, resetting a password (ADR 0080) |
+| `GET /health/live`, `/health/ready`    | anyone, not routed      | Alive, and ready                                                    |
+| `GET /metrics`                         | anyone, not routed      | Prometheus                                                          |
 
 ## Running it
 
