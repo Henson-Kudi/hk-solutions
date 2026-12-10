@@ -139,6 +139,23 @@ describeWithBoth("core's worker", () => {
     return rows.rows[0] as { published_at: Date | null; attempts: number };
   };
 
+  /**
+   * The worker's transactions that have been open for more than `olderThanMs`
+   * while idle: one the relay left open, or one waiting on Redis. Every
+   * transaction is idle for a moment between its statements, so a count of
+   * all of them at one instant fails at random; their age does not.
+   */
+  const heldTransactions = async (olderThanMs: number): Promise<number> => {
+    const current = worker as TestWorker;
+    const rows = await current.schema.admin.query(
+      `select count(*) as n from pg_stat_activity
+       where usename = $1 and state like 'idle in transaction%'
+         and now() - xact_start > make_interval(secs => $2::float / 1000)`,
+      [`${current.schema.name}_app`, olderThanMs],
+    );
+    return Number(rows.rows[0].n);
+  };
+
   const messages = (): string[] =>
     (worker as TestWorker).memory.entries.map((entry) => entry.message);
 
@@ -228,12 +245,15 @@ describeWithBoth("core's worker", () => {
         ),
       ).toMatchObject({ level: 'warn', eventId: event.id });
 
-      // The relay is between passes, not inside one waiting for Redis.
-      const open = await worker.schema.admin.query(
-        "select count(*) as n from pg_stat_activity where usename = $1 and state like 'idle in transaction%'",
-        [`${worker.schema.name}_app`],
-      );
-      expect(Number(open.rows[0].n)).toBe(0);
+      // The relay refuses at once, between passes, and never waits for Redis
+      // inside one: a pass that waited would hold its transaction for the
+      // test worker's 2 seconds. Watched for 3 seconds, over two passes.
+      const held: number[] = [];
+      for (let sample = 0; sample < 30; sample += 1) {
+        held.push(await heldTransactions(500));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(Math.max(...held)).toBe(0);
 
       const ready = await request(worker.app.getHttpServer()).get(
         '/health/ready',
@@ -284,11 +304,11 @@ describeWithBoth("core's worker", () => {
         );
         await waitFor(async () => (await rowOf(event)).attempts >= 1, 5_000);
         expect((await rowOf(event)).published_at).toBeNull();
-        const open = await current.schema.admin.query(
-          "select count(*) as n from pg_stat_activity where usename = $1 and state like 'idle in transaction%'",
-          [`${current.schema.name}_app`],
-        );
-        expect(Number(open.rows[0].n)).toBe(0);
+        // A transaction the hand-over left open would still be there 2
+        // seconds on, older than any the worker holds on purpose: the
+        // relay's pass is open while it publishes, up to the 500 ms above.
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        expect(await heldTransactions(1_500)).toBe(0);
 
         const started = Date.now();
         await current.close();
