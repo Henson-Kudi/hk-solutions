@@ -18,7 +18,7 @@ pnpm install
 pnpm infra:up                          # Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790
 pnpm db:migrate                        # create the roles and core's tables in that Postgres
 pnpm stack:up                          # the whole stack in Docker: core on :3100, worker :3200, gateway :3300
-pnpm stack:down                        # stop it, keeping the data (--volumes to delete it)
+pnpm stack:down                        # stop the apps; --all stops everything, --volumes deletes the data
 pnpm nx run e2e:e2e                    # the end-to-end test, on a stack of its own
 pnpm nx graph                          # explore the project graph
 pnpm nx run-many -t lint test build    # run everything

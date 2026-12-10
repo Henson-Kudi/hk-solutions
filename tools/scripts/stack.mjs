@@ -5,8 +5,13 @@
  * gateway.
  *
  *   pnpm stack:up                 builds the apps, then starts everything
- *   pnpm stack:down               stops it all, and keeps the data
- *   pnpm stack:down --volumes     stops it all, and deletes the data
+ *   pnpm stack:down               stops the apps; PostgreSQL, Redis, the
+ *                                 object store and Gotenberg keep running
+ *   pnpm stack:down --all         stops everything, and keeps the data
+ *   pnpm stack:down --volumes     stops everything, and deletes the data
+ *
+ * The apps have a Redis of their own (apps-redis), so that the stack and
+ * the tests can run at once.
  *
  * The apps' secrets are written once to deploy/compose/.env.local, which is
  * gitignored: the gateway's signing key, its public half for core, and the
@@ -21,7 +26,8 @@
  */
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,10 +36,19 @@ const COMPOSE = join(ROOT, 'deploy/compose/docker-compose.yml');
 const OVERRIDES = join(ROOT, 'deploy/compose/.env');
 const APPS = ['migrator', 'core', 'core-worker', 'gateway'];
 const INFRA = ['postgres', 'redis', 'objectstore', 'gotenberg'];
+/** What stack:down stops by default: the apps, and their own Redis. */
+const STACK_APPS = [
+  'core',
+  'core-worker',
+  'gateway',
+  'migrator',
+  'bootstrap',
+  'apps-redis',
+];
 
 const usage = () => {
   console.error(
-    'Usage: node tools/scripts/stack.mjs up|down [--project <name>] [--secrets <path>] [--no-build] [--volumes]',
+    'Usage: node tools/scripts/stack.mjs up|down [--project <name>] [--secrets <path>] [--no-build] [--all] [--volumes]',
   );
   process.exit(2);
 };
@@ -44,6 +59,7 @@ const options = {
   project: 'hk-solutions',
   envFile: null,
   build: true,
+  all: false,
   volumes: false,
 };
 for (let i = 0; i < rest.length; i += 1) {
@@ -51,7 +67,9 @@ for (let i = 0; i < rest.length; i += 1) {
   if (flag === '--project') options.project = rest[(i += 1)];
   else if (flag === '--secrets') options.envFile = resolve(rest[(i += 1)]);
   else if (flag === '--no-build') options.build = false;
-  else if (flag === '--volumes') options.volumes = true;
+  else if (flag === '--all') options.all = true;
+  // Deleting the data means stopping what holds it.
+  else if (flag === '--volumes') options.volumes = options.all = true;
   else usage();
 }
 const envFile = options.envFile ?? join(ROOT, 'deploy/compose/.env.local');
@@ -115,9 +133,14 @@ const compose = (args) => [
 if (command === 'up') {
   ensureSecrets();
   if (options.build) {
-    // Nx through Node itself: no shell, on Windows either.
+    // Nx through Node itself: no shell, on Windows either. Where its entry
+    // point is, its own package.json says.
+    const nxPackage = createRequire(join(ROOT, 'package.json')).resolve(
+      'nx/package.json',
+    );
+    const nxBin = JSON.parse(readFileSync(nxPackage, 'utf8')).bin.nx;
     run(process.execPath, [
-      join(ROOT, 'node_modules/nx/bin/nx.js'),
+      join(dirname(nxPackage), nxBin),
       'run-many',
       '-t',
       'build',
@@ -125,7 +148,7 @@ if (command === 'up') {
       ...APPS,
     ]);
   }
-  run('docker', compose(['up', '-d', '--wait', ...INFRA]));
+  run('docker', compose(['up', '-d', '--wait', ...INFRA, 'apps-redis']));
   // On its own: "up --wait" counts a container that has ended as a failure.
   run('docker', compose(['run', '--rm', '--build', 'migrator']));
   run(
@@ -144,6 +167,9 @@ if (command === 'up') {
   console.log(
     `stack: ready. The gateway is on http://127.0.0.1:${process.env.HK_GATEWAY_PORT ?? '3300'}`,
   );
-} else {
+} else if (options.all) {
   run('docker', compose(['down', ...(options.volumes ? ['-v'] : [])]));
+} else {
+  // Only the apps: the tests keep their PostgreSQL and Redis.
+  run('docker', compose(['rm', '--stop', '--force', ...STACK_APPS]));
 }
