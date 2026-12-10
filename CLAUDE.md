@@ -15,7 +15,7 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - Never use JS numbers for money. Decimal strings at boundaries, decimal.js inside, Money from @hk/platform/universal.
 - Never add @Global(). Never deep-import a lib; use its src/index.ts.
 - Never run server migrations on service start. Never write DROP or RENAME without the contract-migration label.
-- Never call a payment provider inside a DB transaction. Never import a provider SDK outside its libs/core/payments-* adapter.
+- Never call a payment provider inside a DB transaction. Never import a provider's own package outside its adapter lib: adapters call providers over HTTP, and a package is allowed only where HTTP is hard or risky, as for S3 (ADR 0076).
 - Never log with a template literal or concatenation, and never log tokens, OTPs, ID numbers, phone numbers or request bodies.
 - Never weaken a test to make it pass. A failing ledger or money-path test is a stop-and-ask.
 - Never commit docs/plan/, .env files or real provider keys. Sandboxes and fakes only.

@@ -26,8 +26,21 @@ const FRAMEWORKS = [
   'bullmq',
 ];
 
-/** Payment provider SDKs. Add a provider's package here when its adapter lib is created. */
-const VENDOR_SDKS = ['stripe', '@stripe/'];
+/**
+ * Providers' own packages, each with the adapter libs it may be imported in
+ * (ADR 0076). An adapter calls its provider over HTTP; a package is listed
+ * here only when that is not cheap, with the reason in the PR that adds it.
+ * Test files may import one, to set up the provider's state.
+ */
+const PROVIDER_PACKAGES = [
+  // Not installed: payments-stripe (row 7.1) will call Stripe's HTTP API.
+  // Kept so that the SDK, if ever installed, stays inside a payments adapter.
+  { packages: ['stripe', '@stripe/'], adapters: '^libs/core/payments-[^/]+/' },
+  // S3's request signing, multipart uploads and checksums (ADR 0076).
+  { packages: ['@aws-sdk/'], adapters: '^libs/core/[^/]+/infra-s3/' },
+];
+
+const TEST_FILES = '\\.(spec|test)\\.ts$';
 
 const PURE_PATHS = [
   '^libs/.+/(domain|application)/',
@@ -88,14 +101,14 @@ module.exports = {
       from: { path: PURE_PATHS },
       to: { dependencyTypes: ['core'] },
     },
-    {
+    ...PROVIDER_PACKAGES.map(({ packages: names, adapters }) => ({
       name: 'vendor-sdk-only-in-adapter',
       severity: 'error',
       comment:
-        'A payment provider SDK may only be imported inside its libs/core/payments-* adapter.',
-      from: { pathNot: '^libs/core/payments-[^/]+/' },
-      to: { path: packages(VENDOR_SDKS) },
-    },
+        "A provider's own package may only be imported inside its adapter libs, or by a test (ADR 0076).",
+      from: { pathNot: [adapters, TEST_FILES] },
+      to: { path: packages(names) },
+    })),
     {
       name: 'no-other-schema',
       severity: 'error',

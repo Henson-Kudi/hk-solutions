@@ -282,6 +282,13 @@ const VIOLATIONS = [
     depcruise: 'vendor-sdk-only-in-adapter',
   },
   {
+    name: 'AWS SDK outside an infra-s3 adapter',
+    file: 'libs/products/zzfix-a/nest/src/lib/bad-aws-sdk.ts',
+    content: `import { S3Client } from '@aws-sdk/client-s3';\n\nexport const badAws = S3Client;\n`,
+    eslint: null,
+    depcruise: 'vendor-sdk-only-in-adapter',
+  },
+  {
     name: '@Global() decorator',
     file: 'libs/products/zzfix-a/nest/src/lib/bad-global.ts',
     content: `declare const Global: () => ClassDecorator;\n\n@Global()\nexport class BadGlobalModule {}\n`,

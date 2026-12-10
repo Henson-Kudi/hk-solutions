@@ -80,6 +80,7 @@ these before proposing a change to how the repo is structured.
 | [0073](./0073-clearing-what-can-no-longer-be-used.md)                       | Clearing what can no longer be used                                  | Accepted                  |
 | [0074](./0074-clearing-up-after-files.md)                                   | Clearing up after files                                              | Accepted                  |
 | [0075](./0075-checking-the-audit-chains.md)                                 | Checking the audit chains, and keeping their heads write-once        | Accepted                  |
+| [0076](./0076-third-party-providers.md)                                     | Third-party providers: our ports, HTTP adapters, and simulators      | Accepted                  |
 
 ## Adding one
 
