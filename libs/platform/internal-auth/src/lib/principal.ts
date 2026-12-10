@@ -4,9 +4,13 @@
  * user     A person, acting in one business. The gateway checked their session,
  *          their membership of the business and the business's entitlements,
  *          then minted the token.
+ * person   A person, signed in, acting in no business: their own account, their
+ *          sessions, the list of their businesses (ADR 0079). The gateway
+ *          checked their session and minted the token. Accepted only by a
+ *          route marked @RequirePerson().
  * service  Another service calling on its own behalf.
  */
-export type Principal = UserPrincipal | ServicePrincipal;
+export type Principal = UserPrincipal | PersonPrincipal | ServicePrincipal;
 
 export interface UserPrincipal {
   readonly kind: 'user';
@@ -16,6 +20,19 @@ export interface UserPrincipal {
   readonly branchId?: string;
   /** For example "invoices:issue". Resolved by the gateway from the user's roles. */
   readonly permissions: readonly string[];
+  /** The service that minted the token. */
+  readonly issuer: string;
+  /** The token's unique id (jti), for audit and log correlation. */
+  readonly tokenId: string;
+}
+
+export interface PersonPrincipal {
+  readonly kind: 'person';
+  readonly userId: string;
+  /** The session the person is signed in with: to sign it out, or keep it. */
+  readonly sessionId: string;
+  /** When that session was signed in, ISO 8601: a recent sign-in can be required. */
+  readonly signedInAt: string;
   /** The service that minted the token. */
   readonly issuer: string;
   /** The token's unique id (jti), for audit and log correlation. */

@@ -104,6 +104,16 @@ export interface UserTokenInput {
   permissions: readonly string[];
 }
 
+/** A person signed in, in no business (ADR 0079). */
+export interface PersonTokenInput {
+  /** The service the token is for. */
+  audience: string;
+  userId: string;
+  sessionId: string;
+  /** When the session was signed in, ISO 8601. */
+  signedInAt: string;
+}
+
 export interface ServiceTokenInput {
   /** The service being called. */
   audience: string;
@@ -122,6 +132,8 @@ export interface TokenSignerOptions {
 export interface TokenSigner {
   /** A token that says "this user, in this business, with these permissions". Only the gateway mints these. */
   userToken(input: UserTokenInput): Promise<string>;
+  /** A token that says "this person, signed in with this session, in no business". Only the gateway mints these. */
+  personToken(input: PersonTokenInput): Promise<string>;
   /** A token that says "this service is calling, to do these things". */
   serviceToken(input: ServiceTokenInput): Promise<string>;
 }
@@ -169,6 +181,12 @@ export const createTokenSigner = (options: TokenSignerOptions): TokenSigner => {
         ...(input.branchId === undefined ? {} : { brid: input.branchId }),
         perms: [...input.permissions],
       }),
+    personToken: (input) =>
+      sign(input.audience, input.userId, {
+        token_use: 'person',
+        sid: input.sessionId,
+        sat: input.signedInAt,
+      }),
     serviceToken: (input) =>
       sign(input.audience, issuer, {
         token_use: 'service',
@@ -201,6 +219,12 @@ export interface TokenVerifier {
   /** Resolves with the principal, or rejects with a TokenError. Never returns a partly trusted result. */
   verify(token: string | undefined): Promise<Principal>;
 }
+
+/** An ISO 8601 instant, as `Date.toISOString()` writes it. */
+const isInstant = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value) &&
+  !Number.isNaN(new Date(value).getTime());
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -337,6 +361,35 @@ export const createTokenVerifier = (
         businessId,
         ...(branchId === undefined ? {} : { branchId }),
         permissions: Object.freeze([...permissions]),
+        issuer,
+        tokenId,
+      });
+    }
+
+    if (payload['token_use'] === 'person') {
+      if (!userTokenIssuers.includes(issuer)) {
+        throw new TokenError('issuer-not-allowed');
+      }
+      const sessionId = payload['sid'];
+      const signedInAt = payload['sat'];
+      // A person token names no business. One that does is not a person
+      // token that can be read as a user token, or the other way round.
+      if (
+        !isUuid(subject) ||
+        !isUuid(sessionId) ||
+        !isInstant(signedInAt) ||
+        'tid' in payload ||
+        'bid' in payload ||
+        'brid' in payload ||
+        'perms' in payload
+      ) {
+        throw new TokenError('claims');
+      }
+      return Object.freeze({
+        kind: 'person',
+        userId: subject,
+        sessionId,
+        signedInAt,
         issuer,
         tokenId,
       });

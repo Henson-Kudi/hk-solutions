@@ -21,6 +21,7 @@ import {
   InternalAuthGuard,
   Public,
   RequirePermission,
+  RequirePerson,
   RequireScope,
   internalAuth,
 } from './nest';
@@ -38,6 +39,8 @@ const USER = nextId();
 const TENANT = nextId();
 const BUSINESS = nextId();
 const BRANCH = nextId();
+const SESSION = nextId();
+const SIGNED_IN = '2026-12-10T09:00:00.000Z';
 
 @Controller('things')
 class ThingsController {
@@ -72,6 +75,13 @@ class ThingsController {
   contacts() {
     return { contacts: [] };
   }
+
+  @Get('me')
+  @RequirePerson()
+  me(@CurrentPrincipal() principal: Principal) {
+    this.logger.info('me handled');
+    return { principal, tenant: getTenantContext() ?? null };
+  }
 }
 
 @Controller('status')
@@ -102,6 +112,14 @@ describe('internal auth over HTTP', () => {
       businessId: BUSINESS,
       branchId: BRANCH,
       permissions,
+    });
+
+  const personToken = (audience = 'core') =>
+    gateway.personToken({
+      audience,
+      userId: USER,
+      sessionId: SESSION,
+      signedInAt: SIGNED_IN,
     });
 
   const bearer = async (token: Promise<string> | string) =>
@@ -384,6 +402,73 @@ describe('internal auth over HTTP', () => {
         .get('/things/contacts')
         .set('Authorization', await bearer(userToken(['contacts:read'])))
         .expect(403);
+    });
+  });
+
+  describe('@RequirePerson() (ADR 0079)', () => {
+    it('lets a person through, with no tenant context, and puts them on the log', async () => {
+      const response = await http()
+        .get('/things/me')
+        .set('Authorization', await bearer(personToken()))
+        .expect(200);
+      expect(response.body).toEqual({
+        principal: {
+          kind: 'person',
+          userId: USER,
+          sessionId: SESSION,
+          signedInAt: SIGNED_IN,
+          issuer: 'gateway',
+          tokenId: expect.any(String),
+        },
+        tenant: null,
+      });
+      expect(
+        memory.entries.find((entry) => entry.message === 'me handled'),
+      ).toMatchObject({ userId: USER });
+    });
+
+    it('answers 403 to a user in a business, and to a service', async () => {
+      await http()
+        .get('/things/me')
+        .set('Authorization', await bearer(userToken()))
+        .expect(403);
+      await http()
+        .get('/things/me')
+        .set(
+          'Authorization',
+          await bearer(
+            sales.serviceToken({ audience: 'core', scopes: ['contacts:read'] }),
+          ),
+        )
+        .expect(403);
+    });
+
+    it('still answers 401 without a token', async () => {
+      await http().get('/things/me').expect(401);
+    });
+  });
+
+  describe('a person token anywhere else (ADR 0079)', () => {
+    it.each([
+      ['a route that asks nothing more of a user', 'get', '/things/whoami'],
+      ['a route that needs a permission', 'post', '/things/issue'],
+      ['a route for services', 'get', '/things/contacts'],
+    ] as const)('is refused with 403 on %s', async (_label, method, path) => {
+      await http()
+        [method](path)
+        .set('Authorization', await bearer(personToken()))
+        .expect(403);
+    });
+
+    it('is only identified on a public route', async () => {
+      const response = await http()
+        .get('/things/open')
+        .set('Authorization', await bearer(personToken()))
+        .expect(200);
+      expect(response.body).toMatchObject({
+        principal: { kind: 'person', userId: USER },
+        tenant: null,
+      });
     });
   });
 

@@ -74,7 +74,7 @@ these before proposing a change to how the repo is structured.
 | [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                               | Partly superseded by 0068 |
 | [0068](./0068-admission-checks-the-branch.md)                               | Admission checks the branch a request names                              | Accepted                  |
 | [0069](./0069-the-gateway-and-its-routes.md)                                | The gateway, and which URL goes where                                    | Accepted                  |
-| [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                    | Accepted                  |
+| [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                    | Partly superseded by 0079 |
 | [0071](./0071-rate-limits-and-the-address-of-a-request.md)                  | Rate limits, and the address a request came from                         | Accepted                  |
 | [0072](./0072-the-core-worker-and-its-outbox-relay.md)                      | The core worker, and its outbox relay                                    | Accepted                  |
 | [0073](./0073-clearing-what-can-no-longer-be-used.md)                       | Clearing what can no longer be used                                      | Accepted                  |
@@ -83,6 +83,7 @@ these before proposing a change to how the repo is structured.
 | [0076](./0076-third-party-providers.md)                                     | Third-party providers: our ports, HTTP adapters, and simulators          | Accepted                  |
 | [0077](./0077-renewals.md)                                                  | Renewals: the scheduler, its notes, and a charge changed only while open | Accepted                  |
 | [0078](./0078-outbox-and-inbox-retention.md)                                | How long the outbox and the inbox keep their rows                        | Accepted                  |
+| [0079](./0079-three-kinds-of-request.md)                                    | Three kinds of request: public, account and business                     | Accepted                  |
 
 ## Adding one
 
