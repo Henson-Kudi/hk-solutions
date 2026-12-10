@@ -28,8 +28,9 @@ import {
  * it changes the stored events behind the store's back, with `tamper`, and
  * the check must say so.
  *
- * Each is marked `it.failing` until the implementation PR, which turns it
- * into `it` and changes nothing else in it.
+ * These tests were written before the code, against the contract in
+ * chain-check.ts (PR #129), and were not changed when the code was built:
+ * only `it.failing` became `it`.
  */
 
 const scopeA: AuditScope = {
@@ -178,22 +179,19 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
   });
 
   describe('the place heads are saved in', () => {
-    it.failing(
-      'must be write-once, or nothing is checked and nothing saved',
-      async () => {
-        await fill(scopeA, 3);
-        const unlocked = new InMemoryHeadVault(false);
+    it('must be write-once, or nothing is checked and nothing saved', async () => {
+      await fill(scopeA, 3);
+      const unlocked = new InMemoryHeadVault(false);
 
-        expect(await codeOf(() => check({ vault: unlocked }).run())).toBe(
-          AUDIT_CHECK_ERRORS.HEADS_NOT_WRITE_ONCE,
-        );
-        expect(unlocked.all(scopeA)).toEqual([]);
-      },
-    );
+      expect(await codeOf(() => check({ vault: unlocked }).run())).toBe(
+        AUDIT_CHECK_ERRORS.HEADS_NOT_WRITE_ONCE,
+      );
+      expect(unlocked.all(scopeA)).toEqual([]);
+    });
   });
 
   describe('since the last saved head', () => {
-    it.failing('catches an event edited, and saves no head', async () => {
+    it('catches an event edited, and saves no head', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       await savedYesterday(scopeA);
@@ -208,7 +206,7 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       expect(vault.all(scopeA)).toHaveLength(1);
     });
 
-    it.failing('catches an event removed', async () => {
+    it('catches an event removed', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       await savedYesterday(scopeA);
@@ -222,7 +220,7 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       ]);
     });
 
-    it.failing('catches an event put in twice', async () => {
+    it('catches an event put in twice', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       await savedYesterday(scopeA);
@@ -238,7 +236,7 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       ]);
     });
 
-    it.failing('catches an event of another chain slipped in', async () => {
+    it('catches an event of another chain slipped in', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       await savedYesterday(scopeA);
@@ -258,7 +256,7 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
   });
 
   describe('against the saved head', () => {
-    it.failing('catches the end cut off below it', async () => {
+    it('catches the end cut off below it', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       const saved = await savedYesterday(scopeA);
@@ -271,39 +269,33 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       ]);
     });
 
-    it.failing(
-      'catches the end cut off and new events written in its place',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 10);
-        await savedYesterday(scopeA);
-        store.tamper(scopeA, (events) =>
-          events.filter((event) => event.sequence <= 7),
-        );
-        // The application goes on recording after the cut.
-        await fill(scopeA, 6);
+    it('catches the end cut off and new events written in its place', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 10);
+      await savedYesterday(scopeA);
+      store.tamper(scopeA, (events) =>
+        events.filter((event) => event.sequence <= 7),
+      );
+      // The application goes on recording after the cut.
+      await fill(scopeA, 6);
 
-        expect((await check().run()).problems).toEqual([
-          { scope: scopeA, reason: 'head', brokenAt: 10 },
-        ]);
-      },
-    );
+      expect((await check().run()).problems).toEqual([
+        { scope: scopeA, reason: 'head', brokenAt: 10 },
+      ]);
+    });
 
-    it.failing(
-      'catches the chain rebuilt from before it, with fresh hashes',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 10);
-        await savedYesterday(scopeA);
-        rebuildFrom(scopeA, 4);
+    it('catches the chain rebuilt from before it, with fresh hashes', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 10);
+      await savedYesterday(scopeA);
+      rebuildFrom(scopeA, 4);
 
-        expect((await check().run()).problems).toEqual([
-          { scope: scopeA, reason: 'head', brokenAt: 10 },
-        ]);
-      },
-    );
+      expect((await check().run()).problems).toEqual([
+        { scope: scopeA, reason: 'head', brokenAt: 10 },
+      ]);
+    });
 
-    it.failing('catches a chain whose events are all gone', async () => {
+    it('catches a chain whose events are all gone', async () => {
       onOrdinaryDay();
       await fill(scopeA, 10);
       await savedYesterday(scopeA);
@@ -314,43 +306,37 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       ]);
     });
 
-    it.failing(
-      'still checks a chain whose row in the directory is gone',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 10);
-        await savedYesterday(scopeA);
-        directory.remove(scopeA);
-        store.tamper(scopeA, () => []);
+    it('still checks a chain whose row in the directory is gone', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 10);
+      await savedYesterday(scopeA);
+      directory.remove(scopeA);
+      store.tamper(scopeA, () => []);
 
-        expect((await check().run()).problems).toEqual([
-          { scope: scopeA, reason: 'missing', brokenAt: 10 },
-        ]);
-      },
-    );
+      expect((await check().run()).problems).toEqual([
+        { scope: scopeA, reason: 'missing', brokenAt: 10 },
+      ]);
+    });
   });
 
   describe('on a chain’s re-read day', () => {
-    it.failing(
-      'catches an old event edited and its hash left alone',
-      async () => {
-        await fill(scopeA, 10);
-        await savedYesterday(scopeA);
-        edit(scopeA, 3);
+    it('catches an old event edited and its hash left alone', async () => {
+      await fill(scopeA, 10);
+      await savedYesterday(scopeA);
+      edit(scopeA, 3);
 
-        clock.set(ordinaryDay(scopeA));
-        expect((await check().run()).problems).toEqual([]);
+      clock.set(ordinaryDay(scopeA));
+      expect((await check().run()).problems).toEqual([]);
 
-        clock.set(dayWhere((at) => isFullRereadDay(scopeA, at)));
-        expect((await check().run()).problems).toEqual([
-          { scope: scopeA, reason: 'hash', brokenAt: 3 },
-        ]);
-      },
-    );
+      clock.set(dayWhere((at) => isFullRereadDay(scopeA, at)));
+      expect((await check().run()).problems).toEqual([
+        { scope: scopeA, reason: 'hash', brokenAt: 3 },
+      ]);
+    });
   });
 
   describe('an account’s chain', () => {
-    it.failing('is checked as a business’s is', async () => {
+    it('is checked as a business’s is', async () => {
       clock.set(ordinaryDay(account));
       await fill(account, 4);
       await savedYesterday(account);
@@ -364,7 +350,7 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
   });
 
   describe('a broken chain', () => {
-    it.failing('does not stop the others, whose heads are saved', async () => {
+    it('does not stop the others, whose heads are saved', async () => {
       onOrdinaryDay();
       await fill(scopeA, 3);
       await fill(scopeB, 4);
@@ -382,34 +368,31 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
       expect((await vault.latest(scopeC))?.sequence).toBe(5);
     });
 
-    it.failing(
-      'never has its head saved, and is reported again the next day',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 10);
-        await savedYesterday(scopeA);
-        await fill(scopeA, 3);
-        edit(scopeA, 12);
+    it('never has its head saved, and is reported again the next day', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 10);
+      await savedYesterday(scopeA);
+      await fill(scopeA, 3);
+      edit(scopeA, 12);
 
-        await check().run();
-        clock.set(
-          dayWhere(
-            (at) =>
-              at.getTime() > clock.now().getTime() &&
-              !isFullRereadDay(scopeA, at),
-          ),
-        );
-        const again = await check().run();
+      await check().run();
+      clock.set(
+        dayWhere(
+          (at) =>
+            at.getTime() > clock.now().getTime() &&
+            !isFullRereadDay(scopeA, at),
+        ),
+      );
+      const again = await check().run();
 
-        expect(again.problems).toEqual([
-          { scope: scopeA, reason: 'hash', brokenAt: 12 },
-        ]);
-        // Only the head saved before it broke.
-        expect(vault.all(scopeA)).toHaveLength(1);
-      },
-    );
+      expect(again.problems).toEqual([
+        { scope: scopeA, reason: 'hash', brokenAt: 12 },
+      ]);
+      // Only the head saved before it broke.
+      expect(vault.all(scopeA)).toHaveLength(1);
+    });
 
-    it.failing('is found however many pages it is read in', async () => {
+    it('is found however many pages it is read in', async () => {
       onOrdinaryDay();
       await fill(scopeA, 3);
       await savedYesterday(scopeA);
@@ -423,60 +406,54 @@ describe('checking the audit chains (ADR 0075): what it must catch', () => {
   });
 
   describe('a chain that cannot be checked', () => {
-    it.failing(
-      'is a failure, keeps its head, and does not stop the others',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 3);
-        await fill(scopeB, 3);
-        await savedYesterday(scopeA);
-        const reader: ChainReader = {
-          read: async (scope, query) => {
-            if (scope.businessId === scopeA.businessId) {
-              throw new Error('the database is down');
-            }
-            return store.read(scope, query);
-          },
-        };
+    it('is a failure, keeps its head, and does not stop the others', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 3);
+      await fill(scopeB, 3);
+      await savedYesterday(scopeA);
+      const reader: ChainReader = {
+        read: async (scope, query) => {
+          if (scope.businessId === scopeA.businessId) {
+            throw new Error('the database is down');
+          }
+          return store.read(scope, query);
+        },
+      };
 
-        const report = await check({ reader }).run();
+      const report = await check({ reader }).run();
 
-        expect(report.failures).toEqual([
-          { scope: scopeA, error: expect.any(Error) },
-        ]);
-        expect(report.problems).toEqual([]);
-        expect(vault.all(scopeA)).toHaveLength(1);
-        expect((await vault.latest(scopeB))?.sequence).toBe(3);
-      },
-    );
+      expect(report.failures).toEqual([
+        { scope: scopeA, error: expect.any(Error) },
+      ]);
+      expect(report.problems).toEqual([]);
+      expect(vault.all(scopeA)).toHaveLength(1);
+      expect((await vault.latest(scopeB))?.sequence).toBe(3);
+    });
 
-    it.failing(
-      'includes one whose head could not be saved, and the others go on',
-      async () => {
-        onOrdinaryDay();
-        await fill(scopeA, 3);
-        await fill(scopeB, 3);
-        const flaky: HeadVault = {
-          assertWriteOnce: () => vault.assertWriteOnce(),
-          latest: (scope) => vault.latest(scope),
-          list: (after, limit) => vault.list(after, limit),
-          save: async (head) => {
-            if (head.scope.businessId === scopeA.businessId) {
-              throw new Error('the bucket is down');
-            }
-            return vault.save(head);
-          },
-        };
+    it('includes one whose head could not be saved, and the others go on', async () => {
+      onOrdinaryDay();
+      await fill(scopeA, 3);
+      await fill(scopeB, 3);
+      const flaky: HeadVault = {
+        assertWriteOnce: () => vault.assertWriteOnce(),
+        latest: (scope) => vault.latest(scope),
+        list: (after, limit) => vault.list(after, limit),
+        save: async (head) => {
+          if (head.scope.businessId === scopeA.businessId) {
+            throw new Error('the bucket is down');
+          }
+          return vault.save(head);
+        },
+      };
 
-        const report = await check({ vault: flaky }).run();
+      const report = await check({ vault: flaky }).run();
 
-        expect(report.failures).toEqual([
-          { scope: scopeA, error: expect.any(Error) },
-        ]);
-        expect(report.saved).toBe(1);
-        expect((await vault.latest(scopeB))?.sequence).toBe(3);
-      },
-    );
+      expect(report.failures).toEqual([
+        { scope: scopeA, error: expect.any(Error) },
+      ]);
+      expect(report.saved).toBe(1);
+      expect((await vault.latest(scopeB))?.sequence).toBe(3);
+    });
   });
 });
 
@@ -491,20 +468,17 @@ describe('the re-read day (ADR 0075)', () => {
       (_, n) => new Date(from + n * DAY),
     );
 
-  it.failing(
-    'comes exactly once in any run of fullRereadDays days, for every chain',
-    () => {
-      for (const from of [START, START + 11 * DAY, START + 400 * DAY]) {
-        for (const scope of [...scopes, account]) {
-          expect(
-            days(from).filter((at) => isFullRereadDay(scope, at)),
-          ).toHaveLength(1);
-        }
+  it('comes exactly once in any run of fullRereadDays days, for every chain', () => {
+    for (const from of [START, START + 11 * DAY, START + 400 * DAY]) {
+      for (const scope of [...scopes, account]) {
+        expect(
+          days(from).filter((at) => isFullRereadDay(scope, at)),
+        ).toHaveLength(1);
       }
-    },
-  );
+    }
+  });
 
-  it.failing('depends on the day, not the hour', () => {
+  it('depends on the day, not the hour', () => {
     const midnight = Date.parse('2026-12-06T00:00:00.000Z');
     for (const scope of scopes.slice(0, 20)) {
       const early = isFullRereadDay(scope, new Date(midnight));
@@ -512,16 +486,11 @@ describe('the re-read day (ADR 0075)', () => {
     }
   });
 
-  it.failing(
-    'spreads the chains over the days, no day with more than twice its share',
-    () => {
-      const share = scopes.length / CHAIN_CHECK_RULES.fullRereadDays;
-      for (const at of days(START)) {
-        const count = scopes.filter((scope) =>
-          isFullRereadDay(scope, at),
-        ).length;
-        expect(count).toBeLessThanOrEqual(share * 2);
-      }
-    },
-  );
+  it('spreads the chains over the days, no day with more than twice its share', () => {
+    const share = scopes.length / CHAIN_CHECK_RULES.fullRereadDays;
+    for (const at of days(START)) {
+      const count = scopes.filter((scope) => isFullRereadDay(scope, at)).length;
+      expect(count).toBeLessThanOrEqual(share * 2);
+    }
+  });
 });

@@ -1,8 +1,10 @@
 import { createAuditLog, type AuditLog } from '@hk/core/audit/application';
 import {
   PgAuditStore,
+  auditChainsTable,
   auditEventsTable,
   nodeSha256,
+  type AuditChainsTable,
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -77,7 +79,11 @@ describe('test setup', () => {
 
 describeWithPostgres('access on PostgreSQL', () => {
   let schema: TestSchema<
-    IdentityTables & AccessTables & { auditEvents: AuditEventsTable }
+    IdentityTables &
+      AccessTables & {
+        auditEvents: AuditEventsTable;
+        auditChains: AuditChainsTable;
+      }
   >;
   let database: Database;
   let storage: AccessStorageSubject;
@@ -114,6 +120,7 @@ describeWithPostgres('access on PostgreSQL', () => {
         ...identityTables(pgSchema),
         ...accessTables(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -191,6 +198,8 @@ describeWithPostgres('access on PostgreSQL', () => {
             'passkeys',
             'passkey_challenges',
             ...ACCESS_GLOBAL_TABLES,
+            // The audit store's list of chains, global on purpose (ADR 0075).
+            'audit_chains',
           ].map((name) => `${schema.name}.${name}`),
         }),
       );
@@ -538,7 +547,10 @@ describeWithPostgres('access on PostgreSQL', () => {
 
       beforeEach(() => {
         log = createAuditLog({
-          store: new PgAuditStore(schema.tables.auditEvents),
+          store: new PgAuditStore(
+            schema.tables.auditEvents,
+            schema.tables.auditChains,
+          ),
           sha256: nodeSha256,
           clock: new FixedClock('2026-11-28T09:00:00.000Z'),
           newId,

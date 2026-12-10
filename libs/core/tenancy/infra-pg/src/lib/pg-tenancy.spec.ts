@@ -1,8 +1,10 @@
 import { createAuditLog } from '@hk/core/audit/application';
 import {
   PgAuditStore,
+  auditChainsTable,
   auditEventsTable,
   nodeSha256,
+  type AuditChainsTable,
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -134,7 +136,10 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
   let schema: TestSchema<
     TenancyTables &
       IdentityTables &
-      AccessTables & { auditEvents: AuditEventsTable }
+      AccessTables & {
+        auditEvents: AuditEventsTable;
+        auditChains: AuditChainsTable;
+      }
   >;
   let database: Database;
   let storage: TenancyStorageSubject;
@@ -176,6 +181,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
         ...identityTables(pgSchema),
         ...accessTables(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -746,7 +752,10 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
 
     it('records the creation and changes in the business’s own audit chain, without registration numbers', async () => {
       const log = createAuditLog({
-        store: new PgAuditStore(schema.tables.auditEvents),
+        store: new PgAuditStore(
+          schema.tables.auditEvents,
+          schema.tables.auditChains,
+        ),
         sha256: nodeSha256,
         clock,
         newId,

@@ -3,14 +3,15 @@
 Core's worker (ADR 0072): what core does that no request waits for. It is a separate process
 from `apps/core`, built and shipped the same way (ADR 0063), and it logs in as core's own role.
 
-So far it does two things:
+So far it does three things:
 
-| Work             | What                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| the outbox relay | Hands each event core's use cases wrote in `core.outbox` to the queue named after its topic. |
-| the cleanup      | Every hour, deletes what can no longer be used (ADRs 0073 and 0074), below.                  |
+| Work             | What                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| the outbox relay | Hands each event core's use cases wrote in `core.outbox` to the queue named after its topic.  |
+| the cleanup      | Every hour, deletes what can no longer be used (ADRs 0073 and 0074), below.                   |
+| the audit check  | Every day, checks every audit chain and saves its head where nobody can change it (ADR 0075). |
 
-To come, each in its own PR (plan row 3.11): checking the audit trail's chain, and renewals.
+To come, in its own PR (plan row 3.11): renewals.
 
 ## What the cleanup deletes
 
@@ -34,6 +35,34 @@ Files (ADR 0074) are found through `core.file_cleanups`, a note written with eac
 removal. Each file's own record, read inside its business, decides what is done: a stored file is
 never touched. A file whose bytes cannot be removed is tried again an hour later.
 
+## What the audit check does
+
+Every business and every account has a chain of audit events, each holding the hash of the one
+before. The chain shows an event that was edited, removed or slipped in, but not one cut off its
+end, or a chain rebuilt with fresh hashes. So once a day, and once each time it starts, the worker:
+
+- lists every chain: the businesses in `core.audit_chains` (a row is added with a business's
+  first event), the accounts in `core.account_audit_events`, and every chain with a saved head;
+- checks each from the head it saved last, and, about once a month per chain (spread by its id),
+  from its first event;
+- saves the new head of each intact chain that moved, in the bucket `AUDIT_HEADS_BUCKET`, locked
+  in compliance mode for 10 years (OHADA AUDCIF art. 24). Nobody can delete or shorten that lock,
+  not the AWS account's root user either.
+
+What it logs:
+
+| Line                         | Level | Means                                                                     |
+| ---------------------------- | ----- | ------------------------------------------------------------------------- |
+| `audit chain broken`         | error | A chain was changed. Someone must look. Its head is not saved again.      |
+| `audit heads not write-once` | error | The heads bucket has no Object Lock. Nothing is checked until it has.     |
+| `audit chain not checked`    | warn  | A chain could not be read or saved. It is checked on the next run.        |
+| `audit chains not checked`   | warn  | The run failed, such as when the store cannot be reached. Tried tomorrow. |
+| `audit chains checked`       | info  | The counts: chains, re-read from the start, heads saved, broken, failed.  |
+
+The heads bucket is made by whoever runs the platform, with Object Lock on, and is not the files
+bucket. The worker needs `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, `s3:PutObjectRetention`
+and `s3:GetBucketObjectLockConfiguration` on it, and nothing that deletes.
+
 ## How it works
 
 - **It does no work until core's schema has every migration of this release.** It never applies
@@ -43,8 +72,8 @@ never touched. A file whose bytes cannot be removed is tried again an hour later
   time. Delivery is at least once: a consumer may see an event twice, with the same id.
 - Several copies may run at once. Each takes events, rows to delete and files to clear up that the
   others have not locked.
-- On SIGTERM it finishes the relay's pass and the cleanup's batch in progress, closes its
-  connections, and ends with 0.
+- On SIGTERM it finishes the relay's pass, the cleanup's batch and the audit check's chain in
+  progress, closes its connections, and ends with 0.
 
 ## Running it
 
@@ -54,11 +83,14 @@ pnpm db:migrate
 DATABASE_URL=postgres://hk_core_app:local-core@127.0.0.1:54320/hk \
 REDIS_URL=redis://127.0.0.1:63790 \
 S3_BUCKET=hk-files S3_REGION=us-east-1 S3_ENDPOINT=http://127.0.0.1:9090 \
-S3_ACCESS_KEY_ID=local S3_SECRET_ACCESS_KEY=local \
+S3_ACCESS_KEY_ID=local S3_SECRET_ACCESS_KEY=local AUDIT_HEADS_BUCKET=hk-audit-heads \
 PORT=3200 pnpm nx run core-worker:serve
 ```
 
-The local object store accepts any key pair.
+The local object store accepts any key pair. It has no `hk-audit-heads` bucket with Object Lock,
+so the audit check logs `audit heads not write-once` and checks nothing, which is what it should
+do. To see it work, create that bucket with Object Lock on, with any S3 client. The local store
+keeps the setting but does not enforce a lock.
 
 ## Configuration
 
@@ -69,6 +101,7 @@ The local object store accepts any key pair.
 | `S3_BUCKET`, `S3_REGION`                   | The bucket core's files are in, and its region.                                                          |
 | `S3_ENDPOINT`                              | Left out for Amazon S3. Set for any other S3-compatible service.                                         |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | **The second is a secret.** Both or neither. Left out, on AWS, the SDK uses the role the worker runs as. |
+| `AUDIT_HEADS_BUCKET`                       | The bucket, with Object Lock on, that audit heads are saved in. Same region and service as `S3_BUCKET`.  |
 | `PORT`, `LOG_LEVEL`, `NODE_ENV`            | As every service (`@hk/platform/config`). The port is for health only.                                   |
 
 ## Ready and alive
@@ -80,7 +113,7 @@ requests.
 - `GET /health/ready`: 200 when PostgreSQL answers, the schema is up to date and Redis answers. It
   says whether the worker can work. Not ready is no reason to restart it: it waits, and works
   again when what it needs is back. The object store is not part of it: if the store is down,
-  only clearing up files fails, and is tried again.
+  only clearing up files and the audit check fail, and are tried again.
 
 ## Tests
 
@@ -90,5 +123,5 @@ pnpm nx test core-worker
 
 `worker.integration.spec.ts` runs the worker on a throwaway schema with a real Redis, and needs
 `HK_TEST_DATABASE_URL` and `HK_TEST_REDIS_URL`, and `HK_TEST_S3_ENDPOINT` for clearing up files
-(after `pnpm infra:up`). `nx test` builds the app first, and `built-app.integration.spec.ts` runs
+and the audit check (after `pnpm infra:up`). `nx test` builds the app first, and `built-app.integration.spec.ts` runs
 the built worker as a process.

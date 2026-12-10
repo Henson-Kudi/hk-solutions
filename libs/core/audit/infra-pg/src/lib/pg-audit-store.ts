@@ -17,7 +17,7 @@ import {
 } from '@hk/platform/db';
 import { DomainError } from '@hk/platform/universal';
 import { asc, desc, gt } from 'drizzle-orm';
-import type { AuditEventsTable } from './schema';
+import type { AuditChainsTable, AuditEventsTable } from './schema';
 
 /**
  * The audit store on PostgreSQL.
@@ -28,12 +28,19 @@ import type { AuditEventsTable } from './schema';
  *
  * It extends ScopedRepository for its tenant filter and insert, and exposes
  * no update or delete.
+ *
+ * With a business's first event it also adds the business to
+ * `audit_chains`, in the same transaction, so that core's worker can find
+ * the chain to check it (ADR 0075).
  */
 export class PgAuditStore
   extends ScopedRepository<AuditEventsTable>
   implements AuditStore
 {
-  constructor(table: AuditEventsTable) {
+  constructor(
+    table: AuditEventsTable,
+    private readonly chains: AuditChainsTable,
+  ) {
     super(table);
   }
 
@@ -114,6 +121,13 @@ export class PgAuditStore
       previousHash: event.previousHash,
       hash: event.hash,
     });
+    if (head === null) {
+      // Global, so not behind the tenant filter: the scope was checked above.
+      await this.transaction
+        .insert(this.chains)
+        .values({ tenantId: scope.tenantId, businessId: scope.businessId })
+        .onConflictDoNothing();
+    }
     return event;
   }
 

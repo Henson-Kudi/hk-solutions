@@ -17,7 +17,21 @@ import {
   createS3Client,
   ensureBucket,
 } from '@hk/core/files/infra-s3';
-import { createDatabase } from '@hk/platform/db';
+import { CreateBucketCommand, type S3Client } from '@aws-sdk/client-s3';
+import { createAuditLog } from '@hk/core/audit/application';
+import { accountAuditScope } from '@hk/core/audit/domain';
+import {
+  PgAccountAuditStore,
+  PgAuditStore,
+  nodeSha256,
+} from '@hk/core/audit/infra-pg';
+import { S3HeadVault } from '@hk/core/audit/infra-s3';
+import {
+  createDatabase,
+  runWithTenantContext,
+  withSystemTransaction,
+  withTenantTransaction,
+} from '@hk/platform/db';
 import { systemClock } from '@hk/platform/universal';
 import { createMemoryLogger } from '@hk/platform/logger';
 import {
@@ -691,6 +705,127 @@ describeWithBoth("core's worker", () => {
       expect(
         current.memory.entries.filter((entry) => entry.level === 'error'),
       ).toEqual([]);
+    });
+  });
+
+  describeWithStore('the audit check, with the object store (ADR 0075)', () => {
+    let store: StartedObjectStore;
+    const headsBucket = `spec-heads-${randomUUID().slice(0, 8)}`;
+    let s3: S3Client;
+
+    beforeAll(async () => {
+      store = (await acquireObjectStore()) as StartedObjectStore;
+      s3 = createS3Client(store);
+      // As the platform makes it: with Object Lock on.
+      await s3.send(
+        new CreateBucketCommand({
+          Bucket: headsBucket,
+          ObjectLockEnabledForBucket: true,
+        }),
+      );
+    });
+
+    afterAll(async () => {
+      s3?.destroy();
+      await store?.stop();
+    });
+
+    it('saves the head of every chain where nobody can change it, and finds an edit made in the database after', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        objectStore: {
+          bucket: 'hk-files',
+          region: store.region,
+          endpoint: store.endpoint,
+          accessKeyId: store.accessKeyId,
+          secretAccessKey: store.secretAccessKey,
+        },
+        settings: (settings) => ({
+          ...settings,
+          auditCheck: { headsBucket, intervalMs: 200 },
+        }),
+      });
+      const current = worker;
+      const scope = { tenantId: randomUUID(), businessId: randomUUID() };
+      const userId = randomUUID();
+      const database = createDatabase({
+        url: current.schema.appUrl,
+        name: 'spec-audit',
+      });
+      const common = {
+        sha256: nodeSha256,
+        clock: systemClock,
+        newId: () => randomUUID(),
+      };
+      const tables = current.schema.tables;
+      const businessLog = createAuditLog({
+        ...common,
+        store: new PgAuditStore(tables.auditEvents, tables.auditChains),
+      });
+      const accountLog = createAuditLog({
+        ...common,
+        store: new PgAccountAuditStore(tables.accountAuditEvents),
+      });
+      const vault = new S3HeadVault({ client: s3, bucket: headsBucket });
+      const said = (message: string) =>
+        current.memory.entries.filter((entry) => entry.message === message);
+      try {
+        // The first check runs at start, on no chain at all.
+        await waitFor(() => said('audit chains checked').length >= 1, 10_000);
+        expect(said('audit chains checked')[0]).toMatchObject({
+          chains: 0,
+          saved: 0,
+        });
+
+        for (const entityId of ['inv-1', 'inv-2', 'inv-3']) {
+          await runWithTenantContext(scope, () =>
+            withTenantTransaction(database, () =>
+              businessLog.record(scope, {
+                actor: { type: 'system', id: null },
+                action: 'update',
+                entityType: 'sales.invoice',
+                entityId,
+              }),
+            ),
+          );
+        }
+        await withSystemTransaction(database, () =>
+          accountLog.record(accountAuditScope(userId), {
+            actor: { type: 'user', id: userId },
+            action: 'login',
+            entityType: 'core.user',
+            entityId: userId,
+          }),
+        );
+
+        // A check or two later, both heads are in the bucket.
+        await waitFor(
+          async () =>
+            (await vault.latest(scope))?.sequence === 3 &&
+            (await vault.latest(accountAuditScope(userId)))?.sequence === 1,
+          10_000,
+        );
+        expect(said('audit chain broken')).toEqual([]);
+
+        // Someone with the owner's rights edits the last event.
+        await current.schema.admin.query(
+          `update ${current.schema.name}.audit_events set entity_id = 'inv-forged' where sequence = 3`,
+        );
+
+        await waitFor(() => said('audit chain broken').length >= 1, 10_000);
+        await current.close();
+        expect(said('audit chain broken')[0]).toMatchObject({
+          level: 'error',
+          tenantId: scope.tenantId,
+          businessId: scope.businessId,
+          reason: 'hash',
+          brokenAt: 3,
+        });
+        // The broken chain's head is not replaced.
+        expect(await vault.latest(scope)).toMatchObject({ sequence: 3 });
+      } finally {
+        await database.close();
+      }
     });
   });
 });

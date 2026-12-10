@@ -10,6 +10,7 @@ const complete = {
   REDIS_URL: `redis://:${PASSWORD}@redis.internal:6379`,
   S3_BUCKET: 'hk-files',
   S3_REGION: 'eu-north-1',
+  AUDIT_HEADS_BUCKET: 'hk-audit-heads',
 };
 
 const keysOf = (environment: Record<string, string | undefined>): string[] => {
@@ -37,6 +38,7 @@ describe("the worker's configuration", () => {
 
   it('names what is missing, and nothing else', () => {
     expect(keysOf({})).toEqual([
+      'AUDIT_HEADS_BUCKET',
       'DATABASE_URL',
       'REDIS_URL',
       'S3_BUCKET',
@@ -88,7 +90,7 @@ describe("the worker's configuration", () => {
     );
   });
 
-  it("becomes the settings of the parts: core's schema, a publish that may take 5 seconds, and a cleanup every hour", () => {
+  it("becomes the settings of the parts: core's schema, a publish that may take 5 seconds, a cleanup every hour and an audit check every day", () => {
     const migrations = [{ name: '0001_first', sql: 'select 1' }];
 
     expect(settingsFrom(readWorkerConfig(complete), migrations)).toEqual({
@@ -100,6 +102,10 @@ describe("the worker's configuration", () => {
       schemaRetryMs: 5_000,
       cleanupIntervalMs: 60 * 60 * 1000,
       objectStore: { bucket: 'hk-files', region: 'eu-north-1' },
+      auditCheck: {
+        headsBucket: 'hk-audit-heads',
+        intervalMs: 24 * 60 * 60 * 1000,
+      },
     });
   });
 

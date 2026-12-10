@@ -1,4 +1,3 @@
-import { DomainError } from '@hk/platform/universal';
 import type { AuditScope } from './audit-event';
 import type { ChainBreak } from './chain';
 
@@ -31,8 +30,6 @@ export const CHAIN_CHECK_RULES = {
 export const AUDIT_CHECK_ERRORS = {
   /** The place heads are saved in does not keep them write-once. */
   HEADS_NOT_WRITE_ONCE: 'AUDIT_HEADS_NOT_WRITE_ONCE',
-  /** Placeholder until the implementation (tests first, ADR 0075). */
-  NOT_IMPLEMENTED: 'AUDIT_CHECK_NOT_IMPLEMENTED',
 } as const;
 
 /** A chain's head, as saved outside the database. */
@@ -61,18 +58,19 @@ export interface ChainProblem {
   readonly brokenAt: number;
 }
 
-const notImplemented = (): never => {
-  throw new DomainError(
-    AUDIT_CHECK_ERRORS.NOT_IMPLEMENTED,
-    'Checking the audit chains is not built yet.',
-    { kind: 'invariant' },
-  );
-};
-
 /**
  * Whether the chain is read again from its first event on the day `at`
  * falls in (UTC). Over any `fullRereadDays` days in a row, each chain has
  * exactly one such day, and which one depends only on its id.
  */
-export const isFullRereadDay = (_scope: AuditScope, _at: Date): boolean =>
-  notImplemented();
+export const isFullRereadDay = (scope: AuditScope, at: Date): boolean => {
+  // Days since 1970-01-01 (UTC), and a slot from the id's last 32 bits,
+  // which are random in a UUID v7.
+  const day = Math.floor(
+    at.getTime() / (CHAIN_CHECK_RULES.intervalSeconds * 1000),
+  );
+  const slot =
+    Number.parseInt(scope.businessId.replace(/-/g, '').slice(-8), 16) %
+    CHAIN_CHECK_RULES.fullRereadDays;
+  return day % CHAIN_CHECK_RULES.fullRereadDays === slot;
+};

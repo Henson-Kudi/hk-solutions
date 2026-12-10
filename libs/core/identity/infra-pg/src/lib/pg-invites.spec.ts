@@ -1,8 +1,10 @@
 import { createAuditLog } from '@hk/core/audit/application';
 import {
   PgAuditStore,
+  auditChainsTable,
   auditEventsTable,
   nodeSha256,
+  type AuditChainsTable,
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -99,7 +101,11 @@ describe('invite tokens', () => {
 
 describeWithPostgres('invites on PostgreSQL', () => {
   let schema: TestSchema<
-    IdentityTables & AccessTables & { auditEvents: AuditEventsTable }
+    IdentityTables &
+      AccessTables & {
+        auditEvents: AuditEventsTable;
+        auditChains: AuditChainsTable;
+      }
   >;
   let database: Database;
   let unitOfWork: AccessUnitOfWork;
@@ -142,6 +148,7 @@ describeWithPostgres('invites on PostgreSQL', () => {
         ...identityTables(pgSchema),
         ...accessTables(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -617,7 +624,10 @@ describeWithPostgres('invites on PostgreSQL', () => {
 
     it('records the invite and the joining in the business’s audit chain, without the phone number', async () => {
       const log = createAuditLog({
-        store: new PgAuditStore(schema.tables.auditEvents),
+        store: new PgAuditStore(
+          schema.tables.auditEvents,
+          schema.tables.auditChains,
+        ),
         sha256: nodeSha256,
         clock,
         newId,
