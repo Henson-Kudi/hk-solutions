@@ -11,6 +11,8 @@
 # lines above. Each is built first, outside Docker (docs/adr/0063):
 #
 #   pnpm db:migrate        # creates the roles, then builds and runs apps/migrator
+#   pnpm stack:up          # all of it: the migrator, core, its worker and the gateway
+#   pnpm stack:down        # stops the apps and the rest; keeps the data
 #
 # Defaults work as they are. To change a port or password, copy .env.example to
 # .env in this folder (it is gitignored).
@@ -95,6 +97,108 @@ services:
       HK_SERVICES: ${HK_SERVICES:-core}
     # It writes nothing but its log, and needs no right a process can have.
     read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  # Core, its worker and the gateway (plan row 3.11). Each waits for its
+  # schema itself, so the migrator runs first and on its own: pnpm stack:up
+  # does it in that order. Their secrets come from .env.local, which
+  # pnpm stack:up writes the first time (gitignored, never committed).
+  # Without it each starts with an empty secret, and refuses to: its log
+  # names the variable.
+  core:
+    profiles: [apps]
+    image: hk/core:local
+    build:
+      context: ../../dist/apps/core
+      dockerfile: ../../../deploy/docker/node-app.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hk_core_app:${HK_PG_CORE_PASSWORD:-local-core}@postgres:5432/${HK_PG_DATABASE:-hk}
+      IDENTITY_OTP_SECRET: ${HK_OTP_SECRET:-}
+      INTERNAL_AUTH_TRUSTED_KEYS: ${HK_CORE_TRUSTED_KEYS:-}
+      # HK's billing settings, as a local stack has them (ADR 0077).
+      BILLING_PRICE_MOVE_NOTICE_DAYS: 30
+      BILLING_RENEWAL_LEAD_DAYS: 7
+      BILLING_CHARGE_VALID_DAYS: 7
+      BILLING_EXPIRY_MARGIN_HOURS: 48
+    ports:
+      - '127.0.0.1:${HK_CORE_PORT:-3100}:3000'
+    healthcheck: &ready
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  core-worker:
+    profiles: [apps]
+    image: hk/core-worker:local
+    build:
+      context: ../../dist/apps/core-worker
+      dockerfile: ../../../deploy/docker/node-app.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://hk_core_app:${HK_PG_CORE_PASSWORD:-local-core}@postgres:5432/${HK_PG_DATABASE:-hk}
+      REDIS_URL: redis://redis:6379
+      S3_BUCKET: ${HK_S3_BUCKET:-hk-files}
+      S3_REGION: us-east-1
+      S3_ENDPOINT: http://objectstore:9090
+      # The local object store accepts any key pair.
+      S3_ACCESS_KEY_ID: local
+      S3_SECRET_ACCESS_KEY: local
+      # The local store has no bucket with Object Lock, so the audit check
+      # logs "audit heads not write-once" and checks nothing (ADR 0075).
+      AUDIT_HEADS_BUCKET: hk-audit-heads
+      BILLING_PRICE_MOVE_NOTICE_DAYS: 30
+      BILLING_RENEWAL_LEAD_DAYS: 7
+      BILLING_CHARGE_VALID_DAYS: 7
+      BILLING_EXPIRY_MARGIN_HOURS: 48
+    ports:
+      - '127.0.0.1:${HK_WORKER_PORT:-3200}:3000'
+    healthcheck: *ready
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  gateway:
+    profiles: [apps]
+    image: hk/gateway:local
+    build:
+      context: ../../dist/apps/gateway
+      dockerfile: ../../../deploy/docker/node-app.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      HK_SERVICE_URLS: '{"core":"http://core:3000"}'
+      INTERNAL_AUTH_SIGNING_KEY: ${HK_GATEWAY_SIGNING_KEY:-}
+      REDIS_URL: redis://redis:6379
+      # Reached directly, with no proxy of ours in front.
+      TRUSTED_PROXY_HOPS: 0
+    ports:
+      - '127.0.0.1:${HK_GATEWAY_PORT:-3300}:3000'
+    healthcheck: *ready
+    read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
 

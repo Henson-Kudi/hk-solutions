@@ -1,0 +1,26 @@
+{
+  "name": "e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/e2e/src",
+  "projectType": "application",
+  "tags": ["type:e2e", "scope:core"],
+  "implicitDependencies": ["migrator", "core", "core-worker", "gateway"],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        {
+          "projects": ["migrator", "core", "core-worker", "gateway"],
+          "target": "build"
+        }
+      ],
+      "cache": false,
+      "options": {
+        "command": "jest -c apps/e2e/jest.e2e.config.cts --runInBand",
+        "env": {
+          "NODE_OPTIONS": "--experimental-vm-modules"
+        }
+      }
+    }
+  }
+}

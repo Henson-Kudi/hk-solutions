@@ -132,8 +132,9 @@ module.exports = {
       severity: 'error',
       comment:
         'Products never import core code. Use @hk/contracts/core-api and events.',
+      // Core's own apps, and e2e, the test of core's stack, may.
       from: {
-        path: '^(libs/products|apps/(?!core|core-worker|gateway|migrator)[^/]+)/',
+        path: '^(libs/products|apps/(?!core|core-worker|gateway|migrator|e2e)[^/]+)/',
       },
       to: { path: '^libs/core/' },
     },

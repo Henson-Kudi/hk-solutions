@@ -1,0 +1,85 @@
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+/**
+ * A stack of its own for the end-to-end test: its own Compose project, its
+ * own ports, throwaway keys, and volumes deleted at the end. A developer's
+ * stack (pnpm stack:up) keeps running beside it.
+ */
+const ROOT = resolve(__dirname, '../../..');
+const PROJECT = 'hk-e2e';
+
+/** The ports on 127.0.0.1, away from those of a developer's own stack. */
+export const PORTS = {
+  postgres: 54330,
+  redis: 63800,
+  objectStore: 9091,
+  gotenberg: 30101,
+  core: 3110,
+  worker: 3210,
+  gateway: 3310,
+} as const;
+
+const environment = (): NodeJS.ProcessEnv => ({
+  ...process.env,
+  HK_PG_PORT: String(PORTS.postgres),
+  HK_REDIS_PORT: String(PORTS.redis),
+  HK_S3_PORT: String(PORTS.objectStore),
+  HK_GOTENBERG_PORT: String(PORTS.gotenberg),
+  HK_CORE_PORT: String(PORTS.core),
+  HK_WORKER_PORT: String(PORTS.worker),
+  HK_GATEWAY_PORT: String(PORTS.gateway),
+});
+
+export interface Stack {
+  /** Where core's database is, as core's own role logs in to it. */
+  coreDatabaseUrl: string;
+  /** Stops it and deletes its data and keys. */
+  stop(): void;
+}
+
+const stack = (command: 'up' | 'down', envFile: string, extra: string[]) => {
+  const done = spawnSync(
+    process.execPath,
+    [
+      join(ROOT, 'tools/scripts/stack.mjs'),
+      command,
+      '--project',
+      PROJECT,
+      '--secrets',
+      envFile,
+      ...extra,
+    ],
+    { cwd: ROOT, env: environment(), stdio: 'inherit' },
+  );
+  if (done.status !== 0) {
+    throw new Error(`stack ${command} failed`);
+  }
+};
+
+/** Starts the stack from the apps already built (nx run e2e:e2e builds them first). */
+export const startStack = (): Stack => {
+  // Made by stack.mjs on the first "up", deleted with the stack.
+  const envFile = join(tmpdir(), `hk-e2e-${randomUUID()}.env`);
+  const stop = () => {
+    try {
+      stack('down', envFile, ['--volumes']);
+    } finally {
+      rmSync(envFile, { force: true });
+    }
+  };
+  try {
+    stack('up', envFile, ['--no-build']);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return {
+    // The local password Compose gives core's role (docker-compose.yml).
+    coreDatabaseUrl: `postgres://hk_core_app:local-core@127.0.0.1:${PORTS.postgres}/hk`, // gitleaks:allow (a local value, as in docker-compose.yml)
+    stop,
+  };
+};
