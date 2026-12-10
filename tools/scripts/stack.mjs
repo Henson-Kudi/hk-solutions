@@ -35,7 +35,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const COMPOSE = join(ROOT, 'deploy/compose/docker-compose.yml');
 const OVERRIDES = join(ROOT, 'deploy/compose/.env');
 const APPS = ['migrator', 'core', 'core-worker', 'gateway'];
-const INFRA = ['postgres', 'redis', 'objectstore', 'gotenberg'];
+const INFRA = ['postgres', 'redis', 'objectstore', 'gotenberg', 'mailpit'];
 /** What stack:down stops by default: the apps, and their own Redis. */
 const STACK_APPS = [
   'core',

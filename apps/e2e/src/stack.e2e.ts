@@ -2,9 +2,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
   CORE_ME_ROUTES,
+  codeVerified,
   myBusinesses,
   mySessions,
   sessionTokens,
+  signedUp,
 } from '@hk/contracts/core-api';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
@@ -27,12 +29,13 @@ import { PORTS, startStack, type Stack } from './stack';
  * with 402. This test builds that stack from the apps' images and checks
  * all three, over HTTP, as a client would.
  *
- * Signing up needs a code sent to the person, and the stack sends no
- * messages yet; opening a business has no route yet. Until they do, the
- * person and the business are made by core's own code, run here against
+ * The stack sends email, to its Mailpit (ADR 0083), so one person signs up
+ * by email through the gateway with the code Mailpit caught. It sends no
+ * SMS yet, and opening a business has no route yet, so the person with a
+ * phone and their business are made by core's own code, run here against
  * the stack's database as core's own role, the way the onboarding journey
  * does. Signing in goes through the gateway, as a client's would. Every
- * name, number and password is invented.
+ * name, number, address and password is invented.
  */
 
 const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
@@ -219,6 +222,69 @@ describe('the Compose stack (plan row 3.11)', () => {
         isOwner: true,
       }),
     ]);
+  });
+
+  /** The newest email Mailpit caught for an address: its subject and text. */
+  const lastEmailTo = async (
+    address: string,
+  ): Promise<{ subject: string; text: string }> => {
+    const query = encodeURIComponent(`to:"${address}"`);
+    // Sent before core answers, but give Mailpit a moment to file it.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const search = await fetch(
+        local(PORTS.mailpit, `/api/v1/search?query=${query}`),
+      );
+      const { messages } = (await search.json()) as {
+        messages: { ID: string }[];
+      };
+      const newest = messages[0];
+      if (newest) {
+        const message = await fetch(
+          local(PORTS.mailpit, `/api/v1/message/${newest.ID}`),
+        );
+        const { Subject, Text } = (await message.json()) as {
+          Subject: string;
+          Text: string;
+        };
+        return { subject: Subject, text: Text };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Mailpit caught no email for the address');
+  };
+
+  it('signs a person up by email through the gateway, with the code core emailed (ADR 0083)', async () => {
+    const email = `e2e-${randomUUID()}@example.com`;
+
+    const signUp = await postThrough(CORE_AUTH_ROUTES.signUp, {
+      name: 'Bea Mbarga',
+      email,
+      password: PASSWORD,
+      locale: 'en',
+    });
+    expect(signUp.status).toBe(201);
+    expect(signedUp.parse(await signUp.json()).codeSent).toMatchObject({
+      kind: 'email',
+      channel: 'email',
+    });
+
+    const sent = await lastEmailTo(email);
+    expect(sent.subject).toBe('HK: your verification code');
+    const code = /\b(\d{6})\b/.exec(sent.text)?.[1];
+    expect(code).toBeDefined();
+
+    const verified = await postThrough(CORE_AUTH_ROUTES.verifyCode, {
+      identifier: email,
+      code,
+    });
+    expect(verified.status).toBe(200);
+    expect(codeVerified.parse(await verified.json()).complete).toBe(true);
+
+    const signedIn = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
+      identifier: email,
+      password: PASSWORD,
+    });
+    expect(signedIn.status).toBe(200);
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

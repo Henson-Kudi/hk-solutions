@@ -217,3 +217,65 @@ export const acquireGotenberg = async (): Promise<
 /** True when a Gotenberg is configured or may be started. */
 export const gotenbergAvailable = (): boolean =>
   Boolean(process.env['HK_TEST_GOTENBERG_URL']) || containersEnabled();
+
+/**
+ * Mailpit: a mail catcher. It takes email over SMTP, keeps it, and shows it
+ * in a web page and an API, and delivers none (ADR 0083). Pinned by digest
+ * (v1.34.1).
+ */
+export const MAILPIT_IMAGE =
+  'axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d';
+const MAILPIT_SMTP_PORT = 1025;
+const MAILPIT_HTTP_PORT = 8025;
+
+/** A Mailpit to test against. */
+export interface StartedMailpit {
+  /** Where to send: "smtp://127.0.0.1:11025". Plain SMTP: Mailpit offers no TLS here. */
+  smtpUrl: string;
+  /** Its web page and API: "http://127.0.0.1:18025". */
+  apiUrl: string;
+  /** Stops and removes the container. A no-op for a server this helper did not start. */
+  stop(): Promise<void>;
+}
+
+/** Starts Mailpit in a container. Needs a running Docker daemon. */
+export const startMailpitContainer = async (
+  image = MAILPIT_IMAGE,
+): Promise<StartedMailpit> => {
+  const { GenericContainer, Wait } = await import('testcontainers');
+  const container = await new GenericContainer(image)
+    .withCommand(['--disable-version-check'])
+    .withExposedPorts(MAILPIT_SMTP_PORT, MAILPIT_HTTP_PORT)
+    .withWaitStrategy(
+      Wait.forHttp('/readyz', MAILPIT_HTTP_PORT).forStatusCode(200),
+    )
+    .start();
+  const host = container.getHost();
+  return {
+    smtpUrl: `smtp://${host}:${container.getMappedPort(MAILPIT_SMTP_PORT)}`,
+    apiUrl: `http://${host}:${container.getMappedPort(MAILPIT_HTTP_PORT)}`,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+};
+
+/**
+ * A Mailpit to test against: the one at HK_TEST_SMTP_URL and
+ * HK_TEST_MAILPIT_URL when both are set (see `pnpm infra:up`), otherwise a
+ * new container when HK_TEST_CONTAINERS=1, otherwise undefined, in which
+ * case the caller skips its tests.
+ */
+export const acquireMailpit = async (): Promise<StartedMailpit | undefined> => {
+  const smtpUrl = process.env['HK_TEST_SMTP_URL'];
+  const apiUrl = process.env['HK_TEST_MAILPIT_URL'];
+  if (smtpUrl && apiUrl)
+    return { smtpUrl, apiUrl, stop: async () => undefined };
+  return containersEnabled() ? startMailpitContainer() : undefined;
+};
+
+/** True when a Mailpit is configured or may be started. */
+export const mailpitAvailable = (): boolean =>
+  Boolean(
+    process.env['HK_TEST_SMTP_URL'] && process.env['HK_TEST_MAILPIT_URL'],
+  ) || containersEnabled();

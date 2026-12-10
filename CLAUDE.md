@@ -35,14 +35,14 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 
 ## Commands
 - docker compose -f deploy/compose/docker-compose.yml up -d      local Postgres, Redis, fake providers
-- pnpm infra:up / pnpm infra:down                                same stack, waits until healthy (Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790, S3-compatible object store on 127.0.0.1:9090, Gotenberg PDF service on 127.0.0.1:30100)
+- pnpm infra:up / pnpm infra:down                                same stack, waits until healthy (Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790, S3-compatible object store on 127.0.0.1:9090, Gotenberg PDF service on 127.0.0.1:30100, Mailpit mail catcher with SMTP on 127.0.0.1:11025 and its page on 127.0.0.1:18025)
 - pnpm verify:boundaries                                         self-test of the boundary rules; run after editing eslint.config.mjs, tools/eslint or .dependency-cruiser.cjs
 - nx run migrator:serve -- --services core,sales                run migrations (needs DATABASE_URL, as hk_migrator)
 - pnpm db:migrate                                                local database: create the roles, build apps/migrator and its image, run it (docs/adr/0063)
 - nx g @hk/tools:product <name>                                  new product
 - node tools/scripts/core-migration.mjs <name>                   write core's next migration from its table definitions (docs/adr/0062); read every line of it
 - nx run-many -t test --projects=tag:runtime:universal,tag:scope:contracts,tag:scope:country-pack,tag:layer:domain,tag:layer:application --configuration=hermes   universal-runtime tests
-- HK_TEST_REDIS_URL=redis://127.0.0.1:63790 HK_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54320/hk HK_TEST_S3_ENDPOINT=http://127.0.0.1:9090 HK_TEST_GOTENBERG_URL=http://127.0.0.1:30100 nx affected -t test   also runs the tests that need a real Redis, Postgres, object store or Gotenberg (after pnpm infra:up); CI always does
+- HK_TEST_REDIS_URL=redis://127.0.0.1:63790 HK_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54320/hk HK_TEST_S3_ENDPOINT=http://127.0.0.1:9090 HK_TEST_GOTENBERG_URL=http://127.0.0.1:30100 HK_TEST_SMTP_URL=smtp://127.0.0.1:11025 HK_TEST_MAILPIT_URL=http://127.0.0.1:18025 nx affected -t test   also runs the tests that need a real Redis, Postgres, object store, Gotenberg or Mailpit (after pnpm infra:up); CI always does
 - pnpm test:hermes                                              the line above plus a compile with the real Hermes compiler (docs/adr/0002)
 - pnpm stack:up / pnpm stack:down                              the whole stack in Docker (core :3100, worker :3200, gateway :3300), with its own Redis so tests can run beside it; down stops the apps only (--all everything, --volumes deletes data); secrets in gitignored deploy/compose/.env.local, made once
 - nx run e2e:e2e                                                end-to-end test of the Compose stack, on its own stack (project hk-e2e, its own ports)

@@ -289,6 +289,13 @@ const VIOLATIONS = [
     depcruise: 'vendor-sdk-only-in-adapter',
   },
   {
+    name: 'nodemailer outside the SMTP adapter',
+    file: 'libs/products/zzfix-a/nest/src/lib/bad-nodemailer.ts',
+    content: `import { createTransport } from 'nodemailer';\n\nexport const badMail = createTransport;\n`,
+    eslint: null,
+    depcruise: 'vendor-sdk-only-in-adapter',
+  },
+  {
     name: '@Global() decorator',
     file: 'libs/products/zzfix-a/nest/src/lib/bad-global.ts',
     content: `declare const Global: () => ClassDecorator;\n\n@Global()\nexport class BadGlobalModule {}\n`,

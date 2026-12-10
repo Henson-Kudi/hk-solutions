@@ -19,7 +19,7 @@ const KEY = {
 describe('what a deployment decides, handed to the parts', () => {
   const secret = randomBytes(40);
   const migrations: Migration[] = [{ name: '0001_first', sql: 'select 1' }];
-  const config = readCoreConfig({
+  const environment = {
     // Invented.
     DATABASE_URL: 'postgres://hk_core_app:spec-only@db.internal:5432/hk',
     IDENTITY_OTP_SECRET: secret.toString('base64'),
@@ -29,7 +29,8 @@ describe('what a deployment decides, handed to the parts', () => {
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
     BILLING_EXPIRY_MARGIN_HOURS: '36',
-  });
+  };
+  const config = readCoreConfig(environment);
 
   const settings = settingsFrom(config, migrations);
 
@@ -66,9 +67,22 @@ describe('what a deployment decides, handed to the parts', () => {
     });
   });
 
-  it('has no way to send a message yet', () => {
-    // No provider of SMS, email or WhatsApp is written.
+  it('sends no message when no SMTP server is set: SMS and WhatsApp have no provider yet', () => {
     expect(settings.senders).toEqual({});
+  });
+
+  it('sends email over SMTP when a server is set (ADR 0083)', () => {
+    const withSmtp = settingsFrom(
+      readCoreConfig({
+        ...environment,
+        SMTP_URL: 'smtp://mail.internal:587',
+        EMAIL_FROM: 'Zebra Books <no-reply@example.com>',
+      }),
+      migrations,
+    );
+
+    expect(Object.keys(withSmtp.senders)).toEqual(['email']);
+    expect(withSmtp.senders.email?.channel).toBe('email');
   });
 
   it("takes each of HK's billing settings from its own variable", () => {
