@@ -38,7 +38,10 @@ nobody has written:
 
 - **contacts, the catalog, documents**: their questions to the other services (`ContactChart`,
   `CatalogUsage`, `NumberingProfiles`, …) are only answered by stand-ins in tests;
-- **the audit trail**: only identity has the piece that writes to it; the other services do not;
+- **the audit trail of the other services**: identity writes to it (an account's own trail for
+  sign-ups and sign-ins, the business's for roles and memberships, ADR 0023); the chart, the
+  ledger, tenancy, billing and the rest do not have the piece that writes to it yet, and it is
+  owed before any deployment (ADR 0064);
 - **the rest of identity** (passkeys, invitations, the PIN), **tenancy's settings, the
   ledger's opening balances and reports, changes to a subscription, files**: they need no new
   answer, and join with their routes so that each is tested where it is first used.
