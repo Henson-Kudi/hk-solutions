@@ -11,6 +11,10 @@ const complete = {
   S3_BUCKET: 'hk-files',
   S3_REGION: 'eu-north-1',
   AUDIT_HEADS_BUCKET: 'hk-audit-heads',
+  BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
+  BILLING_RENEWAL_LEAD_DAYS: '7',
+  BILLING_CHARGE_VALID_DAYS: '7',
+  BILLING_EXPIRY_MARGIN_HOURS: '48',
 };
 
 const keysOf = (environment: Record<string, string | undefined>): string[] => {
@@ -39,6 +43,10 @@ describe("the worker's configuration", () => {
   it('names what is missing, and nothing else', () => {
     expect(keysOf({})).toEqual([
       'AUDIT_HEADS_BUCKET',
+      'BILLING_CHARGE_VALID_DAYS',
+      'BILLING_EXPIRY_MARGIN_HOURS',
+      'BILLING_PRICE_MOVE_NOTICE_DAYS',
+      'BILLING_RENEWAL_LEAD_DAYS',
       'DATABASE_URL',
       'REDIS_URL',
       'S3_BUCKET',
@@ -82,6 +90,19 @@ describe("the worker's configuration", () => {
     },
   );
 
+  it.each([
+    ['BILLING_RENEWAL_LEAD_DAYS', '-1'],
+    ['BILLING_CHARGE_VALID_DAYS', '7.5'],
+    ['BILLING_PRICE_MOVE_NOTICE_DAYS', '367'],
+    ['BILLING_EXPIRY_MARGIN_HOURS', 'two days'],
+    ['BILLING_EXPIRY_MARGIN_HOURS', '721'],
+  ])(
+    'refuses %s=%s: HK’s billing settings are whole numbers',
+    (name, value) => {
+      expect(keysOf({ ...complete, [name]: value })).toEqual([name]);
+    },
+  );
+
   it('takes TLS to Redis', () => {
     const tls = `rediss://:${PASSWORD}@redis.internal:6380`;
 
@@ -90,7 +111,7 @@ describe("the worker's configuration", () => {
     );
   });
 
-  it("becomes the settings of the parts: core's schema, a publish that may take 5 seconds, a cleanup every hour and an audit check every day", () => {
+  it("becomes the settings of the parts: core's schema, a publish that may take 5 seconds, a cleanup every hour, an audit check every day and renewals every 15 minutes", () => {
     const migrations = [{ name: '0001_first', sql: 'select 1' }];
 
     expect(settingsFrom(readWorkerConfig(complete), migrations)).toEqual({
@@ -105,6 +126,17 @@ describe("the worker's configuration", () => {
       auditCheck: {
         headsBucket: 'hk-audit-heads',
         intervalMs: 24 * 60 * 60 * 1000,
+      },
+      renewals: {
+        billingSettings: {
+          priceMoveNoticeDays: 30,
+          renewalLeadDays: 7,
+          chargeValidDays: 7,
+          expiryMarginHours: 48,
+        },
+        intervalMs: 15 * 60 * 1000,
+        batchSize: 100,
+        leaseMs: 60 * 60 * 1000,
       },
     });
   });

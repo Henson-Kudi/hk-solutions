@@ -293,6 +293,7 @@ describe('HK’s settings, as billing reads them', () => {
     priceMoveNoticeDays: 30,
     renewalLeadDays: 7,
     chargeValidDays: 5,
+    expiryMarginHours: 48,
   };
 
   it('gives billing’s own settings, and the grace from entitlements’ policy', async () => {
@@ -313,7 +314,7 @@ describe('HK’s settings, as billing reads them', () => {
     expect(await reader.policy()).toEqual({ ...SETTINGS, graceDays: 14 });
   });
 
-  it('keeps nothing but the three settings it was given', async () => {
+  it('keeps nothing but the four settings it was given', async () => {
     const made = world();
     const reader = createBillingPolicy({
       entitlements: made.service,
@@ -322,13 +323,15 @@ describe('HK’s settings, as billing reads them', () => {
     expect(await reader.policy()).toEqual({ ...SETTINGS, graceDays: 7 });
   });
 
-  it('refuses, when it is made, a setting that is not a whole number of days', () => {
+  it('refuses, when it is made, a setting that is not a whole number', () => {
     const made = world();
     for (const [field, value] of [
       ['priceMoveNoticeDays', -1],
       ['renewalLeadDays', 1.5],
       ['chargeValidDays', Number.NaN],
       ['chargeValidDays', '5'],
+      ['expiryMarginHours', -1],
+      ['expiryMarginHours', 0.5],
     ] as const) {
       let thrown: unknown = null;
       try {
@@ -356,6 +359,7 @@ describe('HK’s settings, as billing reads them', () => {
         priceMoveNoticeDays: 0,
         renewalLeadDays: 0,
         chargeValidDays: 0,
+        expiryMarginHours: 0,
       },
     });
     expect((await reader.policy()).renewalLeadDays).toBe(0);

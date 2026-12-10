@@ -21,6 +21,7 @@ const complete = {
   BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
+  BILLING_EXPIRY_MARGIN_HOURS: '48',
 };
 
 const issuesOf = (
@@ -72,6 +73,7 @@ describe("core's configuration", () => {
   it('names everything that is missing at once', () => {
     expect(keysOf({})).toEqual([
       'BILLING_CHARGE_VALID_DAYS',
+      'BILLING_EXPIRY_MARGIN_HOURS',
       'BILLING_PRICE_MOVE_NOTICE_DAYS',
       'BILLING_RENEWAL_LEAD_DAYS',
       'DATABASE_URL',
@@ -92,6 +94,15 @@ describe("core's configuration", () => {
       expect(keysOf({ ...complete, BILLING_CHARGE_VALID_DAYS: value })).toEqual(
         ['BILLING_CHARGE_VALID_DAYS'],
       );
+    },
+  );
+
+  it.each(['-1', '1.5', 'two days', '721'])(
+    'refuses %j as a number of hours',
+    (value) => {
+      expect(
+        keysOf({ ...complete, BILLING_EXPIRY_MARGIN_HOURS: value }),
+      ).toEqual(['BILLING_EXPIRY_MARGIN_HOURS']);
     },
   );
 

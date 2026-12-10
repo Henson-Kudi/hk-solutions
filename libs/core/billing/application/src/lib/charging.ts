@@ -1,8 +1,8 @@
 import {
-  RENEWAL_ERRORS,
   chargeAt,
   chargeExpiryOf,
   issueCharge,
+  nextRenewalCheck,
   planRenewal,
   renewalIssueAt,
   settleCharge,
@@ -90,7 +90,7 @@ export interface ChargingOptions {
    * When each business is next looked at by the renewals scheduler
    * (ADR 0077): every use case that changes a business notes it.
    */
-  renewals?: RenewalNotes;
+  renewals: RenewalNotes;
 }
 
 /** What one look of the renewals scheduler did (ADR 0077). */
@@ -254,6 +254,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     clock,
     newId,
     audit,
+    renewals,
   } = options;
 
   const bookOf = async (id: string): Promise<PriceBook> => {
@@ -408,6 +409,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     const counts = await usage.counts(scope);
 
     return unitOfWork.tenant(scope, async () => {
+      await renewals.noteDue(scope, now);
       const open = await charges.findOpenCharge();
       if (open && !(await expireIfDue(open, now))) return open;
 
@@ -440,98 +442,213 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
           );
         }
       }
-      const plan = valueOf(
-        planRenewal({
-          subscription,
-          trialEndsAt: stored.trialEndsAt,
-          paidAt: now,
-          held,
-          current,
-          usage: counts,
-          policy: settings,
-          timeZone: profile.timeZone,
-        }),
-      );
-      const book = plan.priceBook.id === held.id ? held : current;
-      const expiresAt = valueOf(
-        chargeExpiryOf({
-          kind,
-          issuedAt: now,
-          previousEndsAt,
-          periodEndsAt: null,
-          policy: settings,
-        }),
-      );
-      const issued = valueOf(
-        issueCharge({
-          id: newId(),
-          kind,
-          currency: book.currency,
-          amount: plan.quote.total,
-          credit: await credit.balance(book.currency),
-          collection,
-          issuedAt: now,
-          expiresAt,
-        }),
-      );
-      const charge: StoredCharge = {
-        charge: issued.charge,
-        terms: {
-          priceBookId: book.id,
-          priceBookVersion: book.version,
-          products: plan.subscription.products,
-          cycle: plan.subscription.cycle,
-          usage: counts,
-          quote: plan.quote,
-        },
-      };
-      await charges.insertCharge(charge);
-      if (Decimal.from(issued.charge.creditApplied).isPositive()) {
-        await credit.addEntry({
-          id: newId(),
-          currency: book.currency,
-          amount: Decimal.from(issued.charge.creditApplied)
-            .negated()
-            .toString(),
-          reason: 'credit_applied',
-          chargeId: issued.charge.id,
-          paymentId: null,
-          at: now,
-        });
-      }
-      // Covered by credit: what it gives is given now.
-      if (issued.charge.status === 'PAID') {
-        await give(
+      return (
+        await issueInside({
           scope,
           stored,
-          charge,
+          kind,
+          previousEndsAt,
+          collection,
           now,
-          book,
-          profile.timeZone,
-          settings.graceDays,
-        );
-      }
-      await audit?.record({
-        scope,
-        actorId: null,
-        action: 'create',
-        entityType: 'core.charge',
-        entityId: issued.charge.id,
-        details: { kind, collection, status: issued.charge.status },
-      });
-      return charge;
+          settings,
+          timeZone: profile.timeZone,
+          held,
+          current,
+          counts,
+        })
+      ).charge;
     });
+  };
+
+  /**
+   * Issues the charge for the next period, inside the business's unit of
+   * work: what `issuePeriodCharge` and `renewDue` both issue. Returns the
+   * subscription as it stands after, with its next period when credit paid
+   * the charge in full.
+   */
+  const issueInside = async (input: {
+    scope: BusinessScope;
+    stored: StoredSubscription;
+    kind: ChargeKind;
+    previousEndsAt: string | null;
+    collection: Collection;
+    now: string;
+    settings: Awaited<ReturnType<BillingPolicyReader['policy']>>;
+    timeZone: string;
+    held: PriceBook;
+    current: PriceBook;
+    counts: Awaited<ReturnType<UsageReader['counts']>>;
+  }): Promise<{ charge: StoredCharge; subscription: StoredSubscription }> => {
+    const {
+      scope,
+      stored,
+      kind,
+      previousEndsAt,
+      collection,
+      now,
+      settings,
+      timeZone,
+      held,
+      current,
+      counts,
+    } = input;
+    const { subscription } = stored;
+    const plan = valueOf(
+      planRenewal({
+        subscription,
+        trialEndsAt: stored.trialEndsAt,
+        paidAt: now,
+        held,
+        current,
+        usage: counts,
+        policy: settings,
+        timeZone,
+      }),
+    );
+    const book = plan.priceBook.id === held.id ? held : current;
+    const expiresAt = valueOf(
+      chargeExpiryOf({
+        kind,
+        issuedAt: now,
+        previousEndsAt,
+        periodEndsAt: null,
+        policy: settings,
+      }),
+    );
+    const issued = valueOf(
+      issueCharge({
+        id: newId(),
+        kind,
+        currency: book.currency,
+        amount: plan.quote.total,
+        credit: await credit.balance(book.currency),
+        collection,
+        issuedAt: now,
+        expiresAt,
+      }),
+    );
+    const charge: StoredCharge = {
+      charge: issued.charge,
+      terms: {
+        priceBookId: book.id,
+        priceBookVersion: book.version,
+        products: plan.subscription.products,
+        cycle: plan.subscription.cycle,
+        usage: counts,
+        quote: plan.quote,
+      },
+    };
+    await charges.insertCharge(charge);
+    if (Decimal.from(issued.charge.creditApplied).isPositive()) {
+      await credit.addEntry({
+        id: newId(),
+        currency: book.currency,
+        amount: Decimal.from(issued.charge.creditApplied).negated().toString(),
+        reason: 'credit_applied',
+        chargeId: issued.charge.id,
+        paymentId: null,
+        at: now,
+      });
+    }
+    // Covered by credit: what it gives is given now.
+    let saved = stored;
+    if (issued.charge.status === 'PAID') {
+      saved = await give(
+        scope,
+        stored,
+        charge,
+        now,
+        book,
+        timeZone,
+        settings.graceDays,
+      );
+    }
+    await audit?.record({
+      scope,
+      actorId: null,
+      action: 'create',
+      entityType: 'core.charge',
+      entityId: issued.charge.id,
+      details: { kind, collection, status: issued.charge.status },
+    });
+    return { charge, subscription: saved };
   };
 
   return {
     issuePeriodCharge,
 
-    renewDue: async () => {
-      throw failure(
-        RENEWAL_ERRORS.NOT_IMPLEMENTED,
-        'Renewals are not built yet.',
-        'invariant',
+    renewDue: async ({ note }) => {
+      const scope = { tenantId: note.tenantId, businessId: note.businessId };
+      const settings = await policy.policy();
+      const now = clock.now();
+      const found = await unitOfWork.tenant(scope, () =>
+        subscriptions.getSubscription(),
       );
+      if (!found) {
+        const rescheduled = await unitOfWork.tenant(scope, () =>
+          renewals.reschedule(note, null),
+        );
+        return { expired: [], issued: null, nextDueAt: null, rescheduled };
+      }
+      const profile = await profileOf(scope);
+      const held = await bookOf(found.subscription.priceBookId);
+      const current = await currentBook(profile.country, scope.tenantId);
+      const counts = await usage.counts(scope);
+      const rules = {
+        graceDays: settings.graceDays,
+        renewalLeadDays: settings.renewalLeadDays,
+        expiryMarginHours: settings.expiryMarginHours,
+      };
+      return unitOfWork.tenant(scope, async () => {
+        let stored = (await subscriptions.getSubscription()) ?? found;
+        const open = [
+          await charges.findOpenCharge(),
+          await charges.findOpenAddition(),
+        ].filter((each): each is StoredCharge => each !== null);
+        const factsOf = (charged: readonly StoredCharge[]) => ({
+          period: stored.subscription.period,
+          cancelled: stored.subscription.cancelled,
+          openCharges: charged.map(({ charge }) => ({
+            id: charge.id,
+            kind: charge.kind,
+            expiresAt: charge.expiresAt,
+          })),
+          now,
+          policy: rules,
+        });
+        const check = valueOf(nextRenewalCheck(factsOf(open)));
+        const expired: StoredCharge[] = [];
+        for (const each of open) {
+          if (!check.expire.includes(each.charge.id)) continue;
+          const done = await expireIfDue(each, now);
+          if (done) expired.push(done);
+        }
+        let left = open.filter(
+          (each) => !check.expire.includes(each.charge.id),
+        );
+        let issued: StoredCharge | null = null;
+        if (check.issueRenewal && stored.subscription.period) {
+          const made = await issueInside({
+            scope,
+            stored,
+            kind: 'renewal',
+            previousEndsAt: stored.subscription.period.endsAt,
+            collection: 'manual',
+            now,
+            settings,
+            timeZone: profile.timeZone,
+            held,
+            current,
+            counts,
+          });
+          issued = made.charge;
+          stored = made.subscription;
+          if (issued.charge.status === 'OPEN') left = [...left, issued];
+        }
+        const next = valueOf(nextRenewalCheck(factsOf(left)));
+        const rescheduled = await renewals.reschedule(note, next.nextAt);
+        return { expired, issued, nextDueAt: next.nextAt, rescheduled };
+      });
     },
 
     confirmPayment: async (input) => {
@@ -587,6 +704,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
       // Who was to start the payment of a charge for a period that was replaced.
       const replaced: { collection: Collection | null } = { collection: null };
       const confirmed = await unitOfWork.tenant(scope, async () => {
+        await renewals.noteDue(scope, clock.now());
         const stored = await subscriptions.getSubscription();
         const paid = await charges.findCharge(input.chargeId);
         if (!stored || !paid) {

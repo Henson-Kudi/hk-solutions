@@ -46,6 +46,7 @@ export interface CoreSettings {
     priceMoveNoticeDays: number;
     renewalLeadDays: number;
     chargeValidDays: number;
+    expiryMarginHours: number;
   };
 }
 
@@ -69,6 +70,7 @@ export const settingsFrom = (
     priceMoveNoticeDays: config.BILLING_PRICE_MOVE_NOTICE_DAYS,
     renewalLeadDays: config.BILLING_RENEWAL_LEAD_DAYS,
     chargeValidDays: config.BILLING_CHARGE_VALID_DAYS,
+    expiryMarginHours: config.BILLING_EXPIRY_MARGIN_HOURS,
   },
 });
 

@@ -8,6 +8,7 @@ import {
   integer,
   json,
   numeric,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -330,10 +331,56 @@ export const billingTables = (schema: PgSchema) => {
     ],
   );
 
-  return { priceBooks, subscriptions, charges, creditEntries, payments };
+  /**
+   * When HK's renewals scheduler is next to look at each business
+   * (ADR 0077). NOT tenant-scoped, on purpose, like `file_cleanups`
+   * (ADR 0074): every other billing row is behind row-level security, so
+   * core's worker could not otherwise find the businesses that are due. It
+   * holds the least that says where to look and when: no amount, no
+   * product, no status. It is written in the same tenant transaction as the
+   * billing change it goes with, and only for that business. The
+   * business's own rows, read inside it, decide what is done.
+   */
+  const renewals = schema.table(
+    'billing_renewals',
+    {
+      tenantId: uuid('tenant_id').notNull(),
+      businessId: uuid('business_id').notNull(),
+      /** When to look at it; moved to the lease's end while a worker holds it. */
+      dueAt: timestamp('due_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** Moves on with every note, take and look (ADR 0077). */
+      revision: integer('revision').notNull().default(1),
+      createdAt: timestamp('created_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({
+        name: 'billing_renewals_pk',
+        columns: [table.tenantId, table.businessId],
+      }),
+      index('billing_renewals_due_idx').on(table.dueAt, table.businessId),
+      check('billing_renewals_revision', sql`${table.revision} >= 1`),
+    ],
+  );
+
+  return {
+    priceBooks,
+    subscriptions,
+    charges,
+    creditEntries,
+    payments,
+    renewals,
+  };
 };
 
 export type BillingTables = ReturnType<typeof billingTables>;
 
-/** The billing table outside row-level security, on purpose, and the only one. */
-export const BILLING_GLOBAL_TABLES = ['billing_price_books'] as const;
+/** The billing tables outside row-level security, on purpose, and the only ones. */
+export const BILLING_GLOBAL_TABLES = [
+  'billing_price_books',
+  'billing_renewals',
+] as const;

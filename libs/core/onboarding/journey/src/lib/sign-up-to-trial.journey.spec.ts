@@ -289,6 +289,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         priceMoveNoticeDays: 30,
         renewalLeadDays: 7,
         chargeValidDays: 7,
+        expiryMarginHours: 48,
       },
     });
     ({

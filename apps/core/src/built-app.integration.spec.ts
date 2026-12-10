@@ -192,6 +192,7 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
       BILLING_RENEWAL_LEAD_DAYS: '7',
       BILLING_CHARGE_VALID_DAYS: '7',
+      BILLING_EXPIRY_MARGIN_HOURS: '48',
     };
   }, 120_000);
 

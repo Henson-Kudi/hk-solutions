@@ -89,7 +89,7 @@ export interface ChangesOptions {
    * When each business is next looked at by the renewals scheduler
    * (ADR 0077): every use case that changes a business notes it.
    */
-  renewals?: RenewalNotes;
+  renewals: RenewalNotes;
 }
 
 /** What a change did. */
@@ -240,6 +240,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
     clock,
     newId,
     audit,
+    renewals,
   } = options;
   const chargePorts = { charges, credit, newId };
 
@@ -319,6 +320,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
     }
     const now = clock.now();
     const done = await unitOfWork.tenant(scope, async () => {
+      await renewals.noteDue(scope, now);
       await input.first?.();
       const saved = input.save
         ? await input.save()
@@ -452,6 +454,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
         }),
       );
       const done = await unitOfWork.tenant(scope, async () => {
+        await renewals.noteDue(scope, now);
         const open = await charges.findOpenAddition();
         if (open) await cancelStoredCharge(chargePorts, open, now);
         const issued = valueOf(

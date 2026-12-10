@@ -6,6 +6,8 @@ import {
 } from '@hk/platform/config';
 import { z } from 'zod';
 
+const days = (): z.ZodType<number, string> => env.integer({ min: 0, max: 366 });
+
 const schema = z
   .object({
     ...serviceEnv,
@@ -30,6 +32,16 @@ const schema = z
      * the worker checks nothing until it is.
      */
     AUDIT_HEADS_BUCKET: env.text(),
+    /**
+     * HK's own billing settings, the same as core's (ADR 0077): the
+     * renewals scheduler issues and expires what core's use cases do. No
+     * default: what a customer is charged and when is decided, not assumed.
+     */
+    BILLING_PRICE_MOVE_NOTICE_DAYS: days(),
+    BILLING_RENEWAL_LEAD_DAYS: days(),
+    BILLING_CHARGE_VALID_DAYS: days(),
+    /** Hours after a charge's expiry before the scheduler expires it, up to 30 days. */
+    BILLING_EXPIRY_MARGIN_HOURS: env.integer({ min: 0, max: 720 }),
   })
   .superRefine((config, context) => {
     const id = config.S3_ACCESS_KEY_ID !== undefined;

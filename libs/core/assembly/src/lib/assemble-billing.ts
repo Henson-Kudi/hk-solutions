@@ -1,0 +1,153 @@
+import {
+  createBilling,
+  createCharging,
+  createUsageReader,
+  type BillingOptions,
+  type BillingService,
+  type ChargingOptions,
+  type ChargingService,
+  type UsageReader,
+} from '@hk/core/billing/application';
+import {
+  PgChargeRepository,
+  PgCreditLedger,
+  PgPaymentLog,
+  PgPriceBookStore,
+  PgRenewalNotes,
+  PgSubscriptionRepository,
+  createPgBillingUnitOfWork,
+} from '@hk/core/billing/infra-pg';
+import {
+  createBillingEntitlements,
+  createBillingPolicy,
+  createEntitlements,
+  type BillingSettings,
+  type EntitlementsService,
+} from '@hk/core/entitlements/application';
+import {
+  PgClaimRepository,
+  PgPolicyStore,
+  createPgEntitlementsUnitOfWork,
+} from '@hk/core/entitlements/infra-pg';
+import { createMemberCounts } from '@hk/core/identity/application';
+import {
+  PgMembershipRepository,
+  createPgAccessUnitOfWork,
+} from '@hk/core/identity/infra-pg';
+import type { CoreTables } from '@hk/core/schema';
+import {
+  createBusinessProfiles,
+  createLocationCounts,
+} from '@hk/core/tenancy/application';
+import {
+  PgBranchRepository,
+  PgBusinessRepository,
+  PgWarehouseRepository,
+  createPgTenancyUnitOfWork,
+} from '@hk/core/tenancy/infra-pg';
+import type { PackRegistry } from '@hk/country-packs/kernel';
+import type { Database } from '@hk/platform/db';
+import type { Clock } from '@hk/platform/universal';
+
+export interface AssembleBillingOptions {
+  /** The database object every other service of core uses too. */
+  database: Database;
+  tables: CoreTables;
+  /** The countries this deployment serves: a business's time zone and currencies. */
+  packs: PackRegistry;
+  clock: Clock;
+  /** Makes ids: a UUID v7 generator. */
+  newId: () => string;
+  /** HK's own billing settings. */
+  billingSettings: BillingSettings;
+  /** Entitlements, when core has made them already; made here otherwise. */
+  entitlements?: EntitlementsService;
+}
+
+export interface CoreBilling {
+  billing: BillingService;
+  charging: ChargingService;
+  /** What a business uses of what billing counts. */
+  usage: UsageReader;
+  parts: { billing: BillingOptions; charging: ChargingOptions };
+}
+
+/**
+ * Billing, put together over PostgreSQL, with what it asks the other
+ * services of core behind its ports (ADR 0057): entitlements for trials,
+ * claims and the grace, tenancy for a business's country and time zone,
+ * and what a business uses counted by the services that hold it: identity
+ * its users, tenancy its places (ADR 0060).
+ *
+ * Core uses it, and so does core's worker for renewals (ADR 0077), which
+ * needs billing and nothing else of core.
+ */
+export const assembleBilling = (
+  options: AssembleBillingOptions,
+): CoreBilling => {
+  const { database, tables, packs, clock, newId } = options;
+  // Billing reads the time as text.
+  const now = { now: (): string => clock.now().toISOString() };
+
+  const entitlementsStorage = {
+    claims: new PgClaimRepository(tables),
+    policies: new PgPolicyStore(tables),
+    unitOfWork: createPgEntitlementsUnitOfWork(database),
+  };
+  const entitlements =
+    options.entitlements ??
+    createEntitlements({ ...entitlementsStorage, clock: now, newId });
+
+  const businesses = new PgBusinessRepository(tables);
+  const business = createBusinessProfiles({ businesses, packs });
+  const usage = createUsageReader([
+    createMemberCounts({
+      memberships: new PgMembershipRepository(tables),
+      unitOfWork: createPgAccessUnitOfWork(database),
+    }),
+    createLocationCounts({
+      branches: new PgBranchRepository(tables),
+      warehouses: new PgWarehouseRepository(tables),
+      unitOfWork: createPgTenancyUnitOfWork(database),
+    }),
+  ]);
+  const forBilling = createBillingEntitlements({
+    entitlements,
+    ...entitlementsStorage,
+  });
+  const storage = {
+    priceBooks: new PgPriceBookStore(tables),
+    subscriptions: new PgSubscriptionRepository(tables),
+    unitOfWork: createPgBillingUnitOfWork(database),
+    renewals: new PgRenewalNotes(tables.renewals, database),
+  };
+  const billingParts: BillingOptions = {
+    ...storage,
+    profiles: business,
+    usage,
+    trials: forBilling,
+    clock: now,
+    newId,
+  };
+  const chargingParts: ChargingOptions = {
+    ...storage,
+    charges: new PgChargeRepository(tables),
+    credit: new PgCreditLedger(tables),
+    payments: new PgPaymentLog(tables, newId),
+    claims: forBilling,
+    profiles: business,
+    usage,
+    policy: createBillingPolicy({
+      entitlements,
+      settings: options.billingSettings,
+    }),
+    clock: now,
+    newId,
+  };
+  return {
+    billing: createBilling(billingParts),
+    charging: createCharging(chargingParts),
+    usage,
+    parts: { billing: billingParts, charging: chargingParts },
+  };
+};

@@ -175,6 +175,10 @@ describe('the built worker', () => {
           expect.objectContaining({ key: 'S3_BUCKET' }),
           expect.objectContaining({ key: 'S3_REGION' }),
           expect.objectContaining({ key: 'AUDIT_HEADS_BUCKET' }),
+          expect.objectContaining({ key: 'BILLING_PRICE_MOVE_NOTICE_DAYS' }),
+          expect.objectContaining({ key: 'BILLING_RENEWAL_LEAD_DAYS' }),
+          expect.objectContaining({ key: 'BILLING_CHARGE_VALID_DAYS' }),
+          expect.objectContaining({ key: 'BILLING_EXPIRY_MARGIN_HOURS' }),
         ],
       }),
     ]);
@@ -214,6 +218,10 @@ describeWithBoth('the built worker on PostgreSQL and Redis', () => {
       S3_ACCESS_KEY_ID: 'spec',
       S3_SECRET_ACCESS_KEY: 'spec-only', // gitleaks:allow (made up for the tests)
       AUDIT_HEADS_BUCKET: 'hk-audit-heads',
+      BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
+      BILLING_RENEWAL_LEAD_DAYS: '7',
+      BILLING_CHARGE_VALID_DAYS: '7',
+      BILLING_EXPIRY_MARGIN_HOURS: '48',
     };
   }, 120_000);
 

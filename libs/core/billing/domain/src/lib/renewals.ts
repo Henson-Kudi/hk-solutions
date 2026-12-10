@@ -1,4 +1,4 @@
-import { DomainError, type Result } from '@hk/platform/universal';
+import { DomainError, err, ok, type Result } from '@hk/platform/universal';
 import type { ChargeKind } from './charges';
 import type { Period } from './subscriptions';
 
@@ -64,18 +64,67 @@ export interface RenewalCheck {
   nextAt: string | null;
 }
 
-const notImplemented = (): never => {
-  throw new DomainError(
-    RENEWAL_ERRORS.NOT_IMPLEMENTED,
-    'Renewals are not built yet.',
-    { kind: 'invariant' },
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+const invalid = <T>(field: string): Result<T> =>
+  err(
+    new DomainError(RENEWAL_ERRORS.FIELD_INVALID, 'A field is not valid.', {
+      kind: 'validation',
+      details: { field, reason: 'invalid' },
+    }),
   );
+
+const timeOf = (value: unknown): number | null => {
+  if (typeof value !== 'string') return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
 };
+
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
 /**
  * What the scheduler does for a business now, and when it looks again.
  * Refused with BILLING_FIELD_INVALID, naming the field, when an instant is
  * not one, or the days or hours are not whole numbers from 0.
  */
-export const nextRenewalCheck = (_facts: RenewalFacts): Result<RenewalCheck> =>
-  notImplemented();
+export const nextRenewalCheck = (facts: RenewalFacts): Result<RenewalCheck> => {
+  const now = timeOf(facts.now);
+  if (now === null) return invalid('now');
+  const { policy } = facts;
+  for (const field of [
+    'graceDays',
+    'renewalLeadDays',
+    'expiryMarginHours',
+  ] as const) {
+    if (!isWhole(policy[field])) return invalid(field);
+  }
+  const end = facts.period ? timeOf(facts.period.endsAt) : null;
+  if (facts.period && end === null) return invalid('period');
+  const margin = policy.expiryMarginHours * HOUR_MS;
+  const open: { id: string; kind: string; until: number }[] = [];
+  for (const charge of facts.openCharges) {
+    const expires = timeOf(charge.expiresAt);
+    if (expires === null) return invalid('openCharges');
+    open.push({ id: charge.id, kind: charge.kind, until: expires + margin });
+  }
+  const expire = open.filter((charge) => now >= charge.until);
+  const left = open.filter((charge) => now < charge.until);
+  const times = left.map((charge) => charge.until);
+  let issueRenewal = false;
+  const periodChargeOpen = left.some((charge) => charge.kind !== 'addition');
+  if (end !== null && !facts.cancelled && !periodChargeOpen) {
+    const issueAt = end - policy.renewalLeadDays * DAY_MS;
+    const graceEnds = end + policy.graceDays * DAY_MS;
+    if (now < issueAt) times.push(issueAt);
+    else if (now < graceEnds) issueRenewal = true;
+  }
+  if (issueRenewal) times.push(now);
+  const next = times.length > 0 ? Math.min(...times) : null;
+  return ok({
+    expire: expire.map((charge) => charge.id),
+    issueRenewal,
+    nextAt: next === null ? null : new Date(next).toISOString(),
+  });
+};

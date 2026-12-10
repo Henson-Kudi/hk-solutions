@@ -295,6 +295,7 @@ export interface BillingPolicyReader {
     priceMoveNoticeDays: number;
     renewalLeadDays: number;
     chargeValidDays: number;
+    expiryMarginHours: number;
   }>;
 }
 

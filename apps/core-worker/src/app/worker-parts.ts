@@ -20,7 +20,13 @@ import {
 } from '@hk/core/audit/infra-pg';
 import { S3HeadVault } from '@hk/core/audit/infra-s3';
 import { createPgIdentityCleanup } from '@hk/core/identity/infra-pg';
-import { systemClock } from '@hk/platform/universal';
+import { assembleBilling } from '@hk/core/assembly';
+import { PgRenewalNotes } from '@hk/core/billing/infra-pg';
+import type { BillingSettings } from '@hk/core/entitlements/application';
+import { aePack } from '@hk/country-packs/ae';
+import { cmPack } from '@hk/country-packs/cm';
+import { createPackRegistry } from '@hk/country-packs/kernel';
+import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
 import { CORE_SCHEMA, coreTables, type CoreTables } from '@hk/core/schema';
 import {
   createDatabase,
@@ -42,6 +48,7 @@ import { createChainCheckRunner } from '../audit/chain-check-runner';
 import { createSweeper, type CleanupJob } from '../cleanup/sweeper';
 import { guardedPublish } from '../outbox/guarded-publish';
 import { createRelayRunner } from '../outbox/relay-runner';
+import { createRenewalsRunner } from '../renewals/renewals-runner';
 import type { WorkerConfig } from './config';
 
 /** How the worker names itself: in the log, and to PostgreSQL and Redis. */
@@ -73,6 +80,22 @@ export interface WorkerSettings {
    * configuration; left out only by a test that is not about it.
    */
   auditCheck?: AuditCheckSettings;
+  /**
+   * The renewals scheduler (ADR 0077). Always set from the configuration;
+   * left out only by a test that is not about it.
+   */
+  renewals?: RenewalsSettings;
+}
+
+export interface RenewalsSettings {
+  /** HK's own billing settings, the same as core's. */
+  billingSettings: BillingSettings;
+  /** How long from the end of one pass to the start of the next. */
+  intervalMs: number;
+  /** How many businesses are taken at a time. */
+  batchSize: number;
+  /** How long a business taken is kept from other workers. */
+  leaseMs: number;
 }
 
 export interface AuditCheckSettings {
@@ -120,6 +143,17 @@ export const settingsFrom = (
   auditCheck: {
     headsBucket: config.AUDIT_HEADS_BUCKET,
     intervalMs: 24 * 60 * 60 * 1000,
+  },
+  renewals: {
+    billingSettings: {
+      priceMoveNoticeDays: config.BILLING_PRICE_MOVE_NOTICE_DAYS,
+      renewalLeadDays: config.BILLING_RENEWAL_LEAD_DAYS,
+      chargeValidDays: config.BILLING_CHARGE_VALID_DAYS,
+      expiryMarginHours: config.BILLING_EXPIRY_MARGIN_HOURS,
+    },
+    intervalMs: 15 * 60 * 1000,
+    batchSize: 100,
+    leaseMs: 60 * 60 * 1000,
   },
 });
 
@@ -198,7 +232,10 @@ export interface WorkerParts {
  *   (ADR 0073);
  * - the check of the audit chains: once a day, it checks every chain
  *   against the head it saved last, and saves the new head where nobody
- *   can change it (ADR 0075).
+ *   can change it (ADR 0075);
+ * - renewals: every 15 minutes, it looks at each business whose
+ *   subscription is due, issues its renewal charge when the lead days
+ *   begin, and expires a charge left unpaid past its margin (ADR 0077).
  */
 export const createWorkerParts = (
   settings: WorkerSettings,
@@ -277,6 +314,28 @@ export const createWorkerParts = (
           retryMs: settings.schemaRetryMs,
         });
 
+  const renewals =
+    settings.renewals === undefined
+      ? undefined
+      : createRenewalsRunner({
+          notes: new PgRenewalNotes(tables.renewals, database),
+          charging: assembleBilling({
+            database,
+            tables,
+            packs: createPackRegistry([cmPack, aePack]),
+            clock: systemClock,
+            newId: createUuidV7Generator(),
+            billingSettings: settings.renewals.billingSettings,
+          }).charging,
+          clock: systemClock,
+          schemaReady: () => migrations.check(),
+          logger,
+          intervalMs: settings.renewals.intervalMs,
+          retryMs: settings.schemaRetryMs,
+          batchSize: settings.renewals.batchSize,
+          leaseMs: settings.renewals.leaseMs,
+        });
+
   // Nothing is sent to a worker, so ready says only whether it can work.
   // What an orchestrator restarts it on is /health/live.
   const health = new HealthRegistry({
@@ -305,10 +364,16 @@ export const createWorkerParts = (
       runner.start();
       sweeper.start();
       auditCheck?.start();
+      renewals?.start();
     },
     close: async () => {
       // The work first: it uses the connections.
-      await Promise.all([runner.stop(), sweeper.stop(), auditCheck?.stop()]);
+      await Promise.all([
+        runner.stop(),
+        sweeper.stop(),
+        auditCheck?.stop(),
+        renewals?.stop(),
+      ]);
       await publisher.close();
       await closeRedis(redis);
       await database.close();
