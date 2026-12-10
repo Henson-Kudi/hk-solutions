@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
   CORE_ME_ROUTES,
+  myBusinesses,
   mySessions,
   sessionTokens,
 } from '@hk/contracts/core-api';
@@ -204,6 +205,20 @@ describe('the Compose stack (plan row 3.11)', () => {
     expect(sessions.find((session) => session.current)?.id).toBe(
       tokens.sessionId,
     );
+
+    // The person's businesses: the one opened above, theirs.
+    const theirs = await through(`/v1${CORE_ME_ROUTES.businesses}`, {
+      authorization: `Bearer ${tokens.accessToken}`,
+    });
+    expect(theirs.status).toBe(200);
+    expect(myBusinesses.parse(await theirs.json()).businesses).toEqual([
+      expect.objectContaining({
+        businessId,
+        name: 'Ada Boutique',
+        status: 'ACTIVE',
+        isOwner: true,
+      }),
+    ]);
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

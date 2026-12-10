@@ -2,7 +2,7 @@ import type { StoredSubscription } from '@hk/core/billing/application';
 import { ONBOARDING_ERRORS } from '@hk/core/onboarding/domain';
 import type { Actor } from '@hk/core/tenancy/application';
 import type { Business } from '@hk/core/tenancy/domain';
-import { isDomainError } from '@hk/platform/universal';
+import { DomainError, isDomainError } from '@hk/platform/universal';
 import {
   ONBOARDING_USE_CASES,
   createOnboarding,
@@ -492,5 +492,193 @@ describe('where a business is', () => {
       (await made.onboarding.getProgress({ scope: SHOP, actor: owner }))
         .complete,
     ).toBe(true);
+  });
+});
+
+describe("a person's businesses", () => {
+  const person = id(0xa1);
+  const scopeOf = (n: number): BusinessScope => ({
+    tenantId: id(0xf000 + n),
+    businessId: id(0xb000 + n),
+  });
+
+  /** Stand-ins for identity and tenancy, holding three businesses. */
+  const lister = (
+    rows: {
+      n: number;
+      name: string;
+      status: Business['status'];
+      isOwner: boolean;
+      roleKey: string | null;
+      /** The membership ends between the list and the question. */
+      endsMidway?: boolean;
+    }[],
+  ) =>
+    createOnboarding({
+      access: {
+        listBusinesses: async () => rows.map(({ n }) => scopeOf(n)),
+        authorize: async ({ businessId }: { businessId: string }) => {
+          const row = rows.find(
+            ({ n }) => scopeOf(n).businessId === businessId,
+          );
+          if (!row || row.endsMidway) {
+            throw new DomainError('IDENTITY_ACCESS_DENIED', 'No.', {
+              kind: 'forbidden',
+            });
+          }
+          return {
+            ...scopeOf(row.n),
+            isOwner: row.isOwner,
+            roleKey: row.roleKey,
+            permissions: [],
+            branchIds: null,
+          };
+        },
+      },
+      businesses: {
+        openBusiness: async ({
+          scope,
+          actor,
+        }: {
+          scope: BusinessScope;
+          actor: Actor;
+        }) => {
+          const row = rows.find(
+            ({ n }) => scopeOf(n).businessId === scope.businessId,
+          );
+          if (!row) throw new Error('unknown business');
+          if (row.status === 'SETUP' && !actor.isOwner) {
+            throw new DomainError('TENANCY_BUSINESS_IN_SETUP', 'Not yet.', {
+              kind: 'forbidden',
+            });
+          }
+          return {
+            id: scope.businessId,
+            tenantId: scope.tenantId,
+            name: row.name,
+            country: 'CM',
+            currency: 'XAF',
+            status: row.status,
+          } as unknown as Business;
+        },
+      },
+    } as unknown as OnboardingOptions);
+
+  it('lists the ones the person can enter, by name, with what they are there', async () => {
+    const onboarding = lister([
+      {
+        n: 1,
+        name: 'Zed Hardware',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: 'cashier',
+      },
+      {
+        n: 2,
+        name: 'Ada Boutique',
+        status: 'SETUP',
+        isOwner: true,
+        roleKey: 'owner',
+      },
+      {
+        n: 3,
+        name: 'Mid Bakery',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: null,
+      },
+    ]);
+
+    const listed = await onboarding.listMyBusinesses({ userId: person });
+
+    expect(listed).toEqual([
+      {
+        ...scopeOf(2),
+        name: 'Ada Boutique',
+        country: 'CM',
+        currency: 'XAF',
+        status: 'SETUP',
+        isOwner: true,
+        roleKey: 'owner',
+      },
+      {
+        ...scopeOf(3),
+        name: 'Mid Bakery',
+        country: 'CM',
+        currency: 'XAF',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: null,
+      },
+      {
+        ...scopeOf(1),
+        name: 'Zed Hardware',
+        country: 'CM',
+        currency: 'XAF',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: 'cashier',
+      },
+    ]);
+  });
+
+  it('leaves out a business being set up by someone else (Henson, 2026-12-11)', async () => {
+    const onboarding = lister([
+      {
+        n: 1,
+        name: 'Their Shop',
+        status: 'SETUP',
+        isOwner: false,
+        roleKey: 'manager',
+      },
+      {
+        n: 2,
+        name: 'Open Shop',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: 'manager',
+      },
+    ]);
+
+    const listed = await onboarding.listMyBusinesses({ userId: person });
+
+    expect(listed.map(({ name }) => name)).toEqual(['Open Shop']);
+  });
+
+  it('leaves out a membership that ends while the list is made', async () => {
+    const onboarding = lister([
+      {
+        n: 1,
+        name: 'Gone',
+        status: 'ACTIVE',
+        isOwner: false,
+        roleKey: null,
+        endsMidway: true,
+      },
+      { n: 2, name: 'Kept', status: 'ACTIVE', isOwner: true, roleKey: 'owner' },
+    ]);
+
+    const listed = await onboarding.listMyBusinesses({ userId: person });
+
+    expect(listed.map(({ name }) => name)).toEqual(['Kept']);
+  });
+
+  it('is empty for a person in no business', async () => {
+    expect(await lister([]).listMyBusinesses({ userId: person })).toEqual([]);
+  });
+
+  it('fails, rather than hide a business, when something else goes wrong', async () => {
+    const onboarding = createOnboarding({
+      access: {
+        listBusinesses: async () => [scopeOf(1)],
+        authorize: async () => {
+          throw new Error('database unreachable');
+        },
+      },
+    } as unknown as OnboardingOptions);
+
+    await expect(
+      onboarding.listMyBusinesses({ userId: person }),
+    ).rejects.toThrow('database unreachable');
   });
 });

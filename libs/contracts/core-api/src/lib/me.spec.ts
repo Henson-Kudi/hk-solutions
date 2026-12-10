@@ -3,6 +3,7 @@ import {
   CORE_ME_ROUTES,
   ME_PREFIX,
   changePasswordRequest,
+  myBusinesses,
   mySessions,
   passwordCodeRequest,
   sessionsEnded,
@@ -73,5 +74,38 @@ describe('the answers', () => {
   it('say how many sessions ended', () => {
     expect(sessionsEnded.parse({ ended: 2 })).toEqual({ ended: 2 });
     expect(sessionsEnded.safeParse({ ended: -1 }).success).toBe(false);
+  });
+});
+
+describe("a person's businesses", () => {
+  const entry = {
+    businessId: '018f2c3a-7b1e-7000-8000-0000000000a1',
+    tenantId: '018f2c3a-7b1e-7000-8000-00000000000a',
+    name: 'Ada Boutique',
+    country: 'CM',
+    currency: 'XAF',
+    status: 'SETUP',
+    isOwner: true,
+    roleKey: 'owner',
+  };
+
+  it('show what a business switcher needs', () => {
+    expect(myBusinesses.parse({ businesses: [entry] })).toEqual({
+      businesses: [entry],
+    });
+    expect(
+      myBusinesses.parse({ businesses: [{ ...entry, roleKey: null }] }),
+    ).toBeDefined();
+  });
+
+  it.each([
+    ['a status that does not exist', { status: 'CLOSED' }],
+    ['a country that is not a code', { country: 'Cameroon' }],
+    ['a currency that is not a code', { currency: 'FCFA' }],
+    ['no owner flag', { isOwner: undefined }],
+  ])('refuse %s', (_case, change) => {
+    expect(
+      myBusinesses.safeParse({ businesses: [{ ...entry, ...change }] }).success,
+    ).toBe(false);
   });
 });

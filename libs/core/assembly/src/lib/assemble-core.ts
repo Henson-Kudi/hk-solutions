@@ -314,6 +314,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   const onboarding = createOnboarding({
+    access,
     businesses,
     chart,
     ledger,

@@ -1,10 +1,12 @@
 import {
   WAIT_REFUSALS,
   codeChannel,
+  myBusiness,
   signInWithPasswordRequest,
 } from '@hk/contracts/core-api';
 import { CHANNELS } from '@hk/core/comms/domain';
 import { IDENTITY_ERRORS, PASSWORD_RULES } from '@hk/core/identity/domain';
+import { BUSINESS_STATUSES } from '@hk/core/tenancy/domain';
 
 /**
  * The contract of /auth (@hk/contracts/core-api) cannot import core, so
@@ -13,6 +15,12 @@ import { IDENTITY_ERRORS, PASSWORD_RULES } from '@hk/core/identity/domain';
 describe('the contract of signing up and signing in, against core', () => {
   it('knows the channels core sends codes on', () => {
     expect([...codeChannel.options].sort()).toEqual([...CHANNELS].sort());
+  });
+
+  it('knows the statuses a business has', () => {
+    expect([...myBusiness.shape.status.options].sort()).toEqual(
+      [...BUSINESS_STATUSES].sort(),
+    );
   });
 
   it('names refusals core has', () => {
