@@ -2,6 +2,7 @@ import {
   BILLING_STAFF_PERMISSIONS,
   additionChargeConformance,
   chargeRepositoryConformance,
+  chargeStatusGuardConformance,
   createBilling,
   createChanges,
   createCharging,
@@ -19,6 +20,7 @@ import {
   type Actor,
   type BillingStorageSubject,
   type BusinessScope,
+  type ChargeRepository,
   type StaffActor,
 } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
@@ -424,6 +426,10 @@ describeWithPostgres('billing on PostgreSQL', () => {
     ]) {
       it(testCase.name, () => testCase.run(storage));
     }
+    // ⚑ Tests first (ADR 0077): the guard comes with the implementation.
+    for (const testCase of chargeStatusGuardConformance) {
+      it.failing(testCase.name, () => testCase.run(storage));
+    }
   });
 
   describe('the use cases', () => {
@@ -615,6 +621,199 @@ describeWithPostgres('billing on PostgreSQL', () => {
         ),
       ).toBe('0');
     });
+  });
+
+  describe('an expiry and a payment that meet', () => {
+    /**
+     * The storage, with two reads held until both have read, or two
+     * seconds have passed: so that both see the charge open, as two
+     * requests at the same moment can. Armed only for the race itself.
+     */
+    const meeting = () => {
+      const holds = { findCharge: 0, findOpenCharge: 0 };
+      const calls = { findCharge: 0, findOpenCharge: 0 };
+      let arrived = 0;
+      let release = (): void => undefined;
+      const met = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const wait = async (): Promise<void> => {
+        arrived += 1;
+        if (arrived === 2) release();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          met,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 2000);
+          }),
+        ]);
+        clearTimeout(timer);
+      };
+      const held = async <T>(
+        name: keyof typeof holds,
+        read: () => Promise<T>,
+      ): Promise<T> => {
+        const found = await read();
+        calls[name] += 1;
+        if (calls[name] === holds[name]) await wait();
+        return found;
+      };
+      const base = storage.charges;
+      const charges: ChargeRepository = {
+        insertCharge: (stored) => base.insertCharge(stored),
+        findCharge: (chargeId) =>
+          held('findCharge', () => base.findCharge(chargeId)),
+        findOpenCharge: () =>
+          held('findOpenCharge', () => base.findOpenCharge()),
+        findOpenAddition: () => base.findOpenAddition(),
+        saveCharge: (charge, was) => base.saveCharge(charge, was),
+        listCharges: () => base.listCharges(),
+      };
+      return {
+        storage: { ...storage, charges },
+        /** Holds the nth call of each read, counted from now. */
+        arm: (nth: Readonly<Record<keyof typeof holds, number>>) => {
+          Object.assign(holds, nth);
+          calls.findCharge = 0;
+          calls.findOpenCharge = 0;
+        },
+        disarm: () => {
+          holds.findCharge = 0;
+          holds.findOpenCharge = 0;
+        },
+      };
+    };
+
+    /**
+     * Sales at 15 000 francs a month. A payment of the wrong amount left
+     * 5 000 francs of credit; the trial and its grace ended unpaid, and the
+     * owner asked to restart on 21 April at 10:00. The restart charge used
+     * the credit: 10 000 is due, until 28 April at 10:00.
+     */
+    const restarted = async () => {
+      const meet = meeting();
+      const services = servicesOver(meet.storage);
+      const { billing, charging, clock } = services;
+      await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
+      await billing.startSubscription({
+        scope: SHOP,
+        actor: owner,
+        products: ['sales'],
+        cycle: 'monthly',
+      });
+      clock.set('2026-03-20T10:00:00.000Z');
+      const first = await charging.issuePeriodCharge({ scope: SHOP });
+      await charging.confirmPayment({
+        scope: SHOP,
+        chargeId: first.charge.id,
+        paymentId: 'pay-0',
+        amount: '5000',
+        currency: 'XAF',
+        receivedAt: '2026-03-20T10:00:00.000Z',
+      });
+      clock.set('2026-04-21T10:00:00.000Z');
+      const restart = await charging.issuePeriodCharge({ scope: SHOP });
+      expect(restart.charge).toMatchObject({
+        kind: 'restart',
+        creditApplied: '5000',
+        due: '10000',
+        expiresAt: '2026-04-28T10:00:00.000Z',
+      });
+      clock.set('2026-04-28T11:00:00.000Z');
+      return { ...services, meet, restart };
+    };
+
+    /** Both at once, each read held until the other has read; then whoever was refused tries again. */
+    const race = async (
+      made: Awaited<ReturnType<typeof restarted>>,
+      receivedAt: string,
+    ) => {
+      const { charging, meet, restart } = made;
+      const confirm = () =>
+        outcomeOf(
+          charging.confirmPayment({
+            scope: SHOP,
+            chargeId: restart.charge.id,
+            paymentId: 'pay-1',
+            amount: '10000',
+            currency: 'XAF',
+            receivedAt,
+          }),
+          (done) => `confirmed: ${done.record.outcome}`,
+        );
+      const sweep = () =>
+        outcomeOf(charging.sweepCharges({ scope: SHOP }), (swept) =>
+          swept ? `swept: ${swept.charge.status}` : 'nothing to sweep',
+        );
+      // The confirmation reads the charge a second time in the unit of work that settles it.
+      meet.arm({ findCharge: 2, findOpenCharge: 1 });
+      const first = await Promise.all([confirm(), sweep()]);
+      meet.disarm();
+      // core/payments sends a refused confirmation again; the scheduler looks again.
+      const again = [
+        first[0] === 'BILLING_CHANGED_MEANWHILE' ? await confirm() : first[0],
+        first[1] === 'BILLING_CHANGED_MEANWHILE' ? await sweep() : first[1],
+      ];
+      const account = await charging.getAccount({ scope: SHOP, actor: owner });
+      return {
+        first,
+        again,
+        status: account.charges.find(
+          ({ charge }) => charge.id === restart.charge.id,
+        )?.charge.status,
+        period: account.subscription?.subscription.period ?? null,
+        credit: account.credit,
+        returned: account.creditEntries.filter(
+          (entry) =>
+            entry.reason === 'credit_returned' &&
+            entry.chargeId === restart.charge.id,
+        ).length,
+      };
+    };
+
+    it.failing(
+      'count once when the money came in time: the charge is paid, or its credit returned, never both',
+      async () => {
+        const made = await restarted();
+        const after = await race(made, '2026-04-28T09:00:00.000Z');
+        for (const outcome of [...after.first, ...after.again]) {
+          expect(outcome).not.toMatch(/^failed/);
+        }
+        if (after.status === 'PAID') {
+          // The payment came first: the period is given, and the credit stays used.
+          expect(after.again).toEqual(['confirmed: paid', 'nothing to sweep']);
+          expect(after.period).not.toBeNull();
+          expect(after.returned).toBe(0);
+          expect(after.credit).toEqual({});
+        } else {
+          // The expiry came first: its credit is returned once, and the payment becomes credit.
+          expect(after.again).toEqual([
+            'confirmed: credited',
+            'swept: EXPIRED',
+          ]);
+          expect(after.status).toBe('EXPIRED');
+          expect(after.period).toBeNull();
+          expect(after.returned).toBe(1);
+          expect(after.credit).toEqual({ XAF: '15000' });
+        }
+      },
+    );
+
+    it.failing(
+      'give a charge’s credit back once when the money came late',
+      async () => {
+        const made = await restarted();
+        const after = await race(made, '2026-04-28T10:30:00.000Z');
+        for (const outcome of [...after.first, ...after.again]) {
+          expect(outcome).not.toMatch(/^failed/);
+        }
+        expect(after.status).toBe('EXPIRED');
+        expect(after.period).toBeNull();
+        expect(after.returned).toBe(1);
+        // 5 000 given back, and the 10 000 paid.
+        expect(after.credit).toEqual({ XAF: '15000' });
+      },
+    );
   });
 
   describe('the tables', () => {

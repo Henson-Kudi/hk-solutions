@@ -37,6 +37,7 @@ import type {
   SubscriptionRepository,
   TrialStarter,
   UsageReader,
+  RenewalNotes,
 } from './ports';
 
 /**
@@ -84,6 +85,11 @@ export interface ChangesOptions {
   /** Makes charge and credit-line ids: a UUID v7 generator in production. */
   newId: () => string;
   audit?: BillingAudit;
+  /**
+   * When each business is next looked at by the renewals scheduler
+   * (ADR 0077): every use case that changes a business notes it.
+   */
+  renewals?: RenewalNotes;
 }
 
 /** What a change did. */

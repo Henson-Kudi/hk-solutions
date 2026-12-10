@@ -1,4 +1,5 @@
 import {
+  RENEWAL_ERRORS,
   chargeAt,
   chargeExpiryOf,
   issueCharge,
@@ -32,6 +33,8 @@ import type {
   PaymentLog,
   PaymentRecord,
   PriceBookStore,
+  RenewalNote,
+  RenewalNotes,
   StoredCharge,
   StoredSubscription,
   SubscriptionClaims,
@@ -54,6 +57,7 @@ export const CHARGING_USE_CASES = {
   },
   confirmPayment: { name: 'core.billing.confirm_payment', offline: false },
   sweepCharges: { name: 'core.billing.sweep_charges', offline: false },
+  renewDue: { name: 'core.billing.renew_due', offline: false },
   getAccount: { name: 'core.billing.get_account', offline: false },
 } as const;
 
@@ -82,6 +86,23 @@ export interface ChargingOptions {
   /** Makes charge and credit-line ids: a UUID v7 generator in production. */
   newId: () => string;
   audit?: BillingAudit;
+  /**
+   * When each business is next looked at by the renewals scheduler
+   * (ADR 0077): every use case that changes a business notes it.
+   */
+  renewals?: RenewalNotes;
+}
+
+/** What one look of the renewals scheduler did (ADR 0077). */
+export interface RenewalOutcome {
+  /** The open charges it expired, their credit given back. */
+  expired: readonly StoredCharge[];
+  /** The renewal charge it issued, if it issued one. */
+  issued: StoredCharge | null;
+  /** When the business is next to be looked at; null when nothing is coming. */
+  nextDueAt: string | null;
+  /** False when the note was changed while it looked: it is kept, and looked at again. */
+  rescheduled: boolean;
 }
 
 /** What a confirmed payment did. */
@@ -179,6 +200,27 @@ export interface ChargingService {
    */
   sweepCharges(input: { scope: BusinessScope }): Promise<StoredCharge | null>;
 
+  /**
+   * HK's renewals scheduler looks at a business it took a note of
+   * (ADR 0077). Reads the price books, the usage and the business's time
+   * zone first, then, in one unit of work of the business:
+   *
+   * - expires each open charge whose expiry, and the margin after it, have
+   *   passed, as `nextRenewalCheck` says, and gives back the credit it had
+   *   used;
+   * - issues the renewal charge when `nextRenewalCheck` says so, as
+   *   `issuePeriodCharge` issues it, `manual` until core/payments: paid at
+   *   once, with its period given, when credit covers it;
+   * - issues nothing else: a restart after the grace, and the first charge
+   *   of a trial, are the owner's to ask for;
+   * - saves the note's next time, or removes it, unless the note changed
+   *   meanwhile.
+   *
+   * Should anything fail, nothing it did is kept, and the note stays due
+   * when its lease ends.
+   */
+  renewDue(input: { note: RenewalNote }): Promise<RenewalOutcome>;
+
   /** What the business owes and has. Needs `billing:view`. */
   getAccount(input: {
     scope: BusinessScope;
@@ -263,7 +305,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
   ): Promise<StoredCharge | null> => {
     const stands = valueOf(chargeAt({ charge: stored.charge, now }));
     if (stands.charge.status === stored.charge.status) return null;
-    await charges.saveCharge(stands.charge);
+    await charges.saveCharge(stands.charge, stored.charge.status);
     if (Decimal.from(stands.creditReturned).isPositive()) {
       await credit.addEntry({
         id: newId(),
@@ -484,6 +526,14 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
   return {
     issuePeriodCharge,
 
+    renewDue: async () => {
+      throw failure(
+        RENEWAL_ERRORS.NOT_IMPLEMENTED,
+        'Renewals are not built yet.',
+        'invariant',
+      );
+    },
+
     confirmPayment: async (input) => {
       const { scope } = input;
       const profile = await profileOf(scope);
@@ -556,7 +606,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
             },
           }),
         );
-        await charges.saveCharge(settlement.charge);
+        await charges.saveCharge(settlement.charge, paid.charge.status);
         let subscription = stored;
         const { period } = stored.subscription;
         if (
