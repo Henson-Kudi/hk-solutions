@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+/**
+ * The whole local stack, in Docker (plan row 3.11): PostgreSQL, Redis, the
+ * object store and Gotenberg, the migrator, then core, its worker and the
+ * gateway.
+ *
+ *   pnpm stack:up                 builds the apps, then starts everything
+ *   pnpm stack:down               stops it all, and keeps the data
+ *   pnpm stack:down --volumes     stops it all, and deletes the data
+ *
+ * The apps' secrets are written once to deploy/compose/.env.local, which is
+ * gitignored: the gateway's signing key, its public half for core, and the
+ * key of the one-time codes. They are kept, so that a restart signs nobody
+ * out. Delete the file to have new ones made.
+ *
+ * Options, for the end-to-end test: --project <name> runs a separate stack;
+ * --secrets <path> keeps its secrets elsewhere (not --env-file, which Node
+ * itself takes, wherever it is on the command line); --no-build uses the apps
+ * already built. Ports come from the environment (HK_GATEWAY_PORT and the
+ * rest, see docker-compose.yml).
+ */
+import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const COMPOSE = join(ROOT, 'deploy/compose/docker-compose.yml');
+const OVERRIDES = join(ROOT, 'deploy/compose/.env');
+const APPS = ['migrator', 'core', 'core-worker', 'gateway'];
+const INFRA = ['postgres', 'redis', 'objectstore', 'gotenberg'];
+
+const usage = () => {
+  console.error(
+    'Usage: node tools/scripts/stack.mjs up|down [--project <name>] [--secrets <path>] [--no-build] [--volumes]',
+  );
+  process.exit(2);
+};
+
+const [command, ...rest] = process.argv.slice(2);
+if (command !== 'up' && command !== 'down') usage();
+const options = {
+  project: 'hk-solutions',
+  envFile: null,
+  build: true,
+  volumes: false,
+};
+for (let i = 0; i < rest.length; i += 1) {
+  const flag = rest[i];
+  if (flag === '--project') options.project = rest[(i += 1)];
+  else if (flag === '--secrets') options.envFile = resolve(rest[(i += 1)]);
+  else if (flag === '--no-build') options.build = false;
+  else if (flag === '--volumes') options.volumes = true;
+  else usage();
+}
+const envFile = options.envFile ?? join(ROOT, 'deploy/compose/.env.local');
+
+/** Runs a command in the repository, showing its output; stops here if it fails. */
+const run = (program, args) => {
+  const done = spawnSync(program, args, { cwd: ROOT, stdio: 'inherit' });
+  if (done.status !== 0) {
+    console.error(`stack: ${program} ${args[0]} failed`);
+    process.exit(done.status ?? 1);
+  }
+};
+
+/** A value in a Compose env file, as it is: nothing in it is expanded. */
+const literal = (value) => `'${value}'`;
+
+/** Writes the apps' secrets, once. The gateway signs with the private key; core holds the public one. */
+const ensureSecrets = () => {
+  if (existsSync(envFile)) return;
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  });
+  const use = {
+    kid: `gateway-local-${randomUUID()}`,
+    alg: 'ES256',
+    use: 'sig',
+  };
+  const signing = { ...privateKey.export({ format: 'jwk' }), ...use };
+  const trusted = {
+    gateway: [{ ...publicKey.export({ format: 'jwk' }), ...use }],
+  };
+  writeFileSync(
+    envFile,
+    [
+      '# Written by pnpm stack:up for this machine only. Never commit it.',
+      '# Delete it to have new keys made: everyone is then signed out.',
+      `HK_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(signing))}`,
+      `HK_CORE_TRUSTED_KEYS=${literal(JSON.stringify(trusted))}`,
+      `HK_OTP_SECRET=${literal(randomBytes(32).toString('base64'))}`,
+      '',
+    ].join('\n'),
+    { mode: 0o600 },
+  );
+  console.log(`stack: new keys written to ${envFile}`);
+};
+
+const compose = (args) => [
+  'compose',
+  '-f',
+  COMPOSE,
+  '-p',
+  options.project,
+  // A developer's own overrides (ports, passwords) first, then the secrets.
+  ...(existsSync(OVERRIDES) ? ['--env-file', OVERRIDES] : []),
+  ...(existsSync(envFile) ? ['--env-file', envFile] : []),
+  '--profile',
+  'apps',
+  ...args,
+];
+
+if (command === 'up') {
+  ensureSecrets();
+  if (options.build) {
+    // Nx through Node itself: no shell, on Windows either.
+    run(process.execPath, [
+      join(ROOT, 'node_modules/nx/bin/nx.js'),
+      'run-many',
+      '-t',
+      'build',
+      '-p',
+      ...APPS,
+    ]);
+  }
+  run('docker', compose(['up', '-d', '--wait', ...INFRA]));
+  // On its own: "up --wait" counts a container that has ended as a failure.
+  run('docker', compose(['run', '--rm', '--build', 'migrator']));
+  run(
+    'docker',
+    compose([
+      'up',
+      '-d',
+      '--build',
+      '--wait',
+      '--no-deps',
+      'core',
+      'core-worker',
+      'gateway',
+    ]),
+  );
+  console.log(
+    `stack: ready. The gateway is on http://127.0.0.1:${process.env.HK_GATEWAY_PORT ?? '3300'}`,
+  );
+} else {
+  run('docker', compose(['down', ...(options.volumes ? ['-v'] : [])]));
+}

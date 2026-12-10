@@ -139,10 +139,57 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: 'false' # keeps this job read-only
 
+  # The whole stack in Docker, and the row 3.11 end-to-end test: every
+  # service ready, and the gateway's 402 for a product not taken. It builds
+  # four images, so a change that cannot alter the stack skips it (docs and
+  # the like); every push to main runs it.
+  e2e:
+    name: compose e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to see which files the pull request changes
+
+      - name: Does this change touch the stack?
+        id: scope
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" \
+            | grep -qE '^(apps|libs|deploy|tools/scripts)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig\.base\.json|jest\.preset\.js)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the stack is built from changed: skipped."
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+      - if: steps.scope.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the apps, start the stack, and run the end-to-end test
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm nx run e2e:e2e
+
   pr-checks:
     name: pr-checks
     if: always()
-    needs: [verify, boundaries, secrets]
+    needs: [verify, boundaries, secrets, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -151,10 +198,13 @@ jobs:
           echo "verify:     $VERIFY"
           echo "boundaries: $BOUNDARIES"
           echo "secrets:    $SECRETS"
+          echo "e2e:        $E2E"
           test "$VERIFY" = "success"
           test "$BOUNDARIES" = "success"
           test "$SECRETS" = "success"
+          test "$E2E" = "success"
         env:
           VERIFY: ${{ needs.verify.result }}
           BOUNDARIES: ${{ needs.boundaries.result }}
           SECRETS: ${{ needs.secrets.result }}
+          E2E: ${{ needs.e2e.result }}
