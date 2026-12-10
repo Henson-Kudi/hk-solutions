@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { GATEWAY_SCOPES } from '@hk/contracts/core-api';
+import { GATEWAY_FORWARD_SCOPE, GATEWAY_SCOPES } from '@hk/contracts/core-api';
 import {
   createFakeEmailSender,
   createFakeSmsSender,
@@ -113,7 +113,8 @@ export const startTestServer = async (
       sales: [salesKeys.publicJwk],
     },
     serviceScopes: {
-      gateway: Object.values(GATEWAY_SCOPES),
+      // As core-parts lists them for the gateway.
+      gateway: [...Object.values(GATEWAY_SCOPES), GATEWAY_FORWARD_SCOPE],
       sales: [PROBE_SCOPE],
     },
     senders: { sms, email: createFakeEmailSender() },

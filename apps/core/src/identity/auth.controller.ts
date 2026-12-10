@@ -1,0 +1,149 @@
+import {
+  CORE_AUTH_ROUTES,
+  GATEWAY_FORWARD_SCOPE,
+  codeRequest,
+  refreshRequest,
+  resetPasswordRequest,
+  signInWithCodeRequest,
+  signInWithPasswordRequest,
+  signUpRequest,
+  verifyCodeRequest,
+  type CodeRequest,
+  type CodeSent,
+  type CodeVerified,
+  type RefreshRequest,
+  type ResetPasswordRequest,
+  type SessionTokens,
+  type SignInWithCodeRequest,
+  type SignInWithPasswordRequest,
+  type SignUpRequest,
+  type SignedUp,
+  type VerifyCodeRequest,
+} from '@hk/contracts/core-api';
+import type { Core } from '@hk/core/assembly';
+import { RequireScope } from '@hk/platform/internal-auth';
+import { IdempotencyExempt, ZodValidationPipe } from '@hk/platform/nest';
+import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
+import { CORE } from '../app/tokens';
+
+/*
+ * Why none of these takes an Idempotency-Key (ADR 0079). Storing an answer
+ * would store the tokens in it, and each is safe to repeat as it is.
+ */
+const ONE_USE_CODE =
+  'the code works once: a repeat is refused and changes nothing';
+const SENDS_A_CODE =
+  'a repeat sends at most another code, and core limits how often one is sent';
+const GIVES_TOKENS =
+  'the answer holds tokens, which are never stored; a repeat starts another session or is refused';
+
+/**
+ * Signing up and signing in (@hk/contracts/core-api, ADR 0080): the routes
+ * of a person with no session yet.
+ *
+ * Only the gateway reaches them, forwarding a client's request with a
+ * service token of its own (ADR 0079): the token says the gateway sent it,
+ * not who the person is. The person is who the body says, and each use case
+ * checks the code or password that proves it.
+ */
+@Controller()
+@RequireScope(GATEWAY_FORWARD_SCOPE)
+export class AuthController {
+  constructor(@Inject(CORE) private readonly core: Core) {}
+
+  /** Makes an account and sends a code to its phone number, or its email. */
+  @Post(CORE_AUTH_ROUTES.signUp)
+  @HttpCode(201)
+  @IdempotencyExempt(
+    'a repeat replaces a sign-up nobody verified, or is refused for one that was; it sends at most another code',
+  )
+  signUp(
+    @Body(new ZodValidationPipe(signUpRequest)) input: SignUpRequest,
+  ): Promise<SignedUp> {
+    return this.core.accounts.signUp(input);
+  }
+
+  /** Proves the person holds the phone number or email. */
+  @Post(CORE_AUTH_ROUTES.verifyCode)
+  @HttpCode(200)
+  @IdempotencyExempt(ONE_USE_CODE)
+  verifyCode(
+    @Body(new ZodValidationPipe(verifyCodeRequest)) input: VerifyCodeRequest,
+  ): Promise<CodeVerified> {
+    return this.core.accounts.verifyCode(input);
+  }
+
+  /** Sends the sign-up code again. */
+  @Post(CORE_AUTH_ROUTES.resendCode)
+  @HttpCode(200)
+  @IdempotencyExempt(SENDS_A_CODE)
+  resendCode(
+    @Body(new ZodValidationPipe(codeRequest)) input: CodeRequest,
+  ): Promise<CodeSent> {
+    return this.core.accounts.resendCode(input);
+  }
+
+  @Post(CORE_AUTH_ROUTES.signInWithPassword)
+  @HttpCode(200)
+  @IdempotencyExempt(GIVES_TOKENS)
+  signInWithPassword(
+    @Body(new ZodValidationPipe(signInWithPasswordRequest))
+    input: SignInWithPasswordRequest,
+  ): Promise<SessionTokens> {
+    return this.core.sessions.signInWithPassword(input);
+  }
+
+  /** Sends a code to sign in with. */
+  @Post(CORE_AUTH_ROUTES.requestSignInCode)
+  @HttpCode(200)
+  @IdempotencyExempt(SENDS_A_CODE)
+  requestSignInCode(
+    @Body(new ZodValidationPipe(codeRequest)) input: CodeRequest,
+  ): Promise<CodeSent> {
+    return this.core.sessions.requestSignInCode(input);
+  }
+
+  @Post(CORE_AUTH_ROUTES.signInWithCode)
+  @HttpCode(200)
+  @IdempotencyExempt(GIVES_TOKENS)
+  signInWithCode(
+    @Body(new ZodValidationPipe(signInWithCodeRequest))
+    input: SignInWithCodeRequest,
+  ): Promise<SessionTokens> {
+    return this.core.sessions.signInWithCode(input);
+  }
+
+  /**
+   * A new pair of tokens for the refresh token. A refresh token used twice
+   * ends the session, as it would if it had been stolen.
+   */
+  @Post(CORE_AUTH_ROUTES.refresh)
+  @HttpCode(200)
+  @IdempotencyExempt(GIVES_TOKENS)
+  refresh(
+    @Body(new ZodValidationPipe(refreshRequest)) input: RefreshRequest,
+  ): Promise<SessionTokens> {
+    return this.core.sessions.refresh(input);
+  }
+
+  /** Sends a code to reset the password with. */
+  @Post(CORE_AUTH_ROUTES.requestPasswordReset)
+  @HttpCode(200)
+  @IdempotencyExempt(SENDS_A_CODE)
+  requestPasswordReset(
+    @Body(new ZodValidationPipe(codeRequest)) input: CodeRequest,
+  ): Promise<CodeSent> {
+    return this.core.accounts.requestPasswordReset(input);
+  }
+
+  /** Sets a new password, given the code. Every session of the person ends. */
+  @Post(CORE_AUTH_ROUTES.resetPassword)
+  @HttpCode(204)
+  @IdempotencyExempt(ONE_USE_CODE)
+  async resetPassword(
+    @Body(new ZodValidationPipe(resetPasswordRequest))
+    input: ResetPasswordRequest,
+  ): Promise<void> {
+    await this.core.accounts.resetPassword(input);
+  }
+}

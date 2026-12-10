@@ -1,5 +1,6 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import { z } from 'zod';
+import { AUTH_PREFIX } from './identity';
 
 /**
  * What the gateway asks core, for each request it lets through (plan
@@ -103,9 +104,12 @@ export interface CorePublicRoute {
 /**
  * The prefixes of core's own public routes, which the gateway forwards to
  * core. A `business` one is for any business, whatever products it has.
- * None yet: a prefix is added here with core's first route under it.
+ * A prefix is added here with core's first route under it.
  */
-export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [];
+export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
+  // Signing up and signing in (ADR 0080).
+  { prefix: AUTH_PREFIX, kind: 'public' },
+];
 
 /**
  * May this request go through? One question for the five things the

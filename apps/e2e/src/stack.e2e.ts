@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { CORE_AUTH_ROUTES, sessionTokens } from '@hk/contracts/core-api';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
@@ -20,14 +21,16 @@ import { PORTS, startStack, type Stack } from './stack';
  * with 402. This test builds that stack from the apps' images and checks
  * all three, over HTTP, as a client would.
  *
- * Core's public routes for signing up and opening a business come with the
- * next part of the row. Until then, the person and the business are made by
- * core's own code, run here against the stack's database as core's own
- * role, the way the onboarding journey does. Every name, number and
- * password is invented.
+ * Signing up needs a code sent to the person, and the stack sends no
+ * messages yet; opening a business has no route yet. Until they do, the
+ * person and the business are made by core's own code, run here against
+ * the stack's database as core's own role, the way the onboarding journey
+ * does. Signing in goes through the gateway, as a client's would. Every
+ * name, number and password is invented.
  */
 
 const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
+const WRONG_PASSWORD = 'Lantern58-amber'; // gitleaks:allow (made up for the tests)
 const PHONE = '+237600000199';
 
 const local = (port: number, path: string): string =>
@@ -162,6 +165,40 @@ describe('the Compose stack (plan row 3.11)', () => {
     // Sales service to send it to.
     expect(await passed.json()).toMatchObject({
       code: 'GATEWAY_SERVICE_NOT_DEPLOYED',
+    });
+  });
+
+  const postThrough = (path: string, body: object) =>
+    fetch(local(PORTS.gateway, `/v1${path}`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('signs a person in through the gateway, with no session yet, and the session works (ADR 0080)', async () => {
+    const signedIn = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
+      identifier: PHONE,
+      password: PASSWORD,
+      deviceName: 'e2e',
+    });
+    expect(signedIn.status).toBe(200);
+    const tokens = sessionTokens.parse(await signedIn.json());
+
+    const passed = await through('/v1/sales/invoices', {
+      authorization: `Bearer ${tokens.accessToken}`,
+      'x-business-id': businessId,
+    });
+    expect(passed.status).toBe(503);
+  });
+
+  it('answers a wrong password through the gateway with 401, as core gave it', async () => {
+    const refused = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
+      identifier: PHONE,
+      password: WRONG_PASSWORD,
+    });
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({
+      code: 'IDENTITY_CREDENTIALS_INVALID',
     });
   });
 
