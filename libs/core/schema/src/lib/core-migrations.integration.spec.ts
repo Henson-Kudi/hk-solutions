@@ -220,6 +220,21 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
       ).toBe('allowed');
     });
 
+    it('may add to the list of audit chains, and not change or empty it', async () => {
+      const table = 'core.audit_chains';
+      expect(
+        await refusal(
+          migrated,
+          `insert into ${table} (tenant_id, business_id) values (gen_random_uuid(), gen_random_uuid())`,
+        ),
+      ).toBe('allowed');
+      expect(
+        await refusal(migrated, `update ${table} set created_at = now()`),
+      ).toBe(DENIED);
+      expect(await refusal(migrated, `delete from ${table}`)).toBe(DENIED);
+      expect(await refusal(migrated, `truncate ${table}`)).toBe(DENIED);
+    });
+
     it('may read which migrations were applied, and not change that', async () => {
       const history = `core.${MIGRATIONS_TABLE}`;
       expect(await refusal(migrated, `select name from ${history}`)).toBe(

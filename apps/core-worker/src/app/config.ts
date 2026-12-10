@@ -24,6 +24,12 @@ const schema = z
      */
     S3_ACCESS_KEY_ID: env.text().optional(),
     S3_SECRET_ACCESS_KEY: env.text().optional(),
+    /**
+     * The bucket the head of every audit chain is saved in (ADR 0075), in
+     * the same region and service as S3_BUCKET. Made with Object Lock on;
+     * the worker checks nothing until it is.
+     */
+    AUDIT_HEADS_BUCKET: env.text(),
   })
   .superRefine((config, context) => {
     const id = config.S3_ACCESS_KEY_ID !== undefined;

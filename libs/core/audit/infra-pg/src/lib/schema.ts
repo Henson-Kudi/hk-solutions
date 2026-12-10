@@ -4,9 +4,11 @@ import {
   bigint,
   check,
   jsonb,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
+  uuid,
   type PgSchema,
 } from 'drizzle-orm/pg-core';
 
@@ -75,3 +77,40 @@ export const auditEventsTable = (schema: PgSchema) =>
   );
 
 export type AuditEventsTable = ReturnType<typeof auditEventsTable>;
+
+/**
+ * Every business that has an audit chain, so that core's worker can find
+ * the chains to check (ADR 0075).
+ *
+ *   export const auditChains = auditChainsTable(core);
+ *
+ * Needs Henson's line-by-line review, like every table definition that
+ * becomes a migration.
+ *
+ * THIS TABLE IS NOT TENANT-SCOPED, ON PURPOSE, like `user_businesses` (ADR
+ * 0020) and `file_cleanups` (ADR 0074). `audit_events` is behind row-level
+ * security, so nothing outside a business can list the businesses that
+ * have a chain. This holds the least that does: the tenant and the
+ * business. It is written in the same transaction as the business's first
+ * audit event, and the app role may only add to it, never change or remove
+ * a row (see write-once.ts).
+ */
+export const auditChainsTable = (schema: PgSchema) =>
+  schema.table(
+    'audit_chains',
+    {
+      tenantId: uuid('tenant_id').notNull(),
+      businessId: uuid('business_id').notNull(),
+      createdAt: timestamp('created_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({
+        name: 'audit_chains_pk',
+        columns: [table.tenantId, table.businessId],
+      }),
+    ],
+  );
+
+export type AuditChainsTable = ReturnType<typeof auditChainsTable>;

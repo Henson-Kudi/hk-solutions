@@ -17,7 +17,6 @@ import {
   findTenantSchemaViolations,
   requireTenantTransaction,
   runWithTenantContext,
-  tablesOf,
   withSystemTransaction,
   withTenantTransaction,
   type Database,
@@ -35,7 +34,12 @@ import {
 import { sql } from 'drizzle-orm';
 import { nodeSha256 } from './node-sha256';
 import { PgAuditStore } from './pg-audit-store';
-import { auditEventsTable, type AuditEventsTable } from './schema';
+import {
+  auditChainsTable,
+  auditEventsTable,
+  type AuditChainsTable,
+  type AuditEventsTable,
+} from './schema';
 import { auditWriteOnceStatements } from './write-once';
 
 /**
@@ -131,7 +135,10 @@ describe('auditWriteOnceStatements', () => {
 });
 
 describeWithPostgres('PgAuditStore', () => {
-  let schema: TestSchema<{ auditEvents: AuditEventsTable }>;
+  let schema: TestSchema<{
+    auditEvents: AuditEventsTable;
+    auditChains: AuditChainsTable;
+  }>;
   let database: Database;
   let store: PgAuditStore;
   let log: AuditLog;
@@ -154,10 +161,16 @@ describeWithPostgres('PgAuditStore', () => {
     schema = await createTestSchema({
       adminUrl: adminUrl as string,
       prefix: 'audit',
-      define: (pgSchema) => ({ auditEvents: auditEventsTable(pgSchema) }),
+      define: (pgSchema) => ({
+        auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
+      }),
     });
     database = createDatabase({ url: schema.appUrl, name: 'audit-spec' });
-    store = new PgAuditStore(schema.tables.auditEvents);
+    store = new PgAuditStore(
+      schema.tables.auditEvents,
+      schema.tables.auditChains,
+    );
     log = createAuditLog({
       store,
       sha256: nodeSha256,
@@ -190,9 +203,15 @@ describeWithPostgres('PgAuditStore', () => {
 
   describe('the table', () => {
     it('follows the tenancy rules, in its definition and in the database', async () => {
-      expect(findTenantSchemaViolations(tablesOf(schema.tables))).toEqual([]);
+      // audit_events itself, with no exemption; audit_chains is global on
+      // purpose (ADR 0075) and is the only table exempted.
+      expect(findTenantSchemaViolations([schema.tables.auditEvents])).toEqual(
+        [],
+      );
       const violations = await withSystemTransaction(database, (transaction) =>
-        findTenantCatalogViolations(transaction, schema.name),
+        findTenantCatalogViolations(transaction, schema.name, {
+          exempt: [`${schema.name}.audit_chains`],
+        }),
       );
       expect(violations).toEqual([]);
     });

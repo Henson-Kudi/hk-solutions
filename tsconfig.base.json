@@ -57,6 +57,7 @@
         "./libs/core/audit/application/src/index.ts"
       ],
       "@hk/core/audit/infra-pg": ["./libs/core/audit/infra-pg/src/index.ts"],
+      "@hk/core/audit/infra-s3": ["./libs/core/audit/infra-s3/src/index.ts"],
       "@hk/core/entitlements/application": [
         "./libs/core/entitlements/application/src/index.ts"
       ],

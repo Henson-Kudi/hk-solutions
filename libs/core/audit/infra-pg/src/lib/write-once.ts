@@ -54,3 +54,19 @@ export const accountAuditWriteOnceStatements = (
     `revoke update, delete, truncate on table ${schema}.account_audit_events from ${role}`,
   ];
 };
+
+/**
+ * The same, for the list of businesses that have a chain (`audit_chains`,
+ * ADR 0075): a service may add a business, never change or remove one, so
+ * a chain cannot be hidden from core's worker through the application.
+ * Belongs in the migration that creates that table.
+ */
+export const auditChainsWriteOnceStatements = (
+  options: WriteOnceOptions,
+): string[] => {
+  const schema = identifier(options.schema, 'Schema name');
+  const role = identifier(options.appRole, 'Role name');
+  return [
+    `revoke update, delete, truncate on table ${schema}.audit_chains from ${role}`,
+  ];
+};

@@ -3,6 +3,8 @@ import {
   AUDIT_GLOBAL_TABLES,
   accountAuditEventsTable,
   accountAuditWriteOnceStatements,
+  auditChainsTable,
+  auditChainsWriteOnceStatements,
   auditEventsTable,
   auditWriteOnceStatements,
 } from '@hk/core/audit/infra-pg';
@@ -99,6 +101,7 @@ export const coreTables = (schema: PgSchema) =>
     {
       auditEvents: auditEventsTable(schema),
       accountAuditEvents: accountAuditEventsTable(schema),
+      auditChains: auditChainsTable(schema),
       files: filesTable(schema),
       fileCleanups: fileCleanupsTable(schema),
     },
@@ -167,14 +170,16 @@ const migrationHistoryStatements = (roles: CoreRoles): string[] => {
 };
 
 /**
- * What core's tables need beyond their definitions: the audit trails and
- * the journals are written once, a journal balances, and the history of
- * migrations is read-only for a service. Each statement is
- * explained in the lib it comes from. They are part of the first migration.
+ * What core's tables need beyond their definitions: the audit trails, the
+ * list of audit chains and the journals are written once, a journal
+ * balances, and the history of migrations is read-only for a service. Each
+ * statement is explained in the lib it comes from. Each goes into the
+ * migration that creates the table it names (see generate/snapshot.ts).
  */
 export const coreIntegrityStatements = (roles: CoreRoles): string[] => [
   ...auditWriteOnceStatements(roles),
   ...accountAuditWriteOnceStatements(roles),
+  ...auditChainsWriteOnceStatements(roles),
   ...ledgerIntegrityStatements(roles),
   ...migrationHistoryStatements(roles),
 ];

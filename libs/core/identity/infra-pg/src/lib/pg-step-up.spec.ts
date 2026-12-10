@@ -1,8 +1,10 @@
 import { createAuditLog } from '@hk/core/audit/application';
 import {
   PgAuditStore,
+  auditChainsTable,
   auditEventsTable,
   nodeSha256,
+  type AuditChainsTable,
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -82,7 +84,11 @@ describe('test setup', () => {
 
 describeWithPostgres('step-up on PostgreSQL', () => {
   let schema: TestSchema<
-    IdentityTables & AccessTables & { auditEvents: AuditEventsTable }
+    IdentityTables &
+      AccessTables & {
+        auditEvents: AuditEventsTable;
+        auditChains: AuditChainsTable;
+      }
   >;
   let database: Database;
   let unitOfWork: AccessUnitOfWork;
@@ -126,6 +132,7 @@ describeWithPostgres('step-up on PostgreSQL', () => {
         ...identityTables(pgSchema),
         ...accessTables(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -521,7 +528,10 @@ describeWithPostgres('step-up on PostgreSQL', () => {
 
     it('records PIN changes, approvals and lockouts in the business’s audit chain, without the PIN', async () => {
       const log = createAuditLog({
-        store: new PgAuditStore(schema.tables.auditEvents),
+        store: new PgAuditStore(
+          schema.tables.auditEvents,
+          schema.tables.auditChains,
+        ),
         sha256: nodeSha256,
         clock,
         newId,

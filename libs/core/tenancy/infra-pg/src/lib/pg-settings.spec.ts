@@ -1,8 +1,10 @@
 import { createAuditLog } from '@hk/core/audit/application';
 import {
   PgAuditStore,
+  auditChainsTable,
   auditEventsTable,
   nodeSha256,
+  type AuditChainsTable,
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -84,7 +86,12 @@ describe('test setup', () => {
 });
 
 describeWithPostgres('settings on PostgreSQL', () => {
-  let schema: TestSchema<TenancyTables & { auditEvents: AuditEventsTable }>;
+  let schema: TestSchema<
+    TenancyTables & {
+      auditEvents: AuditEventsTable;
+      auditChains: AuditChainsTable;
+    }
+  >;
   let database: Database;
   let storage: SettingsStorageSubject;
   const newRowId = createUuidV7Generator();
@@ -124,6 +131,7 @@ describeWithPostgres('settings on PostgreSQL', () => {
       define: (pgSchema) => ({
         ...tenancyTables(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({
@@ -181,8 +189,9 @@ describeWithPostgres('settings on PostgreSQL', () => {
       ).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
-          // The accounts table is tenancy's one global table.
-          exempt: [`${schema.name}.tenants`],
+          // The accounts table is tenancy's one global table; the audit
+          // store's list of chains is global on purpose (ADR 0075).
+          exempt: [`${schema.name}.tenants`, `${schema.name}.audit_chains`],
         }),
       );
       expect(inDatabase).toEqual([]);
@@ -333,7 +342,10 @@ describeWithPostgres('settings on PostgreSQL', () => {
         newId,
       });
       const log = createAuditLog({
-        store: new PgAuditStore(schema.tables.auditEvents),
+        store: new PgAuditStore(
+          schema.tables.auditEvents,
+          schema.tables.auditChains,
+        ),
         sha256: nodeSha256,
         clock,
         newId,

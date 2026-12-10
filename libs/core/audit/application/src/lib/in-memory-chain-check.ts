@@ -4,15 +4,14 @@ import {
   type SavedHead,
 } from '@hk/core/audit/domain';
 import { DomainError } from '@hk/platform/universal';
-import type { ChainDirectory, HeadVault } from './chain-check';
+import {
+  compareChains,
+  type ChainDirectory,
+  type HeadVault,
+} from './chain-check';
 
 const keyOf = (scope: AuditScope): string =>
   `${scope.tenantId}/${scope.businessId}`;
-
-/** ChainDirectory's order: by tenant id, then business id. */
-export const compareChains = (a: AuditScope, b: AuditScope): number =>
-  a.tenantId.localeCompare(b.tenantId) ||
-  a.businessId.localeCompare(b.businessId);
 
 const page = (
   scopes: Iterable<AuditScope>,

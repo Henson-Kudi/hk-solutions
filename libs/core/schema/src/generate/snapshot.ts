@@ -58,9 +58,43 @@ export const nextMigrationStatements = async (
       currentSnapshot(),
     )
   ).filter((statement) => !/^\s*create\s+schema\b/i.test(statement));
-  const beyond =
-    previous === undefined
-      ? coreIntegrityStatements({ schema: CORE_SCHEMA, appRole: CORE_APP_ROLE })
-      : [];
-  return [...statements, ...beyond].map(terminated);
+  return [...statements, ...integrityOfNewTables(previous)].map(terminated);
 };
+
+/**
+ * What the tables new since `previous` need beyond their definitions: the
+ * integrity statements that name one of them. With no `previous`, every
+ * table is new, so it is all of them. A table that exists already had its
+ * statements in the migration that created it.
+ */
+const integrityOfNewTables = (previous: Snapshot | undefined): string[] => {
+  const all = coreIntegrityStatements({
+    schema: CORE_SCHEMA,
+    appRole: CORE_APP_ROLE,
+  });
+  if (previous === undefined) {
+    return all;
+  }
+  const created = Object.keys(currentSnapshot().tables).filter(
+    (name) => !(name in previous.tables),
+  );
+  return statementsNaming(all, created);
+};
+
+const escaped = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The statements that name one of `tables` ("core.journals") as a whole
+ * name: not "core.journals" inside "core.journals_archive", nor
+ * "core.journal" inside "core.journal_lines".
+ */
+export const statementsNaming = (
+  statements: readonly string[],
+  tables: readonly string[],
+): string[] =>
+  statements.filter((statement) =>
+    tables.some((name) =>
+      new RegExp(`(^|[^\\w.])${escaped(name)}($|[^\\w])`).test(statement),
+    ),
+  );

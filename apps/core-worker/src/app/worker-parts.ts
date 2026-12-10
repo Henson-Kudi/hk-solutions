@@ -12,6 +12,13 @@ import {
   createS3Client,
   type S3ClientConfig,
 } from '@hk/core/files/infra-s3';
+import { createAuditChainCheck } from '@hk/core/audit/application';
+import {
+  PgChainDirectory,
+  PgChainReader,
+  nodeSha256,
+} from '@hk/core/audit/infra-pg';
+import { S3HeadVault } from '@hk/core/audit/infra-s3';
 import { createPgIdentityCleanup } from '@hk/core/identity/infra-pg';
 import { systemClock } from '@hk/platform/universal';
 import { CORE_SCHEMA, coreTables, type CoreTables } from '@hk/core/schema';
@@ -31,6 +38,7 @@ import {
 import { createOutboxRelay, createQueuePublisher } from '@hk/platform/outbox';
 import { closeRedis, createRedis, pingRedis } from '@hk/platform/redis';
 import { pgSchema } from 'drizzle-orm/pg-core';
+import { createChainCheckRunner } from '../audit/chain-check-runner';
 import { createSweeper, type CleanupJob } from '../cleanup/sweeper';
 import { guardedPublish } from '../outbox/guarded-publish';
 import { createRelayRunner } from '../outbox/relay-runner';
@@ -60,6 +68,18 @@ export interface WorkerSettings {
    * logged.
    */
   objectStore: ObjectStoreSettings;
+  /**
+   * The check of the audit chains (ADR 0075). Always set from the
+   * configuration; left out only by a test that is not about it.
+   */
+  auditCheck?: AuditCheckSettings;
+}
+
+export interface AuditCheckSettings {
+  /** The Object Lock bucket for heads, in the object store above. */
+  headsBucket: string;
+  /** How long from the end of one check to the start of the next. */
+  intervalMs: number;
 }
 
 export interface ObjectStoreSettings {
@@ -96,6 +116,10 @@ export const settingsFrom = (
           accessKeyId: config.S3_ACCESS_KEY_ID,
           secretAccessKey: config.S3_SECRET_ACCESS_KEY,
         }),
+  },
+  auditCheck: {
+    headsBucket: config.AUDIT_HEADS_BUCKET,
+    intervalMs: 24 * 60 * 60 * 1000,
   },
 });
 
@@ -171,7 +195,10 @@ export interface WorkerParts {
  *   their transactions, and hands each to the queue named after its topic
  *   (ADR 0003, platform/outbox);
  * - the cleanup: every hour, it deletes what can no longer be used
- *   (ADR 0073).
+ *   (ADR 0073);
+ * - the check of the audit chains: once a day, it checks every chain
+ *   against the head it saved last, and saves the new head where nobody
+ *   can change it (ADR 0075).
  */
 export const createWorkerParts = (
   settings: WorkerSettings,
@@ -183,7 +210,8 @@ export const createWorkerParts = (
     logger,
   });
   const tables = coreTables(pgSchema(settings.schema));
-  // Used by the cleanup only, to remove the bytes of files nobody holds.
+  // Used by the cleanup, to remove the bytes of files nobody holds, and by
+  // the audit check, to save heads in their own bucket.
   const objects = createS3Client(s3ClientConfigOf(settings.objectStore));
   const storage = new S3FileStorage({
     client: objects,
@@ -229,6 +257,26 @@ export const createWorkerParts = (
     intervalMs: settings.cleanupIntervalMs,
   });
 
+  const auditCheck =
+    settings.auditCheck === undefined
+      ? undefined
+      : createChainCheckRunner({
+          check: createAuditChainCheck({
+            directory: new PgChainDirectory(tables, database),
+            vault: new S3HeadVault({
+              client: objects,
+              bucket: settings.auditCheck.headsBucket,
+            }),
+            reader: new PgChainReader(tables, database),
+            sha256: nodeSha256,
+            clock: systemClock,
+          }),
+          schemaReady: () => migrations.check(),
+          logger,
+          intervalMs: settings.auditCheck.intervalMs,
+          retryMs: settings.schemaRetryMs,
+        });
+
   // Nothing is sent to a worker, so ready says only whether it can work.
   // What an orchestrator restarts it on is /health/live.
   const health = new HealthRegistry({
@@ -256,10 +304,11 @@ export const createWorkerParts = (
     start: () => {
       runner.start();
       sweeper.start();
+      auditCheck?.start();
     },
     close: async () => {
       // The work first: it uses the connections.
-      await Promise.all([runner.stop(), sweeper.stop()]);
+      await Promise.all([runner.stop(), sweeper.stop(), auditCheck?.stop()]);
       await publisher.close();
       await closeRedis(redis);
       await database.close();

@@ -88,7 +88,10 @@ export type AccountAuditEventsTable = ReturnType<
 >;
 
 /**
- * The one audit table that is global, as a "table" name for the tenancy
- * schema check's exempt list. `audit_events` is not on it and must never be.
+ * The audit tables that are global, as "table" names for the tenancy schema
+ * check's exempt list. `audit_events` is not on it and must never be.
  */
-export const AUDIT_GLOBAL_TABLES = ['account_audit_events'] as const;
+export const AUDIT_GLOBAL_TABLES = [
+  'account_audit_events',
+  'audit_chains',
+] as const;

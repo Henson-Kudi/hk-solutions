@@ -174,6 +174,7 @@ describe('the built worker', () => {
           expect.objectContaining({ key: 'REDIS_URL' }),
           expect.objectContaining({ key: 'S3_BUCKET' }),
           expect.objectContaining({ key: 'S3_REGION' }),
+          expect.objectContaining({ key: 'AUDIT_HEADS_BUCKET' }),
         ],
       }),
     ]);
@@ -205,12 +206,14 @@ describeWithBoth('the built worker on PostgreSQL and Redis', () => {
     environment = {
       DATABASE_URL: scratch.url,
       REDIS_URL: redisUrl as string,
-      // Nothing is cleared up here: the store is never called.
+      // Nothing is cleared up here, and no audit head saved: the store
+      // cannot be reached, which the audit check only warns about.
       S3_BUCKET: 'hk-files',
       S3_REGION: 'us-east-1',
       S3_ENDPOINT: 'http://127.0.0.1:9',
       S3_ACCESS_KEY_ID: 'spec',
       S3_SECRET_ACCESS_KEY: 'spec-only', // gitleaks:allow (made up for the tests)
+      AUDIT_HEADS_BUCKET: 'hk-audit-heads',
     };
   }, 120_000);
 

@@ -40,7 +40,12 @@ import {
 import { nodeSha256 } from './node-sha256';
 import { PgAccountAuditStore } from './pg-account-audit-store';
 import { PgAuditStore } from './pg-audit-store';
-import { auditEventsTable, type AuditEventsTable } from './schema';
+import {
+  auditChainsTable,
+  auditEventsTable,
+  type AuditChainsTable,
+  type AuditEventsTable,
+} from './schema';
 import { accountAuditWriteOnceStatements } from './write-once';
 
 /**
@@ -118,6 +123,7 @@ describeWithPostgres('PgAccountAuditStore', () => {
   let schema: TestSchema<{
     accountAuditEvents: AccountAuditEventsTable;
     auditEvents: AuditEventsTable;
+    auditChains: AuditChainsTable;
   }>;
   let database: Database;
   let store: PgAccountAuditStore;
@@ -147,6 +153,7 @@ describeWithPostgres('PgAccountAuditStore', () => {
       define: (pgSchema) => ({
         accountAuditEvents: accountAuditEventsTable(pgSchema),
         auditEvents: auditEventsTable(pgSchema),
+        auditChains: auditChainsTable(pgSchema),
       }),
     });
     database = createDatabase({ url: schema.appUrl, name: 'acct-audit-spec' });
@@ -184,15 +191,21 @@ describeWithPostgres('PgAccountAuditStore', () => {
   });
 
   describe('the table', () => {
-    it('is the one audit table outside the tenancy rules, and is listed as such', () => {
-      expect(AUDIT_GLOBAL_TABLES).toEqual(['account_audit_events']);
+    it('is one of the two audit tables outside the tenancy rules, with the list of chains, and they are listed as such', () => {
+      expect(AUDIT_GLOBAL_TABLES).toEqual([
+        'account_audit_events',
+        'audit_chains',
+      ]);
       const flagged = new Set(
         findTenantSchemaViolations(tablesOf(schema.tables)).map(
           (violation) => violation.table,
         ),
       );
-      // The business table is not flagged; only this one is.
-      expect([...flagged]).toEqual([`${schema.name}.account_audit_events`]);
+      // The business table is not flagged; only these two are.
+      expect([...flagged].sort()).toEqual([
+        `${schema.name}.account_audit_events`,
+        `${schema.name}.audit_chains`,
+      ]);
     });
 
     it('holds an account id and nothing else about the person', async () => {
@@ -351,7 +364,10 @@ describeWithPostgres('PgAccountAuditStore', () => {
     });
 
     it('is refused by the business store, even running as a tenant with the reserved id', async () => {
-      const businessStore = new PgAuditStore(schema.tables.auditEvents);
+      const businessStore = new PgAuditStore(
+        schema.tables.auditEvents,
+        schema.tables.auditChains,
+      );
       const message = await messageOf(() =>
         runWithTenantContext(accountA, () =>
           withTenantTransaction(database, () => businessStore.head(accountA)),
