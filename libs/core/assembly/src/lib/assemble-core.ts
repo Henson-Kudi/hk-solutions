@@ -29,8 +29,16 @@ import {
   PgPolicyStore,
   createPgEntitlementsUnitOfWork,
 } from '@hk/core/entitlements/infra-pg';
+import { createAuditLog } from '@hk/core/audit/application';
+import {
+  PgAccountAuditStore,
+  PgAuditStore,
+  nodeSha256,
+} from '@hk/core/audit/infra-pg';
 import {
   createAccess,
+  createAccessAudit,
+  createAccountAudit,
   createAccounts,
   createSessions,
   type AccessService,
@@ -172,11 +180,29 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
   });
 
+  // The audit trail (ADR 0023): each business's, and each account's own,
+  // for what happens outside any business. Written in the transaction of
+  // the change it records, or not at all.
+  const businessTrail = createAuditLog({
+    store: new PgAuditStore(tables.auditEvents, tables.auditChains),
+    sha256: nodeSha256,
+    clock,
+    newId,
+  });
+  const accountTrail = createAuditLog({
+    store: new PgAccountAuditStore(tables.accountAuditEvents),
+    sha256: nodeSha256,
+    clock,
+    newId,
+  });
+
   // Identity.
   const users = new PgUserRepository(tables);
   // What signing up and signing in are both made from: one person, one
   // password, one code, whichever of the two they come through.
   const identityParts = {
+    // Sign-ups, sign-ins, passwords changed: the account's own trail.
+    audit: createAccountAudit(accountTrail),
     users,
     otps: new PgOtpRepository(tables),
     sessions: new PgSessionRepository(tables),
@@ -199,6 +225,8 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   const memberships = new PgMembershipRepository(tables);
   const accessUnitOfWork = createPgAccessUnitOfWork(database);
   const access = createAccess({
+    // Roles and memberships: the business's trail.
+    audit: createAccessAudit(businessTrail),
     users,
     roles: new PgRoleRepository(tables),
     memberships,

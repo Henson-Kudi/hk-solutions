@@ -154,6 +154,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
   let email: ReturnType<typeof createFakeEmailSender>;
 
   let accounts: Core['accounts'];
+  let sessions: Core['sessions'];
   let access: Core['access'];
   let chart: Core['chart'];
   let ledger: Core['ledger'];
@@ -169,6 +170,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
   let locations: Core['locations'];
 
   let people = 0;
+  /** The phone number or email the last person signed up with. */
+  let lastIdentifier = '';
 
   const errorOf = async (action: () => Promise<unknown>): Promise<string> => {
     try {
@@ -189,6 +192,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       by === 'phone'
         ? `+2376000001${String(people).padStart(2, '0')}`
         : `owner${people}@example.test`;
+    lastIdentifier = identifier;
     const signedUp = await accounts.signUp({
       name: 'Ada Example',
       [by]: identifier,
@@ -294,6 +298,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
     });
     ({
       accounts,
+      sessions,
       access,
       chart,
       ledger,
@@ -359,6 +364,41 @@ describeWithPostgres('from sign-up to a business on trial', () => {
     it('a person signs up and proves who they are', async () => {
       userId = await signUp(fixture.signUpBy);
       expect(await access.listBusinesses({ userId })).toEqual([]);
+    });
+
+    it('starts their own audit trail when they prove who they are, and records each sign-in (ADR 0023)', async () => {
+      const trail = async () =>
+        (
+          await schema.admin.query(
+            `select action, entity_type, actor_id, details
+               from ${schema.name}.account_audit_events
+              where user_id = $1 order by sequence`,
+            [userId],
+          )
+        ).rows;
+      expect(await trail()).toEqual([
+        {
+          action: 'update',
+          entity_type: 'core.user',
+          actor_id: userId,
+          details: expect.objectContaining({
+            change: 'identifier_verified',
+            kind: fixture.signUpBy,
+          }),
+        },
+      ]);
+
+      await sessions.signInWithPassword({
+        identifier: lastIdentifier,
+        password: PASSWORD,
+      });
+
+      expect((await trail()).map((event) => event.action)).toEqual([
+        'update',
+        'login',
+      ]);
+      // Never the phone number or the email itself.
+      expect(JSON.stringify(await trail())).not.toContain(lastIdentifier);
     });
 
     it('they create their business: in set-up, with its country’s currency and time zone', async () => {
@@ -498,6 +538,44 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       expect(
         await chart.listAccounts({ scope, actor: colleague }),
       ).toHaveLength(accountsMade.length);
+    });
+
+    it('records a change to who may do what in the business’s own audit trail (ADR 0023)', async () => {
+      const role = await access.createRole({
+        scope,
+        actorUserId: userId,
+        name: 'Bookkeeper',
+        permissions: ['accounts:view'],
+      });
+
+      const recorded = (
+        await schema.admin.query(
+          `select action, entity_type, entity_id, actor_type, actor_id
+             from ${schema.name}.audit_events
+            where business_id = $1 and entity_type = 'core.role'
+            order by sequence`,
+          [scope.businessId],
+        )
+      ).rows;
+      expect(recorded).toEqual([
+        {
+          action: 'create',
+          entity_type: 'core.role',
+          entity_id: role.id,
+          actor_type: 'user',
+          actor_id: userId,
+        },
+      ]);
+      // Not in the person's own trail: it happened in the business.
+      expect(
+        (
+          await schema.admin.query(
+            `select count(*)::int as n from ${schema.name}.account_audit_events
+              where user_id = $1 and entity_type = 'core.role'`,
+            [userId],
+          )
+        ).rows,
+      ).toEqual([{ n: 0 }]);
     });
 
     /** The owner's capital paid into the bank, on a day. */

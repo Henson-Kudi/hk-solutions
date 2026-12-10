@@ -9,6 +9,8 @@
     "tslib": "^2.3.0",
     "@hk/core/accounts/application": "0.0.1",
     "@hk/core/accounts/infra-pg": "0.0.1",
+    "@hk/core/audit/application": "0.0.1",
+    "@hk/core/audit/infra-pg": "0.0.1",
     "@hk/core/billing/application": "0.0.1",
     "@hk/core/billing/infra-pg": "0.0.1",
     "@hk/core/comms/application": "0.0.1",
