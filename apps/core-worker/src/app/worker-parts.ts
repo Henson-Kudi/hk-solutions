@@ -41,7 +41,12 @@ import {
   createMetrics,
   type Metrics,
 } from '@hk/platform/observability';
-import { createOutboxRelay, createQueuePublisher } from '@hk/platform/outbox';
+import { createInboxCleanup } from '@hk/platform/inbox';
+import {
+  createOutboxCleanup,
+  createOutboxRelay,
+  createQueuePublisher,
+} from '@hk/platform/outbox';
 import { closeRedis, createRedis, pingRedis } from '@hk/platform/redis';
 import { pgSchema } from 'drizzle-orm/pg-core';
 import { createChainCheckRunner } from '../audit/chain-check-runner';
@@ -174,12 +179,16 @@ export const s3ClientConfigOf = (
 /** Rows deleted per batch of the idempotency keys' job. */
 const IDEMPOTENCY_BATCH = 1_000;
 
+/** Rows deleted per batch of the outbox's and the inbox's jobs (ADR 0078). */
+const RETENTION_BATCH = 1_000;
+
 /**
  * What the worker deletes once nothing needs it (ADR 0073), in the order
  * it is swept: identity's expired codes and challenges, replaced token
  * pairs and ended sessions, the idempotency keys whose replay is no longer
- * promised (ADR 0006), then the files whose upload or removal never
- * finished (ADR 0074).
+ * promised (ADR 0006), the events published 30 days ago and the inbox
+ * rows of events received 60 days ago (ADR 0078), then the files whose
+ * upload or removal never finished (ADR 0074).
  */
 export const cleanupJobs = (
   database: Database,
@@ -191,12 +200,32 @@ export const cleanupJobs = (
     table: tables.idempotencyKeys,
     batchSize: IDEMPOTENCY_BATCH,
   });
+  const outbox = createOutboxCleanup({
+    database,
+    table: tables.outbox,
+    batchSize: RETENTION_BATCH,
+  });
+  const inbox = createInboxCleanup({
+    database,
+    table: tables.inbox,
+    batchSize: RETENTION_BATCH,
+  });
   return [
     ...createPgIdentityCleanup({ database, tables }),
     {
       name: 'expired idempotency keys',
       batchSize: IDEMPOTENCY_BATCH,
       purge: () => idempotency.purge(),
+    },
+    {
+      name: 'published outbox events',
+      batchSize: RETENTION_BATCH,
+      purge: () => outbox.purge(),
+    },
+    {
+      name: 'inbox rows past their retention',
+      batchSize: RETENTION_BATCH,
+      purge: () => inbox.purge(),
     },
     createFileCleanup({
       storage,

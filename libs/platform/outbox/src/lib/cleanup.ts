@@ -1,5 +1,6 @@
 import type { Database } from '@hk/platform/db';
-import { DomainError, type Clock } from '@hk/platform/universal';
+import { systemClock, type Clock } from '@hk/platform/universal';
+import { and, asc, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { OutboxTable } from './outbox';
 
 /**
@@ -15,10 +16,7 @@ import type { OutboxTable } from './outbox';
  */
 export const OUTBOX_RETENTION_DAYS = 30;
 
-export const OUTBOX_CLEANUP_ERRORS = {
-  /** Placeholder until the implementation (tests first, ADR 0078). */
-  NOT_IMPLEMENTED: 'OUTBOX_CLEANUP_NOT_IMPLEMENTED',
-} as const;
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export interface OutboxCleanupOptions {
   database: Database;
@@ -42,13 +40,33 @@ export interface OutboxCleanup {
 }
 
 export const createOutboxCleanup = (
-  _options: OutboxCleanupOptions,
-): OutboxCleanup => ({
-  purge: async () => {
-    throw new DomainError(
-      OUTBOX_CLEANUP_ERRORS.NOT_IMPLEMENTED,
-      'The outbox cleanup is not built yet.',
-      { kind: 'invariant' },
-    );
-  },
-});
+  options: OutboxCleanupOptions,
+): OutboxCleanup => {
+  const { database, table } = options;
+  const clock = options.clock ?? systemClock;
+  const batchSize = options.batchSize ?? 1_000;
+  return {
+    purge: async () => {
+      const cutoff = new Date(
+        clock.now().getTime() - OUTBOX_RETENTION_DAYS * DAY_MS,
+      );
+      // One statement. The inner query picks the batch and locks it,
+      // skipping rows another cleanup already holds; an event not yet
+      // published has no published_at, and is never picked.
+      const batch = database.drizzle
+        .select({ id: table.id })
+        .from(table)
+        .where(
+          and(isNotNull(table.publishedAt), lte(table.publishedAt, cutoff)),
+        )
+        .orderBy(asc(table.publishedAt), asc(table.id))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deleted = await database.drizzle
+        .delete(table)
+        .where(inArray(table.id, batch))
+        .returning({ id: table.id });
+      return deleted.length;
+    },
+  };
+};

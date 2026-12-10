@@ -342,6 +342,8 @@ describeWithBoth("core's worker", () => {
           'signed-out sessions',
           'unused sessions',
           'expired idempotency keys',
+          'published outbox events',
+          'inbox rows past their retention',
           'orphaned files',
         ]);
       } finally {
@@ -547,6 +549,86 @@ describeWithBoth("core's worker", () => {
         5_000,
       );
       expect(await ids('otp_challenges')).toEqual([recentCode]);
+    });
+
+    it('deletes events published 30 days ago and inbox rows received 60 days ago, and never an event not yet published (ADR 0078)', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        settings: (settings) => ({ ...settings, cleanupIntervalMs: 200 }),
+      });
+      const current = worker;
+      const at = (name: string): string => `${current.schema.name}.${name}`;
+      const day = 24 * 60 * 60 * 1000;
+      const ago = (ms: number): Date => new Date(Date.now() - ms);
+      await waitFor(() => messages().includes('outbox relay started'), 10_000);
+      const event = async (
+        name: string,
+        publishedAt: Date | null,
+      ): Promise<void> => {
+        // Not due again for a day: the relay leaves an unpublished one alone.
+        await current.schema.admin.query(
+          `insert into ${at('outbox')}
+             (id, topic, payload, headers, occurred_at, published_at, attempts, next_attempt_at)
+           values ($1, 'spec.thing.happened', $2, '{}', $3, $4, 1, $5)`,
+          [
+            randomUUID(),
+            JSON.stringify({ name }),
+            ago(400 * day),
+            publishedAt,
+            new Date(Date.now() + day),
+          ],
+        );
+      };
+      const seen = (consumer: string, receivedAt: Date) =>
+        current.schema.admin.query(
+          `insert into ${at('inbox')} (consumer, event_id, received_at) values ($1, $2, $3)`,
+          [consumer, randomUUID(), receivedAt],
+        );
+      const events = async (): Promise<string[]> =>
+        (
+          await current.schema.admin.query<{ name: string }>(
+            `select payload->>'name' as name from ${at('outbox')} order by name`,
+          )
+        ).rows.map((row) => row.name);
+      const consumers = async (): Promise<string[]> =>
+        (
+          await current.schema.admin.query<{ consumer: string }>(
+            `select consumer from ${at('inbox')} order by consumer`,
+          )
+        ).rows.map((row) => row.consumer);
+
+      await event('published-31-days-ago', ago(31 * day));
+      await event('published-yesterday', ago(day));
+      await event('never-published', null);
+      await seen('spec.received-61-days-ago', ago(61 * day));
+      await seen('spec.received-59-days-ago', ago(59 * day));
+
+      await waitFor(
+        async () =>
+          (await events()).length === 2 && (await consumers()).length === 1,
+        10_000,
+      );
+      expect(await events()).toEqual([
+        'never-published',
+        'published-yesterday',
+      ]);
+      expect(await consumers()).toEqual(['spec.received-59-days-ago']);
+      expect(
+        current.memory.entries.filter(
+          (entry) => entry.message === 'cleanup deleted rows',
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            job: 'published outbox events',
+            deleted: 1,
+          }),
+          expect.objectContaining({
+            job: 'inbox rows past their retention',
+            deleted: 1,
+          }),
+        ]),
+      );
     });
 
     it('deletes more than one batch of keys in a pass, a thousand at a time', async () => {
