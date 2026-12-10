@@ -21,6 +21,8 @@ const TENANT = nextId();
 const BUSINESS = nextId();
 const BRANCH = nextId();
 const NOW = '2026-11-27T10:00:00.000Z';
+const SESSION = nextId();
+const SIGNED_IN = '2026-11-27T09:40:00.000Z';
 
 interface Keys {
   privateJwk: PrivateJwk;
@@ -473,6 +475,82 @@ describe('internal tokens', () => {
     ])('refuses a user token with %s', async (_label, claims) => {
       expect(
         await rejection(verifier().verify(await forge(gateway, claims))),
+      ).toBe('claims');
+    });
+  });
+
+  describe('person tokens (ADR 0079)', () => {
+    const personToken = (
+      issuer = 'gateway',
+      keys = gateway,
+      audience = 'core',
+    ) =>
+      signer(issuer, keys).personToken({
+        audience,
+        userId: USER,
+        sessionId: SESSION,
+        signedInAt: SIGNED_IN,
+      });
+
+    /** A person token's claims, with no business: what the gateway signs. */
+    const asPerson = {
+      token_use: 'person',
+      tid: undefined,
+      bid: undefined,
+      perms: undefined,
+      sid: SESSION,
+      sat: SIGNED_IN,
+    };
+
+    it('verifies a person token into a person principal, with no business', async () => {
+      const principal = await verifier().verify(await personToken());
+      expect(principal).toEqual({
+        kind: 'person',
+        userId: USER,
+        sessionId: SESSION,
+        signedInAt: SIGNED_IN,
+        issuer: 'gateway',
+        tokenId: expect.any(String),
+      });
+      expect(Object.isFrozen(principal)).toBe(true);
+    });
+
+    it('refuses one minted by a service that may not mint user tokens', async () => {
+      expect(
+        await rejection(verifier().verify(await personToken('sales', sales))),
+      ).toBe('issuer-not-allowed');
+    });
+
+    it('refuses one addressed to another service', async () => {
+      expect(
+        await rejection(
+          verifier().verify(await personToken('gateway', gateway, 'sales')),
+        ),
+      ).toBe('audience');
+    });
+
+    it('is the forged claims of a person token that are refused, not only the signer', async () => {
+      expect(
+        await verifier().verify(await forge(gateway, asPerson)),
+      ).toMatchObject({ kind: 'person', sessionId: SESSION });
+    });
+
+    it.each([
+      ['a session that is not a UUID', { sid: 'session-1' }],
+      ['no session', { sid: undefined }],
+      ['a sign-in time that is not an instant', { sat: 'yesterday' }],
+      ['a sign-in time as a number', { sat: 1_700_000_000 }],
+      ['no sign-in time', { sat: undefined }],
+      ['a subject that is not a UUID', { sub: 'henson' }],
+      ['a business', { bid: BUSINESS }],
+      ['a tenant', { tid: TENANT }],
+      ['a branch', { brid: BRANCH }],
+      ['permissions', { perms: ['invoices:issue'] }],
+    ])('refuses a person token with %s', async (_label, claims) => {
+      expect(
+        await rejection(
+          verifier().verify(await forge(gateway, { ...asPerson, ...claims })),
+        ),
       ).toBe('claims');
     });
   });

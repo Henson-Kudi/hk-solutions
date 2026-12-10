@@ -89,6 +89,10 @@ export const internalAuth = (options: InternalAuthOptions) => {
                 () => next(),
               ),
           );
+        } else if (principal.kind === 'person') {
+          // A person in no business: no tenant context, so the database's
+          // row-level security shows them no business's rows.
+          runWithLogContext({ userId: principal.userId }, () => next());
         } else {
           runWithLogContext({ callerService: principal.service }, () => next());
         }
@@ -110,6 +114,7 @@ export const internalAuth = (options: InternalAuthOptions) => {
 export const PUBLIC_METADATA = 'hk:public';
 export const REQUIRED_SCOPES_METADATA = 'hk:required-scopes';
 export const REQUIRED_PERMISSIONS_METADATA = 'hk:required-permissions';
+export const REQUIRED_PERSON_METADATA = 'hk:required-person';
 
 /**
  * Marks a handler, or a whole controller, that needs no token: health
@@ -137,6 +142,14 @@ export const RequirePermission = (
   SetMetadata(REQUIRED_PERMISSIONS_METADATA, permissions);
 
 /**
+ * The handler is for a person signed in, in no business: their account,
+ * their sessions, their list of businesses (ADR 0079). Only a person token
+ * reaches it; and a person token reaches nothing else.
+ */
+export const RequirePerson = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(REQUIRED_PERSON_METADATA, true);
+
+/**
  * Decides whether the request may reach its handler. Install it for the
  * whole app:
  *
@@ -148,6 +161,8 @@ export const RequirePermission = (
  * - no token, or a refused one: 401
  * - @RequireScope and the caller is a user, or lacks a scope: 403
  * - @RequirePermission and the caller is a service, or lacks a permission: 403
+ * - @RequirePerson and the caller is not a person: 403
+ * - a person on any route not marked @RequirePerson: 403
  */
 @Injectable()
 export class InternalAuthGuard implements CanActivate {
@@ -182,6 +197,14 @@ export class InternalAuthGuard implements CanActivate {
     }
 
     const { principal } = state;
+    const forPerson = this.reflector.getAllAndOverride<boolean | undefined>(
+      REQUIRED_PERSON_METADATA,
+      targets,
+    );
+    // Both ways: a person token opens only the routes made for it.
+    if ((principal.kind === 'person') !== (forPerson === true)) {
+      throw permissionDenied();
+    }
     const scopes = this.reflector.getAllAndOverride<string[] | undefined>(
       REQUIRED_SCOPES_METADATA,
       targets,
