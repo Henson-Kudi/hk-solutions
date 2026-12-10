@@ -85,6 +85,7 @@ these before proposing a change to how the repo is structured.
 | [0078](./0078-outbox-and-inbox-retention.md)                                | How long the outbox and the inbox keep their rows                        | Accepted                  |
 | [0079](./0079-three-kinds-of-request.md)                                    | Three kinds of request: public, account and business                     | Accepted                  |
 | [0080](./0080-signing-up-and-signing-in-over-http.md)                       | Signing up and signing in over HTTP                                      | Accepted                  |
+| [0081](./0081-a-persons-own-account-over-http.md)                           | A person's own account over HTTP                                         | Accepted                  |
 
 ## Adding one
 

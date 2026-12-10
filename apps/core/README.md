@@ -9,6 +9,7 @@ Its routes come service by service (plan row 3.11). So far:
 | `POST /internal/sessions/authenticate` | the gateway's token     | Whose session is this? (ADR 0067)                                   |
 | `POST /internal/admissions`            | the gateway's token     | May this request go through? (ADR 0067)                             |
 | `POST /auth/...`, nine routes          | the gateway, forwarding | Signing up, signing in, refreshing, resetting a password (ADR 0080) |
+| `/me/...`, six routes                  | a person token          | Their sessions, signing out, their password (ADR 0081)              |
 | `GET /health/live`, `/health/ready`    | anyone, not routed      | Alive, and ready                                                    |
 | `GET /metrics`                         | anyone, not routed      | Prometheus                                                          |
 

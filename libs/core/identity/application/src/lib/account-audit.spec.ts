@@ -455,10 +455,13 @@ describe('the trail of an account', () => {
       identifier: '+237600000002',
       code: lastCode(),
     });
+    // A session alone is not enough: a code proves it (Henson, 2026-12-11).
+    await accounts.requestPasswordCode({ userId: other.userId });
     audit.events.length = 0;
     await accounts.changePassword({
       userId: other.userId,
       currentPassword: null,
+      code: lastCode(),
       newPassword: NEW_PASSWORD,
     });
     expect(trail()).toEqual([

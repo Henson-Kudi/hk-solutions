@@ -34,6 +34,12 @@ forwards them with its own token, scope `core.public:forward` (`GATEWAY_FORWARD_
 has its request and answer here (`signUpRequest`, `sessionTokens` …). `WAIT_REFUSALS` are the
 refusals answered 429 with a `Retry-After` header.
 
+## A person's own account (ADR 0081)
+
+`CORE_ME_ROUTES` lists core's routes under `/me`, which need a session and no business: the
+gateway forwards them with a person token. Their requests and answers are here too
+(`mySessions`, `changePasswordRequest` …).
+
 `CORE_PUBLIC_ROUTES` lists the prefixes of core the gateway routes, each with its kind (ADR 0079).
 
 ## Adding to it
