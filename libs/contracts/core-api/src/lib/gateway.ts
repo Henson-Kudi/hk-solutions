@@ -1,6 +1,7 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import { z } from 'zod';
 import { AUTH_PREFIX } from './identity';
+import { ME_PREFIX } from './me';
 
 /**
  * What the gateway asks core, for each request it lets through (plan
@@ -109,6 +110,8 @@ export interface CorePublicRoute {
 export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   // Signing up and signing in (ADR 0080).
   { prefix: AUTH_PREFIX, kind: 'public' },
+  // A person's own account: sessions, the password (ADR 0081).
+  { prefix: ME_PREFIX, kind: 'account' },
 ];
 
 /**

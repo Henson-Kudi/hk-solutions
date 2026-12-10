@@ -10,6 +10,7 @@ import {
   parseUserLocale,
   parseUserName,
   type Identifier,
+  type User,
 } from '@hk/core/identity/domain';
 import type { Clock } from '@hk/platform/universal';
 import {
@@ -45,6 +46,10 @@ export const ACCOUNT_USE_CASES = {
   },
   resetPassword: { name: 'core.identity.reset_password', offline: false },
   changePassword: { name: 'core.identity.change_password', offline: false },
+  requestPasswordCode: {
+    name: 'core.identity.request_password_code',
+    offline: false,
+  },
 } as const;
 
 export interface SignUpInput {
@@ -133,13 +138,27 @@ export interface Accounts {
   /**
    * Changes the password of a signed-in user. Every other session of the
    * user is ended; the one named by `keepSessionId` stays.
+   *
+   * An account with a password proves it knows the current one. An account
+   * with none (codes only) proves it with a code from requestPasswordCode:
+   * a session alone does not let anyone add a password to it.
    */
   changePassword(input: {
     userId: string;
     currentPassword: string | null;
     newPassword: string;
+    /** For an account with no password: the code sent to it. */
+    code?: string | null;
     keepSessionId?: string | null;
   }): Promise<void>;
+  /**
+   * Sends a signed-in user the code that lets them set a password: a
+   * password-reset code, to their verified phone number, else their email.
+   */
+  requestPasswordCode(input: {
+    userId: string;
+    channel?: Channel | null;
+  }): Promise<CodeSent>;
 }
 
 export const createAccounts = (options: AccountsOptions): Accounts => {
@@ -378,17 +397,13 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     return { userId: user.id };
   };
 
-  const changePassword = async (input: {
-    userId: string;
-    currentPassword: string | null;
-    newPassword: string;
-    keepSessionId?: string | null;
-  }): Promise<void> => {
+  /** An active account, or USER_NOT_FOUND. */
+  const activeUser = async (userId: string) => {
     const [user, currentHash] = await unitOfWork.run(
       async () =>
         [
-          await users.findById(input.userId),
-          await users.passwordHashOf(input.userId),
+          await users.findById(userId),
+          await users.passwordHashOf(userId),
         ] as const,
     );
     if (!user || user.status !== 'active') {
@@ -399,8 +414,34 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
         'not-found',
       );
     }
-    // An account with a password must prove it knows the old one. An account
-    // without one (codes only) is setting its first.
+    return { user, currentHash };
+  };
+
+  /** Where a signed-in person's password code goes: the verified phone, else the email. */
+  const codeIdentifierOf = (user: User): Identifier => {
+    const verified = user.identifiers.filter((item) => item.verifiedAt);
+    const chosen =
+      verified.find((item) => item.kind === 'phone') ?? verified[0];
+    if (!chosen) {
+      throw fail(
+        IDENTITY_ERRORS.USER_NOT_FOUND,
+        'The account was not found.',
+        undefined,
+        'not-found',
+      );
+    }
+    return { kind: chosen.kind, value: chosen.value };
+  };
+
+  const changePassword = async (input: {
+    userId: string;
+    currentPassword: string | null;
+    newPassword: string;
+    code?: string | null;
+    keepSessionId?: string | null;
+  }): Promise<void> => {
+    const { user, currentHash } = await activeUser(input.userId);
+    // An account with a password must prove it knows the old one.
     if (currentHash !== null) {
       const matches =
         typeof input.currentPassword === 'string' &&
@@ -411,13 +452,22 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
           'The current password is not right.',
         );
       }
+    } else if (!input.code) {
+      // An account with none (codes only) proves it with a code.
+      throw fail(
+        IDENTITY_ERRORS.OTP_INVALID,
+        'Ask for a code, and give it with the new password.',
+      );
     }
+    // Checked and hashed before a code is used, so a weak password does not
+    // waste the code.
     const password = checkPassword(input.newPassword, {
       identity: [user.name, ...user.identifiers.map((item) => item.value)],
     });
     if (!password.ok) throw password.error;
     const hash = await passwordHasher.hash(password.value);
-    await unitOfWork.run(async () => {
+
+    const save = async (): Promise<void> => {
       const at = nowIso();
       await users.setPasswordHash(user.id, hash, at);
       const ended = await sessions.revokeAllForUser(
@@ -436,7 +486,32 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
           sessionsEnded: ended,
         },
       });
-    });
+    };
+
+    if (currentHash !== null) {
+      await unitOfWork.run(save);
+      return;
+    }
+    await redeemCode(
+      user,
+      codeIdentifierOf(user),
+      'password_reset',
+      input.code as string,
+      save,
+    );
+  };
+
+  const requestPasswordCode = async (input: {
+    userId: string;
+    channel?: Channel | null;
+  }): Promise<CodeSent> => {
+    const { user } = await activeUser(input.userId);
+    return issueCode(
+      user,
+      codeIdentifierOf(user),
+      'password_reset',
+      input.channel,
+    );
   };
 
   return {
@@ -446,5 +521,6 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     requestPasswordReset,
     resetPassword,
     changePassword,
+    requestPasswordCode,
   };
 };

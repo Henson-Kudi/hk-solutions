@@ -1,5 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { CORE_AUTH_ROUTES, sessionTokens } from '@hk/contracts/core-api';
+import {
+  CORE_AUTH_ROUTES,
+  CORE_ME_ROUTES,
+  mySessions,
+  sessionTokens,
+} from '@hk/contracts/core-api';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
@@ -189,6 +194,16 @@ describe('the Compose stack (plan row 3.11)', () => {
       'x-business-id': businessId,
     });
     expect(passed.status).toBe(503);
+
+    // A route of the person's own account: a session, no business.
+    const mine = await through(`/v1${CORE_ME_ROUTES.sessions}`, {
+      authorization: `Bearer ${tokens.accessToken}`,
+    });
+    expect(mine.status).toBe(200);
+    const { sessions } = mySessions.parse(await mine.json());
+    expect(sessions.find((session) => session.current)?.id).toBe(
+      tokens.sessionId,
+    );
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {
