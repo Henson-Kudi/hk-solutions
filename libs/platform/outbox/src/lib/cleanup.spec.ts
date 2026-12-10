@@ -97,72 +97,60 @@ describeWithPostgres('outbox cleanup', () => {
     await schema.truncate('outbox');
   });
 
-  it.failing('keeps an event published less than 30 days ago', async () => {
+  it('keeps an event published less than 30 days ago', async () => {
     await event('recent', before(RETENTION_MS - 1));
     expect(await cleanup().purge()).toBe(0);
     expect(await kept()).toEqual(['recent']);
   });
 
-  it.failing(
-    'deletes the events published 30 days ago or longer, and only those',
-    async () => {
-      await event('exactly-30-days', before(RETENTION_MS));
-      await event('45-days', before(45 * DAY_MS));
-      await event('29-days', before(29 * DAY_MS));
+  it('deletes the events published 30 days ago or longer, and only those', async () => {
+    await event('exactly-30-days', before(RETENTION_MS));
+    await event('45-days', before(45 * DAY_MS));
+    await event('29-days', before(29 * DAY_MS));
 
-      expect(await cleanup().purge()).toBe(2);
-      expect(await kept()).toEqual(['29-days']);
-    },
-  );
+    expect(await cleanup().purge()).toBe(2);
+    expect(await kept()).toEqual(['29-days']);
+  });
 
-  it.failing(
-    'never deletes an event that is not published, however old',
-    async () => {
-      // Failing for over a year: something to look at, not to clear away.
-      await event('never-published', null, before(400 * DAY_MS));
-      await event('old', before(60 * DAY_MS));
+  it('never deletes an event that is not published, however old', async () => {
+    // Failing for over a year: something to look at, not to clear away.
+    await event('never-published', null, before(400 * DAY_MS));
+    await event('old', before(60 * DAY_MS));
 
+    expect(await cleanup().purge()).toBe(1);
+    expect(await kept()).toEqual(['never-published']);
+  });
+
+  it('deletes a batch at a time, the earliest published first', async () => {
+    for (const days of [31, 35, 40, 50, 90]) {
+      await event(`${days}-days`, before(days * DAY_MS));
+    }
+
+    expect(await cleanup(2).purge()).toBe(2);
+    expect(await kept()).toEqual(['31-days', '35-days', '40-days']);
+    expect(await cleanup(2).purge()).toBe(2);
+    expect(await kept()).toEqual(['31-days']);
+    expect(await cleanup(2).purge()).toBe(1);
+    expect(await cleanup(2).purge()).toBe(0);
+  });
+
+  it('skips an event another cleanup holds, without waiting for it', async () => {
+    await event('held', before(90 * DAY_MS));
+    await event('free', before(60 * DAY_MS));
+    // Another worker's cleanup has taken the earliest one, and not finished.
+    await schema.admin.query('begin');
+    await schema.admin.query(
+      `select id from ${schema.name}.outbox where payload->>'name' = 'held' for update`,
+    );
+    try {
+      const started = Date.now();
       expect(await cleanup().purge()).toBe(1);
-      expect(await kept()).toEqual(['never-published']);
-    },
-  );
-
-  it.failing(
-    'deletes a batch at a time, the earliest published first',
-    async () => {
-      for (const days of [31, 35, 40, 50, 90]) {
-        await event(`${days}-days`, before(days * DAY_MS));
-      }
-
-      expect(await cleanup(2).purge()).toBe(2);
-      expect(await kept()).toEqual(['31-days', '35-days', '40-days']);
-      expect(await cleanup(2).purge()).toBe(2);
-      expect(await kept()).toEqual(['31-days']);
-      expect(await cleanup(2).purge()).toBe(1);
-      expect(await cleanup(2).purge()).toBe(0);
-    },
-  );
-
-  it.failing(
-    'skips an event another cleanup holds, without waiting for it',
-    async () => {
-      await event('held', before(90 * DAY_MS));
-      await event('free', before(60 * DAY_MS));
-      // Another worker's cleanup has taken the earliest one, and not finished.
-      await schema.admin.query('begin');
-      await schema.admin.query(
-        `select id from ${schema.name}.outbox where payload->>'name' = 'held' for update`,
-      );
-      try {
-        const started = Date.now();
-        expect(await cleanup().purge()).toBe(1);
-        expect(Date.now() - started).toBeLessThan(2_000);
-      } finally {
-        await schema.admin.query('rollback');
-      }
-      expect(await kept()).toEqual(['held']);
-      expect(await cleanup().purge()).toBe(1);
-      expect(await kept()).toEqual([]);
-    },
-  );
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await schema.admin.query('rollback');
+    }
+    expect(await kept()).toEqual(['held']);
+    expect(await cleanup().purge()).toBe(1);
+    expect(await kept()).toEqual([]);
+  });
 });

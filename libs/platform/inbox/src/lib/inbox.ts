@@ -1,5 +1,6 @@
 import type { Transaction } from '@hk/platform/db';
 import {
+  index,
   primaryKey,
   text,
   timestamp,
@@ -34,7 +35,15 @@ export const inboxTable = (schema: PgSchema) =>
         .notNull()
         .defaultNow(),
     },
-    (table) => [primaryKey({ columns: [table.consumer, table.eventId] })],
+    (table) => [
+      primaryKey({ columns: [table.consumer, table.eventId] }),
+      // What the cleanup reads (ADR 0078): the earliest received first.
+      index('inbox_received_idx').on(
+        table.receivedAt,
+        table.consumer,
+        table.eventId,
+      ),
+    ],
   );
 
 export type InboxTable = ReturnType<typeof inboxTable>;

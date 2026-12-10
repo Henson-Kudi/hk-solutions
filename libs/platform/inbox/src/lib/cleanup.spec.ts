@@ -102,26 +102,23 @@ describeWithPostgres('inbox cleanup', () => {
     await schema.truncate('inbox');
   });
 
-  it.failing('keeps an event that arrived less than 60 days ago', async () => {
+  it('keeps an event that arrived less than 60 days ago', async () => {
     await seen(POSTING, 1, before(RETENTION_MS - 1));
     expect(await cleanup().purge()).toBe(0);
     expect(await remembered()).toEqual([`${POSTING} 0001`]);
   });
 
-  it.failing(
-    'forgets the events that arrived 60 days ago or longer, for every consumer, and only those',
-    async () => {
-      await seen(POSTING, 1, before(RETENTION_MS));
-      await seen(POSTING, 2, before(59 * DAY_MS));
-      await seen(NOTIFY, 1, before(90 * DAY_MS));
-      await seen(NOTIFY, 3, before(10 * DAY_MS));
+  it('forgets the events that arrived 60 days ago or longer, for every consumer, and only those', async () => {
+    await seen(POSTING, 1, before(RETENTION_MS));
+    await seen(POSTING, 2, before(59 * DAY_MS));
+    await seen(NOTIFY, 1, before(90 * DAY_MS));
+    await seen(NOTIFY, 3, before(10 * DAY_MS));
 
-      expect(await cleanup().purge()).toBe(2);
-      expect(await remembered()).toEqual([`${NOTIFY} 0003`, `${POSTING} 0002`]);
-    },
-  );
+    expect(await cleanup().purge()).toBe(2);
+    expect(await remembered()).toEqual([`${NOTIFY} 0003`, `${POSTING} 0002`]);
+  });
 
-  it.failing('deletes a batch at a time, the earliest first', async () => {
+  it('deletes a batch at a time, the earliest first', async () => {
     for (const [n, days] of [
       [1, 61],
       [2, 65],
@@ -143,46 +140,40 @@ describeWithPostgres('inbox cleanup', () => {
     expect(await cleanup(2).purge()).toBe(0);
   });
 
-  it.failing(
-    'skips an event another cleanup holds, without waiting for it',
-    async () => {
-      await seen(POSTING, 1, before(90 * DAY_MS));
-      await seen(POSTING, 2, before(70 * DAY_MS));
-      // Another worker's cleanup has taken the earliest one, and not finished.
-      await schema.admin.query('begin');
-      await schema.admin.query(
-        `select event_id from ${schema.name}.inbox where event_id = $1 for update`,
-        [eventId(1)],
+  it('skips an event another cleanup holds, without waiting for it', async () => {
+    await seen(POSTING, 1, before(90 * DAY_MS));
+    await seen(POSTING, 2, before(70 * DAY_MS));
+    // Another worker's cleanup has taken the earliest one, and not finished.
+    await schema.admin.query('begin');
+    await schema.admin.query(
+      `select event_id from ${schema.name}.inbox where event_id = $1 for update`,
+      [eventId(1)],
+    );
+    try {
+      const started = Date.now();
+      expect(await cleanup().purge()).toBe(1);
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await schema.admin.query('rollback');
+    }
+    expect(await remembered()).toEqual([`${POSTING} 0001`]);
+  });
+
+  it('leaves a remembered event a duplicate; one forgotten is applied again, as ADR 0078 accepts', async () => {
+    const inbox = createInbox({ table: schema.tables.inbox });
+    await seen(POSTING, 1, before(RETENTION_MS));
+    await seen(POSTING, 2, before(RETENTION_MS - DAY_MS));
+    await cleanup().purge();
+
+    const deliver = (n: number) =>
+      withSystemTransaction(database, (transaction) =>
+        inbox.once(
+          transaction,
+          { consumer: POSTING, eventId: eventId(n) },
+          async () => 'applied',
+        ),
       );
-      try {
-        const started = Date.now();
-        expect(await cleanup().purge()).toBe(1);
-        expect(Date.now() - started).toBeLessThan(2_000);
-      } finally {
-        await schema.admin.query('rollback');
-      }
-      expect(await remembered()).toEqual([`${POSTING} 0001`]);
-    },
-  );
-
-  it.failing(
-    'leaves a remembered event a duplicate; one forgotten is applied again, as ADR 0078 accepts',
-    async () => {
-      const inbox = createInbox({ table: schema.tables.inbox });
-      await seen(POSTING, 1, before(RETENTION_MS));
-      await seen(POSTING, 2, before(RETENTION_MS - DAY_MS));
-      await cleanup().purge();
-
-      const deliver = (n: number) =>
-        withSystemTransaction(database, (transaction) =>
-          inbox.once(
-            transaction,
-            { consumer: POSTING, eventId: eventId(n) },
-            async () => 'applied',
-          ),
-        );
-      expect(await deliver(2)).toEqual({ duplicate: true });
-      expect(await deliver(1)).toEqual({ duplicate: false, result: 'applied' });
-    },
-  );
+    expect(await deliver(2)).toEqual({ duplicate: true });
+    expect(await deliver(1)).toEqual({ duplicate: false, result: 'applied' });
+  });
 });

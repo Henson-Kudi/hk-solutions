@@ -1,5 +1,6 @@
 import type { Database } from '@hk/platform/db';
-import { DomainError, type Clock } from '@hk/platform/universal';
+import { systemClock, type Clock } from '@hk/platform/universal';
+import { sql } from 'drizzle-orm';
 import type { InboxTable } from './inbox';
 
 /**
@@ -16,10 +17,7 @@ import type { InboxTable } from './inbox';
  */
 export const INBOX_RETENTION_DAYS = 60;
 
-export const INBOX_CLEANUP_ERRORS = {
-  /** Placeholder until the implementation (tests first, ADR 0078). */
-  NOT_IMPLEMENTED: 'INBOX_CLEANUP_NOT_IMPLEMENTED',
-} as const;
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export interface InboxCleanupOptions {
   database: Database;
@@ -42,13 +40,32 @@ export interface InboxCleanup {
 }
 
 export const createInboxCleanup = (
-  _options: InboxCleanupOptions,
-): InboxCleanup => ({
-  purge: async () => {
-    throw new DomainError(
-      INBOX_CLEANUP_ERRORS.NOT_IMPLEMENTED,
-      'The inbox cleanup is not built yet.',
-      { kind: 'invariant' },
-    );
-  },
-});
+  options: InboxCleanupOptions,
+): InboxCleanup => {
+  const { database, table } = options;
+  const clock = options.clock ?? systemClock;
+  const batchSize = options.batchSize ?? 1_000;
+  return {
+    purge: async () => {
+      const cutoff = new Date(
+        clock.now().getTime() - INBOX_RETENTION_DAYS * DAY_MS,
+      );
+      // One statement. The CTE picks the batch and locks it, skipping rows
+      // another cleanup already holds. The key is (consumer, event_id).
+      const result = await database.drizzle.execute(sql`
+        with batch as (
+          select ${table.consumer} as consumer, ${table.eventId} as event_id
+          from ${table}
+          where ${table.receivedAt} <= ${cutoff.toISOString()}::timestamptz
+          order by ${table.receivedAt}, ${table.consumer}, ${table.eventId}
+          limit ${batchSize}
+          for update skip locked
+        )
+        delete from ${table}
+        using batch
+        where ${table.consumer} = batch.consumer and ${table.eventId} = batch.event_id
+        returning 1`);
+      return result.rows.length;
+    },
+  };
+};

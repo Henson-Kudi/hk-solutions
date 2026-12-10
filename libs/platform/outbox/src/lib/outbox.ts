@@ -65,6 +65,10 @@ export const outboxTable = (schema: PgSchema) =>
       index('outbox_pending_idx')
         .on(table.nextAttemptAt, table.id)
         .where(sql`${table.publishedAt} is null`),
+      // What the cleanup reads (ADR 0078): published events, earliest first.
+      index('outbox_published_idx')
+        .on(table.publishedAt, table.id)
+        .where(sql`${table.publishedAt} is not null`),
     ],
   );
 
