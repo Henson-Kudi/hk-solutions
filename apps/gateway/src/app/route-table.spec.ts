@@ -1,4 +1,4 @@
-import { CORE_PUBLIC_PREFIXES } from '@hk/contracts/core-api';
+import { CORE_PUBLIC_ROUTES } from '@hk/contracts/core-api';
 import {
   PRODUCT_KEYS,
   type ProductManifest,
@@ -12,16 +12,23 @@ import {
   type Route,
 } from './route-table';
 
-const sales: Route = { prefix: '/sales', service: 'sales', product: 'sales' };
+const sales: Route = {
+  prefix: '/sales',
+  service: 'sales',
+  product: 'sales',
+  kind: 'business',
+};
 const salesReports: Route = {
   prefix: '/sales/reports',
   service: 'reporting',
   product: 'sales',
+  kind: 'business',
 };
 const businesses: Route = {
   prefix: '/businesses',
   service: 'core',
   product: 'core',
+  kind: 'business',
 };
 
 /** As much of a manifest as the route table reads. */
@@ -150,12 +157,14 @@ describe('the routes of the products', () => {
         prefix: defaultPrefix(key),
         service: key,
         product: key,
+        kind: 'business',
       });
     }
     expect(routes).toContainEqual({
       prefix: '/sales',
       service: 'sales',
       product: 'sales',
+      kind: 'business',
     });
   });
 
@@ -167,6 +176,7 @@ describe('the routes of the products', () => {
       prefix: '/multi-business',
       service: 'multi_business',
       product: 'multi_business',
+      kind: 'business',
     });
   });
 
@@ -176,14 +186,25 @@ describe('the routes of the products', () => {
     ]);
 
     expect(routes.filter((route) => route.product === 'storefront')).toEqual([
-      { prefix: '/shops', service: 'storefront', product: 'storefront' },
-      { prefix: '/shop-orders', service: 'storefront', product: 'storefront' },
+      {
+        prefix: '/shops',
+        service: 'storefront',
+        product: 'storefront',
+        kind: 'business',
+      },
+      {
+        prefix: '/shop-orders',
+        service: 'storefront',
+        product: 'storefront',
+        kind: 'business',
+      },
     ]);
     // The others are as before.
     expect(routes).toContainEqual({
       prefix: '/sales',
       service: 'sales',
       product: 'sales',
+      kind: 'business',
     });
   });
 
@@ -202,15 +223,33 @@ describe('the routes of the products', () => {
 });
 
 describe("core's own routes", () => {
-  it('go to core, for any business whatever its products', () => {
-    expect(coreRoutes(['/businesses', '/me'])).toEqual([
-      { prefix: '/businesses', service: 'core', product: 'core' },
-      { prefix: '/me', service: 'core', product: 'core' },
+  it('go to core, each needing what the contract says (ADR 0079)', () => {
+    expect(
+      coreRoutes([
+        { prefix: '/auth', kind: 'public' },
+        { prefix: '/me', kind: 'account' },
+        { prefix: '/businesses', kind: 'business' },
+      ]),
+    ).toEqual([
+      { prefix: '/auth', service: 'core', product: 'core', kind: 'public' },
+      { prefix: '/me', service: 'core', product: 'core', kind: 'account' },
+      {
+        prefix: '/businesses',
+        service: 'core',
+        product: 'core',
+        kind: 'business',
+      },
     ]);
   });
 
   it('are those the contract lists', () => {
-    expect(coreRoutes()).toEqual(coreRoutes(CORE_PUBLIC_PREFIXES));
+    expect(coreRoutes()).toEqual(coreRoutes(CORE_PUBLIC_ROUTES));
+  });
+
+  it('of a product all need a session and a business', () => {
+    expect(new Set(productRoutes().map(({ kind }) => kind))).toEqual(
+      new Set(['business']),
+    );
   });
 
   it('claim no prefix a product has', () => {
@@ -218,7 +257,10 @@ describe("core's own routes", () => {
       createRouteTable([...coreRoutes(), ...productRoutes()]),
     ).not.toThrow();
     expect(() =>
-      createRouteTable([...coreRoutes(['/sales']), ...productRoutes()]),
+      createRouteTable([
+        ...coreRoutes([{ prefix: '/sales', kind: 'business' }]),
+        ...productRoutes(),
+      ]),
     ).toThrow(/Two routes claim/);
   });
 });

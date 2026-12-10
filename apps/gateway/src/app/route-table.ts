@@ -1,6 +1,8 @@
 import {
-  CORE_PUBLIC_PREFIXES,
+  CORE_PUBLIC_ROUTES,
   CORE_SERVICE,
+  type CorePublicRoute,
+  type RouteKind,
   type RouteProduct,
 } from '@hk/contracts/core-api';
 import {
@@ -28,6 +30,12 @@ export interface Route {
   service: string;
   /** The product a business must have to use it: asked of core before forwarding. */
   product: RouteProduct;
+  /**
+   * What the route needs of whoever calls it (ADR 0079): no session, a
+   * session, or a session and a business. Every route of a product needs a
+   * business.
+   */
+  kind: RouteKind;
 }
 
 export interface RouteMatch {
@@ -68,17 +76,26 @@ export const productRoutes = (
   PRODUCT_KEYS.flatMap((key) => {
     const manifest = manifests.find((each) => each.key === key);
     const prefixes = manifest ? manifest.publicRoutes : [defaultPrefix(key)];
-    return prefixes.map((prefix) => ({ prefix, service: key, product: key }));
+    return prefixes.map((prefix): Route => ({
+      prefix,
+      service: key,
+      product: key,
+      kind: 'business',
+    }));
   });
 
-/** Core's own public routes: any business may use them, whatever products it has. */
+/**
+ * Core's own public routes, each with what it needs (ADR 0079). A
+ * `business` one any business may use, whatever products it has.
+ */
 export const coreRoutes = (
-  prefixes: readonly string[] = CORE_PUBLIC_PREFIXES,
+  routes: readonly CorePublicRoute[] = CORE_PUBLIC_ROUTES,
 ): Route[] =>
-  prefixes.map((prefix) => ({
+  routes.map(({ prefix, kind }) => ({
     prefix,
     service: CORE_SERVICE,
     product: 'core',
+    kind,
   }));
 
 /**

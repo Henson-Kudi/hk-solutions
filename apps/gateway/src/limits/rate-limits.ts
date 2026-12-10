@@ -17,6 +17,11 @@ import { addressKey } from './client-address';
 export interface RateLimits {
   /** One request from this address, whoever sent it. */
   countAddress(address: string): Promise<void>;
+  /**
+   * One request from this address to a route that needs no session
+   * (ADR 0079): a stricter count, beside countAddress.
+   */
+  countPublicAddress(address: string): Promise<void>;
   /** One request of this person, wherever from. */
   countPerson(userId: string): Promise<void>;
 }
@@ -26,6 +31,8 @@ export interface RateLimitsOptions {
   logger: Logger;
   /** Requests a minute from one address. Many people can share one. */
   addressPerMinute: number;
+  /** Requests a minute from one address to the routes that need no session. */
+  publicAddressPerMinute: number;
   /** Requests a minute for one signed-in person. */
   personPerMinute: number;
   /** How long Redis may take to count before this process counts itself. */
@@ -67,6 +74,11 @@ const limiter = (
 export const createRateLimits = (options: RateLimitsOptions): RateLimits => {
   const { logger, redis } = options;
   const byAddress = limiter(options, 'address', options.addressPerMinute);
+  const byPublicAddress = limiter(
+    options,
+    'public-address',
+    options.publicAddressPerMinute,
+  );
   const byPerson = limiter(options, 'person', options.personPerMinute);
 
   // Said once each time it changes, not for every request.
@@ -107,6 +119,8 @@ export const createRateLimits = (options: RateLimitsOptions): RateLimits => {
 
   return {
     countAddress: (address) => count(byAddress, 'address', addressKey(address)),
+    countPublicAddress: (address) =>
+      count(byPublicAddress, 'public-address', addressKey(address)),
     countPerson: (userId) => count(byPerson, 'person', userId),
   };
 };

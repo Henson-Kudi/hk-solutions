@@ -1,13 +1,25 @@
 # gateway
 
-What the outside world reaches (ADR 0069, 0070 and 0071). For each request it finds the service the
-URL belongs to, asks core whether the request may go through, and sends it on with a token of
-its own.
+What the outside world reaches (ADR 0069, 0070, 0071 and 0079). For each request it finds the
+service the URL belongs to, lets it in as its route says, and sends it on with a token of its own.
 
-**Not yet:** routes that need no session or no business (sign-in, webhooks, "my businesses"),
-with the stricter limit sign-in is to have; CORS and WebSockets. See ADR 0070 and 0071.
+**Not yet:** core's own public routes (the contract lists none yet), provider webhooks, CORS and
+WebSockets. See ADR 0070 and 0079.
 
-## What happens to a request
+## Three kinds of route (ADR 0079)
+
+Each route says what it needs of whoever calls it. Every route of a product is `business`; each
+of core's own prefixes says its kind in `@hk/contracts/core-api` (`CORE_PUBLIC_ROUTES`).
+
+| Kind       | The client sends               | The gateway                                  | The service gets                                     |
+| ---------- | ------------------------------ | -------------------------------------------- | ---------------------------------------------------- |
+| `public`   | nothing                        | counts the address against a stricter limit  | the gateway's own token, scope `core.public:forward` |
+| `account`  | a session token                | asks core whose session it is                | a person token: who, which session, when signed in   |
+| `business` | a session token and a business | asks core whether the request may go through | a user token: who, where, what they may do           |
+
+A session token, business or branch the client sends where it is not needed is dropped.
+
+## What happens to a request that needs a business
 
 | #   | Question                                                   | If not                             |
 | --- | ---------------------------------------------------------- | ---------------------------------- |
@@ -18,7 +30,9 @@ with the stricter limit sign-in is to have; CORS and WebSockets. See ADR 0070 an
 | 5   | Is that service deployed here?                             | 503                                |
 | 6   | A token is minted and the request is sent on               | 502, 504                           |
 
-`X-Branch-Id` names the branch, when the request is in one.
+`X-Branch-Id` names the branch, when the request is in one. A route that needs only a session asks
+2, then core whose session it is (its 401 passed on), then 5 and 6. A public route asks 1, the
+stricter limit, then 5 and 6.
 
 - **Core is asked for every request.** Nothing is kept, so signing out or losing a role works at
   the next request.
@@ -30,10 +44,11 @@ with the stricter limit sign-in is to have; CORS and WebSockets. See ADR 0070 an
 
 ## How often anyone may ask
 
-| Limit       | Counted for                | Default      |
-| ----------- | -------------------------- | ------------ |
-| per address | every request under `/v1`  | 600 a minute |
-| per person  | every request core lets in | 300 a minute |
+| Limit               | Counted for                                | Default      |
+| ------------------- | ------------------------------------------ | ------------ |
+| per address         | every request under `/v1`                  | 600 a minute |
+| per address, public | every request to a `public` route, as well | 20 a minute  |
+| per person          | every request core lets in                 | 300 a minute |
 
 Over a limit: **429**, code `RATE_LIMITED`, with `Retry-After`.
 
@@ -56,7 +71,8 @@ headers a service is not given.
 - Every public URL starts with `/v1`. A service never sees the version.
 - The prefix after it is what the product's manifest declares (`publicRoutes`). Until a product
   ships a manifest it is known by its key: `/v1/sales`, `/v1/payroll`, `/v1/multi-business`.
-- Core's own public prefixes are listed in `@hk/contracts/core-api` (`CORE_PUBLIC_PREFIXES`).
+- Core's own public prefixes, each with its kind, are listed in `@hk/contracts/core-api`
+  (`CORE_PUBLIC_ROUTES`).
 - The longest prefix wins, by whole segments.
 - A path that could be read two ways (`..`, `//`, a backslash, an encoded slash or dot) has no
   route.
@@ -76,18 +92,19 @@ Core must hold the public half of that key, under `gateway`, in its
 
 ## Configuration
 
-| Variable                        | What                                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------------------- |
-| `HK_SERVICE_URLS`               | JSON: where each service is, by its name. Core must be in it. No user or password in a URL. |
-| `INTERNAL_AUTH_SIGNING_KEY`     | **A secret.** The gateway's private key: a P-256 JWK with a `kid`, as JSON.                 |
-| `REDIS_URL`                     | Where rate limits are counted. The gateway starts and serves without it being reachable.    |
-| `TRUSTED_PROXY_HOPS`            | **No default.** How many proxies of ours are in front of the gateway. See above.            |
-| `RATE_LIMIT_ADDRESS_PER_MINUTE` | Requests a minute from one address. `600` by default.                                       |
-| `RATE_LIMIT_PERSON_PER_MINUTE`  | Requests a minute for one signed-in person. `300` by default.                               |
-| `ADMISSION_TIMEOUT`             | How long core may take to say whether a request may go through. `3s` by default.            |
-| `UPSTREAM_TIMEOUT`              | How long a service may stay silent before the client is told 504. `30s` by default.         |
-| `CORE_HEALTH_TIMEOUT`           | How long core may take to say it is ready. `1500ms` by default.                             |
-| `PORT`, `LOG_LEVEL`, `NODE_ENV` | As every service (`@hk/platform/config`).                                                   |
+| Variable                               | What                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `HK_SERVICE_URLS`                      | JSON: where each service is, by its name. Core must be in it. No user or password in a URL. |
+| `INTERNAL_AUTH_SIGNING_KEY`            | **A secret.** The gateway's private key: a P-256 JWK with a `kid`, as JSON.                 |
+| `REDIS_URL`                            | Where rate limits are counted. The gateway starts and serves without it being reachable.    |
+| `TRUSTED_PROXY_HOPS`                   | **No default.** How many proxies of ours are in front of the gateway. See above.            |
+| `RATE_LIMIT_ADDRESS_PER_MINUTE`        | Requests a minute from one address. `600` by default.                                       |
+| `RATE_LIMIT_PERSON_PER_MINUTE`         | Requests a minute for one signed-in person. `300` by default.                               |
+| `RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE` | Requests a minute from one address to the routes that need no session. `20` by default.     |
+| `ADMISSION_TIMEOUT`                    | How long core may take to say whether a request may go through. `3s` by default.            |
+| `UPSTREAM_TIMEOUT`                     | How long a service may stay silent before the client is told 504. `30s` by default.         |
+| `CORE_HEALTH_TIMEOUT`                  | How long core may take to say it is ready. `1500ms` by default.                             |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`        | As every service (`@hk/platform/config`).                                                   |
 
 ## Ready and alive
 

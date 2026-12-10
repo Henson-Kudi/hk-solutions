@@ -39,7 +39,12 @@ const ACCESS_TOKEN = 'hka_an-access-token-for-the-tests';
 
 /** An address nobody has used in an earlier run: counts in Redis outlive a test. */
 const anAddress = (): string => {
-  const [a, b, c, d] = randomUUID().replaceAll('-', '').match(/.{4}/g) ?? [];
+  // Each group four hex digits, never with a leading zero: the address is
+  // then written as the gateway writes one (RFC 5952), and a test that
+  // compares the text does not fail when a random group starts with 0.
+  const [a, b, c, d] = (
+    randomUUID().replaceAll('-', '').match(/.{4}/g) ?? []
+  ).map((group) => (parseInt(group, 16) | 0x1000).toString(16));
   return `2001:db8:${a}:${b}:${c}:${d}:0:1`;
 };
 

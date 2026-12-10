@@ -1,4 +1,8 @@
-import { GATEWAY_SCOPES, GATEWAY_SERVICE } from '@hk/contracts/core-api';
+import {
+  GATEWAY_FORWARD_SCOPE,
+  GATEWAY_SCOPES,
+  GATEWAY_SERVICE,
+} from '@hk/contracts/core-api';
 import { assembleCore } from '@hk/core/assembly';
 import type { MessengerOptions } from '@hk/core/comms/application';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
@@ -62,7 +66,11 @@ export const settingsFrom = (
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
   serviceScopes: {
-    [GATEWAY_SERVICE]: Object.values(GATEWAY_SCOPES),
+    [GATEWAY_SERVICE]: [
+      ...Object.values(GATEWAY_SCOPES),
+      // On the requests it forwards with no session (ADR 0079).
+      GATEWAY_FORWARD_SCOPE,
+    ],
   },
   // No channel yet: the providers that send messages are not written.
   senders: {},

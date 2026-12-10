@@ -1,7 +1,9 @@
 import {
   ADMISSION_REFUSALS,
   CORE_GATEWAY_ROUTES,
+  GATEWAY_FORWARD_SCOPE,
   GATEWAY_SCOPES,
+  type CorePublicRoute,
 } from '@hk/contracts/core-api';
 import {
   createServiceScopeRegistry,
@@ -10,8 +12,10 @@ import {
 } from '@hk/platform/internal-auth';
 import {
   ADMITTED,
+  SIGNED_IN,
   admits,
   freePort,
+  knows,
   refuses,
   startFakeCore,
   type FakeCore,
@@ -91,7 +95,7 @@ describe('a request from the outside', () => {
       audience,
       trustedIssuers: { gateway: [(await testKeys()).publicJwk] },
       scopes: createServiceScopeRegistry({
-        gateway: Object.values(GATEWAY_SCOPES),
+        gateway: [...Object.values(GATEWAY_SCOPES), GATEWAY_FORWARD_SCOPE],
       }),
     }).verify(token);
 
@@ -416,6 +420,208 @@ describe('a request from the outside', () => {
       expect(logged()).not.toContain(
         bearerOf(core.admissions[0]?.headers ?? {}),
       );
+    });
+  });
+
+  describe('to a route of core that needs no session (ADR 0079)', () => {
+    /** Made up for the tests: core's routes of each kind. */
+    const CORE_ROUTES: CorePublicRoute[] = [
+      { prefix: '/auth', kind: 'public' },
+      { prefix: '/me', kind: 'account' },
+    ];
+
+    it('goes to core with the gateway’s own token, and core is asked nothing first', async () => {
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await call(gateway.url, 'POST', '/v1/auth/sign-in', {
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+
+      expect(answer.status).toBe(200);
+      expect(answer.json()).toEqual({ from: 'core' });
+      expect(core.admissions).toEqual([]);
+      expect(core.sessions).toEqual([]);
+      expect(core.forwarded.map(({ method, url }) => [method, url])).toEqual([
+        ['POST', '/auth/sign-in'],
+      ]);
+      const token = bearerOf(core.forwarded[0]?.headers ?? {});
+      expect(await verifiedBy('core', token)).toMatchObject({
+        kind: 'service',
+        service: 'gateway',
+        scopes: [GATEWAY_FORWARD_SCOPE],
+      });
+      // Addressed to core, and to nobody else.
+      await expect(verifiedBy('sales', token)).rejects.toThrow();
+    });
+
+    it('does not pass on a session token, a business or a branch the client sent', async () => {
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await asClient('POST', '/v1/auth/sign-in', {
+        headers: { 'x-branch-id': BRANCH },
+        body: '{}',
+      });
+
+      expect(answer.status).toBe(200);
+      const received = core.forwarded[0]?.headers ?? {};
+      expect(received['x-business-id']).toBeUndefined();
+      expect(received['x-branch-id']).toBeUndefined();
+      expect(JSON.stringify(received)).not.toContain(ACCESS_TOKEN);
+      expect(core.admissions).toEqual([]);
+    });
+
+    it('counts the address against the stricter limit, and only on such a route', async () => {
+      await start({ coreRoutes: CORE_ROUTES, publicAddressPerMinute: 2 });
+      const signIn = () => call(gateway.url, 'POST', '/v1/auth/sign-in');
+
+      expect((await signIn()).status).toBe(200);
+      expect((await signIn()).status).toBe(200);
+      const refused = await signIn();
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+      expect(core.forwarded).toHaveLength(2);
+      // The same address may still use a route that needs a business.
+      expect((await asClient('GET', '/v1/sales/invoices')).status).toBe(200);
+    });
+  });
+
+  describe('to a route of core that needs a session and no business (ADR 0079)', () => {
+    const CORE_ROUTES: CorePublicRoute[] = [
+      { prefix: '/auth', kind: 'public' },
+      { prefix: '/me', kind: 'account' },
+    ];
+    /** A request as a signed-in app sends it, in no business. */
+    const asPerson = (
+      method: string,
+      path: string,
+      options: CallOptions = {},
+    ): Promise<Answer> =>
+      call(gateway.url, method, path, {
+        ...options,
+        headers: {
+          authorization: `Bearer ${ACCESS_TOKEN}`,
+          ...options.headers,
+        },
+      });
+
+    beforeEach(() => {
+      core.authenticate = knows();
+    });
+
+    it('asks core whose session it is, and gives core a person token: the session, and no business', async () => {
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await asPerson('GET', '/v1/me/sessions?page=2');
+
+      expect(answer.status).toBe(200);
+      expect(core.admissions).toEqual([]);
+      expect(core.sessions.map(({ body }) => body)).toEqual([
+        { accessToken: ACCESS_TOKEN },
+      ]);
+      expect(
+        await verifiedBy('core', bearerOf(core.sessions[0]?.headers ?? {})),
+      ).toMatchObject({
+        kind: 'service',
+        scopes: [GATEWAY_SCOPES.authenticateSession],
+      });
+      expect(core.forwarded.map(({ url }) => url)).toEqual([
+        '/me/sessions?page=2',
+      ]);
+      const token = bearerOf(core.forwarded[0]?.headers ?? {});
+      expect(await verifiedBy('core', token)).toEqual({
+        kind: 'person',
+        userId: SIGNED_IN.userId,
+        sessionId: SIGNED_IN.sessionId,
+        signedInAt: SIGNED_IN.signedInAt,
+        issuer: 'gateway',
+        tokenId: expect.any(String),
+      });
+      expect(JSON.stringify(core.forwarded[0]?.headers)).not.toContain(
+        ACCESS_TOKEN,
+      );
+    });
+
+    it('takes the sign-in time as core writes any instant, and gives it in UTC', async () => {
+      core.authenticate = knows({ signedInAt: '2030-01-01T01:00:00+01:00' });
+      await start({ coreRoutes: CORE_ROUTES });
+
+      expect((await asPerson('GET', '/v1/me')).status).toBe(200);
+
+      expect(
+        await verifiedBy('core', bearerOf(core.forwarded[0]?.headers ?? {})),
+      ).toMatchObject({ signedInAt: '2030-01-01T00:00:00.000Z' });
+    });
+
+    it('drops the business and branch the client names, and does not read them', async () => {
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await asPerson('GET', '/v1/me', {
+        headers: { 'x-business-id': 'not-an-id', 'x-branch-id': BRANCH },
+      });
+
+      expect(answer.status).toBe(200);
+      const received = core.forwarded[0]?.headers ?? {};
+      expect(received['x-business-id']).toBeUndefined();
+      expect(received['x-branch-id']).toBeUndefined();
+    });
+
+    it('is a 401 without a token, and core is not asked', async () => {
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await call(gateway.url, 'GET', '/v1/me');
+
+      expect(answer.status).toBe(401);
+      expect(core.sessions).toEqual([]);
+      expect(core.forwarded).toEqual([]);
+    });
+
+    it('passes on core’s 401 for a session that is over, and core’s route is not asked', async () => {
+      core.authenticate = refuses(401, 'IDENTITY_SESSION_INVALID');
+      await start({ coreRoutes: CORE_ROUTES });
+
+      const answer = await asPerson('GET', '/v1/me');
+
+      expect(answer.status).toBe(401);
+      expect(answer.json()).toMatchObject({ code: 'IDENTITY_SESSION_INVALID' });
+      expect(core.forwarded).toEqual([]);
+    });
+
+    it.each([
+      // A refusal of an admission is not an answer to this question.
+      [
+        'a refusal that is not about the session',
+        refuses(403, 'IDENTITY_ACCESS_DENIED'),
+      ],
+      // Core does not believe the gateway's own token: not the person's fault.
+      ['a 401 that is not about the session', refuses(401, 'UNAUTHENTICATED')],
+      ['an error', refuses(500, 'INTERNAL')],
+      [
+        'an answer the contract does not describe',
+        () => ({ status: 200, body: { userId: 'someone' } }),
+      ],
+      ['a sign-in time that is not one', knows({ signedInAt: 'yesterday' })],
+    ])(
+      'is a 503 for %s, and core’s route is not asked',
+      async (_label, answer) => {
+        core.authenticate = answer;
+        await start({ coreRoutes: CORE_ROUTES });
+
+        const refused = await asPerson('GET', '/v1/me');
+
+        expect(refused.status).toBe(503);
+        expect(refused.json()).toMatchObject({
+          code: 'GATEWAY_CORE_UNAVAILABLE',
+        });
+        expect(core.forwarded).toEqual([]);
+      },
+    );
+
+    it('counts the person, as on a route that needs a business', async () => {
+      await start({ coreRoutes: CORE_ROUTES, personPerMinute: 1 });
+
+      expect((await asPerson('GET', '/v1/me')).status).toBe(200);
+      expect((await asPerson('GET', '/v1/me')).status).toBe(429);
     });
   });
 

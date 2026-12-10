@@ -77,6 +77,8 @@ describe("the gateway's configuration", () => {
     expect(config.TRUSTED_PROXY_HOPS).toBe(1);
     expect(config.RATE_LIMIT_ADDRESS_PER_MINUTE).toBe(600);
     expect(config.RATE_LIMIT_PERSON_PER_MINUTE).toBe(300);
+    // ADR 0079: to the routes that need no session, such as signing in.
+    expect(config.RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE).toBe(20);
   });
 
   it('refuses to start without knowing where the services are, or without its key', () => {
@@ -163,21 +165,25 @@ describe("the gateway's configuration", () => {
       ['RATE_LIMIT_ADDRESS_PER_MINUTE', '0'],
       ['RATE_LIMIT_PERSON_PER_MINUTE', '0'],
       ['RATE_LIMIT_PERSON_PER_MINUTE', 'many'],
+      ['RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE', '0'],
+      ['RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE', 'few'],
       ['REDIS_URL', 'http://redis:6379'],
       ['REDIS_URL', `redis//:${PASSWORD}@redis`],
     ])('refuses %s=%s, without repeating it', (name, value) => {
       expect(keysOf({ ...complete, [name]: value })).toEqual([name]);
     });
 
-    it('takes the two limits', () => {
+    it('takes the three limits', () => {
       const config = readGatewayConfig({
         ...complete,
         RATE_LIMIT_ADDRESS_PER_MINUTE: '1200',
         RATE_LIMIT_PERSON_PER_MINUTE: '120',
+        RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE: '30',
       });
 
       expect(config.RATE_LIMIT_ADDRESS_PER_MINUTE).toBe(1200);
       expect(config.RATE_LIMIT_PERSON_PER_MINUTE).toBe(120);
+      expect(config.RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE).toBe(30);
     });
   });
 
@@ -210,6 +216,7 @@ describe("the gateway's configuration", () => {
           TRUSTED_PROXY_HOPS: '2',
           RATE_LIMIT_ADDRESS_PER_MINUTE: '900',
           RATE_LIMIT_PERSON_PER_MINUTE: '90',
+          RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE: '15',
         }),
       );
 
@@ -222,6 +229,7 @@ describe("the gateway's configuration", () => {
         redisUrl: 'rediss://redis.internal:6380',
         trustedProxyHops: 2,
         addressPerMinute: 900,
+        publicAddressPerMinute: 15,
         personPerMinute: 90,
       });
     });

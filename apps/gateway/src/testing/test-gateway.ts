@@ -39,6 +39,7 @@ export const testSettings = async (
   redisUrl: 'redis://127.0.0.1:1',
   trustedProxyHops: 0,
   addressPerMinute: 1_000_000,
+  publicAddressPerMinute: 1_000_000,
   personPerMinute: 1_000_000,
   ...overrides,
 });

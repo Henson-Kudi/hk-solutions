@@ -3,9 +3,12 @@ import {
   CORE_GATEWAY_ROUTES,
   CORE_SERVICE,
   GATEWAY_SCOPES,
+  SESSION_REFUSALS,
   admission,
+  authenticatedSession,
   type Admission,
   type AdmissionRequest,
+  type AuthenticatedSession,
 } from '@hk/contracts/core-api';
 import { AppError } from '@hk/platform/errors';
 import { HttpClientError, createHttpClient } from '@hk/platform/http';
@@ -17,14 +20,20 @@ import type { Logger } from '@hk/platform/logger';
 import { currentRequestId } from '@hk/platform/nest';
 import { GATEWAY_ERRORS } from './request';
 
-/** Asks core whether a request may go through (ADR 0067, ADR 0068). */
+/** Asks core whether a request may go through (ADR 0067, ADR 0068, ADR 0079). */
 export interface Admissions {
   /**
-   * Core's answer, or its refusal as it gave it, when it is one the contract
-   * lists (ADMISSION_REFUSALS). Anything else that goes wrong is a 503 that
-   * says nothing of why.
+   * For a route that needs a business. Core's answer, or its refusal as it
+   * gave it, when it is one the contract lists (ADMISSION_REFUSALS).
+   * Anything else that goes wrong is a 503 that says nothing of why.
    */
   admit(request: AdmissionRequest): Promise<Admission>;
+  /**
+   * For a route that needs a session and no business: whose session the
+   * token is. Core's refusal is passed on when the contract lists it
+   * (SESSION_REFUSALS); anything else is a 503, as for admit.
+   */
+  authenticate(accessToken: string): Promise<AuthenticatedSession>;
 }
 
 export interface AdmissionsOptions {
@@ -46,8 +55,10 @@ export interface AdmissionsOptions {
  * deployment. So a refusal is passed on only when its code is listed, with
  * the status listed for it.
  */
-const isRefusal = (error: HttpClientError): boolean => {
-  const listed: Readonly<Record<string, number>> = ADMISSION_REFUSALS;
+const isRefusal = (
+  error: HttpClientError,
+  listed: Readonly<Record<string, number>>,
+): boolean => {
   const code = error.problem?.code;
   return code !== undefined && listed[code] === error.status;
 };
@@ -61,52 +72,91 @@ const coreUnavailable = (cause: unknown): AppError =>
   );
 
 export const createAdmissions = (options: AdmissionsOptions): Admissions => {
-  const core = createHttpClient({
-    baseUrl: options.coreUrl,
-    name: 'core-admissions',
-    logger: options.logger,
-    timeoutMs: options.timeoutMs,
-    // The question is asked once. A repeat is the client's to make.
-    retries: 0,
-    headers: async () => {
-      const requestId = currentRequestId();
-      return {
-        ...(requestId === undefined ? {} : { 'x-request-id': requestId }),
-        ...(await serviceTokenHeaders(options.signer, {
-          audience: CORE_SERVICE,
-          scopes: [GATEWAY_SCOPES.admit],
-        })()),
-      };
+  /** A client for one question, signed with that question's scope only. */
+  const asking = (name: string, scope: string) =>
+    createHttpClient({
+      baseUrl: options.coreUrl,
+      name,
+      logger: options.logger,
+      timeoutMs: options.timeoutMs,
+      // The question is asked once. A repeat is the client's to make.
+      retries: 0,
+      headers: async () => {
+        const requestId = currentRequestId();
+        return {
+          ...(requestId === undefined ? {} : { 'x-request-id': requestId }),
+          ...(await serviceTokenHeaders(options.signer, {
+            audience: CORE_SERVICE,
+            scopes: [scope],
+          })()),
+        };
+      },
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    });
+  const admissions = asking('core-admissions', GATEWAY_SCOPES.admit);
+  const sessions = asking('core-sessions', GATEWAY_SCOPES.authenticateSession);
+
+  /** Asks, and reads the answer as the contract describes it. */
+  const ask = async <Answer>(
+    client: ReturnType<typeof asking>,
+    route: string,
+    body: unknown,
+    refusals: Readonly<Record<string, number>>,
+    form: {
+      safeParse(
+        value: unknown,
+      ): { success: true; data: Answer } | { success: false; error: unknown };
     },
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-  });
+  ): Promise<Answer> => {
+    let answer: unknown;
+    try {
+      answer = (await client.post(route, { body })).data;
+    } catch (error) {
+      if (
+        error instanceof HttpClientError &&
+        error.problem !== undefined &&
+        isRefusal(error, refusals)
+      ) {
+        const { code, detail, details } = error.problem;
+        throw new AppError(code, error.status, detail ?? 'Refused.', {
+          ...(details === undefined ? {} : { details }),
+        });
+      }
+      throw coreUnavailable(error);
+    }
+    const read = form.safeParse(answer);
+    if (!read.success) {
+      // Core answered something the contract does not describe. Nobody is
+      // let through on an answer that cannot be read.
+      throw coreUnavailable(read.error);
+    }
+    return read.data;
+  };
 
   return {
-    admit: async (request) => {
-      let answer: unknown;
-      try {
-        answer = (await core.post(CORE_GATEWAY_ROUTES.admit, { body: request }))
-          .data;
-      } catch (error) {
-        if (
-          error instanceof HttpClientError &&
-          error.problem !== undefined &&
-          isRefusal(error)
-        ) {
-          const { code, detail, details } = error.problem;
-          throw new AppError(code, error.status, detail ?? 'Refused.', {
-            ...(details === undefined ? {} : { details }),
-          });
-        }
-        throw coreUnavailable(error);
+    admit: (request) =>
+      ask(
+        admissions,
+        CORE_GATEWAY_ROUTES.admit,
+        request,
+        ADMISSION_REFUSALS,
+        admission,
+      ),
+    authenticate: async (accessToken) => {
+      const session = await ask(
+        sessions,
+        CORE_GATEWAY_ROUTES.authenticateSession,
+        { accessToken },
+        SESSION_REFUSALS,
+        authenticatedSession,
+      );
+      // The person token carries it as a UTC instant: core's own form,
+      // checked, so that a token core would refuse is never minted.
+      const signedInAt = new Date(session.signedInAt);
+      if (Number.isNaN(signedInAt.getTime())) {
+        throw coreUnavailable(new Error('signedInAt is not an instant'));
       }
-      const read = admission.safeParse(answer);
-      if (!read.success) {
-        // Core answered something the contract does not describe. Nobody is
-        // let through on an answer that cannot be read.
-        throw coreUnavailable(read.error);
-      }
-      return read.data;
+      return { ...session, signedInAt: signedInAt.toISOString() };
     },
   };
 };

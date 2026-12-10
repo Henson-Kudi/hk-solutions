@@ -54,10 +54,15 @@ describe('what a deployment decides, handed to the parts', () => {
     expect(settings.trustedIssuers).toEqual({ gateway: [KEY] });
   });
 
-  it('lets the gateway ask its two questions, and no other service ask anything', () => {
+  it('lets the gateway ask its two questions and forward requests with no session, and no other service ask anything', () => {
     // A scope is added with the route that needs it.
     expect(settings.serviceScopes).toEqual({
-      gateway: ['identity.sessions:authenticate', 'core.admissions:check'],
+      gateway: [
+        'identity.sessions:authenticate',
+        'core.admissions:check',
+        // ADR 0079: on the public requests it forwards.
+        'core.public:forward',
+      ],
     });
   });
 
