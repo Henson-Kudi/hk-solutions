@@ -38,7 +38,7 @@ refusals answered 429 with a `Retry-After` header.
 
 `CORE_ME_ROUTES` lists core's routes under `/me`, which need a session and no business: the
 gateway forwards them with a person token. Their requests and answers are here too
-(`mySessions`, `changePasswordRequest` …).
+(`mySessions`, `myBusinesses`, `changePasswordRequest` …).
 
 `CORE_PUBLIC_ROUTES` lists the prefixes of core the gateway routes, each with its kind (ADR 0079).
 

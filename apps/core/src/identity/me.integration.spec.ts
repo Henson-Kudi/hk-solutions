@@ -5,11 +5,14 @@ import {
   GATEWAY_FORWARD_SCOPE,
   GATEWAY_SCOPES,
   codeSent,
+  myBusinesses,
   mySessions,
   sessionTokens,
   sessionsEnded,
   type SessionTokens,
 } from '@hk/contracts/core-api';
+import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
+import { CM_BOOK } from '@hk/core/billing/domain';
 import { postgresTestUrl } from '@hk/platform/testing';
 import { createUuidV7Generator } from '@hk/platform/universal';
 import request from 'supertest';
@@ -139,7 +142,15 @@ describeWithPostgres("a person's own account", () => {
 
   beforeAll(async () => {
     server = await startTestServer(adminUrl as string);
-  });
+    // A price book, so that a business can choose its products.
+    await server.parts.core.billing.publishPriceBook({
+      staff: {
+        staffId: newId(),
+        permissions: [BILLING_STAFF_PERMISSIONS.priceBooks],
+      },
+      book: CM_BOOK,
+    });
+  }, 120_000);
 
   afterAll(async () => {
     await server?.stop();
@@ -313,6 +324,101 @@ describeWithPostgres("a person's own account", () => {
         password: NEW_PASSWORD,
       });
       expect(signedIn.status).toBe(200);
+    });
+  });
+
+  describe('businesses', () => {
+    /** A business the person starts: in set-up, theirs. */
+    const startBusiness = (userId: string, name: string) =>
+      server.parts.core.onboarding.startBusiness({
+        userId,
+        country: 'CM',
+        name,
+        legalForm: 'sarl',
+        registration: { niu: 'M012345678901A', tax_regime: 'real' },
+      });
+
+    const listOf = async (tokens: SessionTokens) => {
+      const answer = await asPerson(tokens, 'get', CORE_ME_ROUTES.businesses);
+      expect(answer.status).toBe(200);
+      return myBusinesses.parse(answer.body).businesses;
+    };
+
+    it('is empty for a person in no business', async () => {
+      const here = await signIn(await person(), 'here');
+
+      expect(await listOf(here)).toEqual([]);
+    });
+
+    it('shows the owner their business while it is set up, and a colleague only once it opens (ADR 0082)', async () => {
+      const owner = await signIn(await person(), 'owner');
+      const colleague = await signIn(await person(), 'colleague');
+      const made = await startBusiness(owner.userId, 'Ada Boutique');
+      const scope = {
+        tenantId: made.business.tenantId,
+        businessId: made.business.id,
+      };
+      const { access, onboarding } = server.parts.core;
+      const roles = await access.listRoles({
+        scope,
+        actorUserId: owner.userId,
+      });
+      const cashier = roles.find((role) => role.key === 'cashier');
+      if (!cashier) throw new Error('the business has no cashier role');
+      await access.addMember({
+        scope,
+        actorUserId: owner.userId,
+        userId: colleague.userId,
+        roleId: cashier.id,
+      });
+
+      expect(await listOf(owner)).toEqual([
+        {
+          businessId: made.business.id,
+          tenantId: made.business.tenantId,
+          name: 'Ada Boutique',
+          country: 'CM',
+          currency: 'XAF',
+          status: 'SETUP',
+          isOwner: true,
+          roleKey: 'owner',
+        },
+      ]);
+      // A member already, but the business is not open to them yet.
+      expect(await listOf(colleague)).toEqual([]);
+
+      const actor = { userId: owner.userId, isOwner: true, permissions: [] };
+      await onboarding.setUpBooks({
+        scope,
+        actor,
+        chart: { from: 'template' },
+      });
+      await onboarding.chooseProducts({
+        scope,
+        actor,
+        products: ['sales'],
+        cycle: 'monthly',
+      });
+
+      expect(await listOf(colleague)).toEqual([
+        expect.objectContaining({
+          businessId: made.business.id,
+          status: 'ACTIVE',
+          isOwner: false,
+          roleKey: 'cashier',
+        }),
+      ]);
+    });
+
+    it('lists several by name', async () => {
+      const here = await signIn(await person(), 'here');
+      await startBusiness(here.userId, 'Zed Hardware');
+      await startBusiness(here.userId, 'Mid Bakery');
+
+      expect((await listOf(here)).map(({ name }) => name)).toEqual([
+        'Mid Bakery',
+        'Zed Hardware',
+      ]);
     });
   });
 

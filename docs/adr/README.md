@@ -86,6 +86,7 @@ these before proposing a change to how the repo is structured.
 | [0079](./0079-three-kinds-of-request.md)                                    | Three kinds of request: public, account and business                     | Accepted                  |
 | [0080](./0080-signing-up-and-signing-in-over-http.md)                       | Signing up and signing in over HTTP                                      | Accepted                  |
 | [0081](./0081-a-persons-own-account-over-http.md)                           | A person's own account over HTTP                                         | Accepted                  |
+| [0082](./0082-a-persons-businesses.md)                                      | A person's list of businesses                                            | Accepted                  |
 
 ## Adding one
 

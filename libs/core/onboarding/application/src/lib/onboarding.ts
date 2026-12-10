@@ -14,8 +14,17 @@ import {
   type OnboardingProgress,
 } from '@hk/core/onboarding/domain';
 import type { Actor, BusinessesService } from '@hk/core/tenancy/application';
-import type { Branch, Business, Tenant } from '@hk/core/tenancy/domain';
-import { DomainError, toLocalDate } from '@hk/platform/universal';
+import {
+  TENANCY_ERRORS,
+  type Branch,
+  type Business,
+  type Tenant,
+} from '@hk/core/tenancy/domain';
+import {
+  DomainError,
+  isDomainError,
+  toLocalDate,
+} from '@hk/platform/universal';
 
 /**
  * Onboarding (ADR 0055, plan section 8.1): the saga that takes a person
@@ -34,6 +43,10 @@ export const ONBOARDING_USE_CASES = {
   setUpBooks: { name: 'core.onboarding.set_up_books', offline: false },
   chooseProducts: { name: 'core.onboarding.choose_products', offline: false },
   getProgress: { name: 'core.onboarding.get_progress', offline: false },
+  listMyBusinesses: {
+    name: 'core.onboarding.list_my_businesses',
+    offline: false,
+  },
 } as const;
 
 export interface BusinessScope {
@@ -41,7 +54,42 @@ export interface BusinessScope {
   businessId: string;
 }
 
+/**
+ * What onboarding asks identity, for a person's list of businesses: the
+ * shape of identity's AccessService, without depending on it.
+ */
+export interface MemberAccess {
+  /** The businesses the person is an active member of. */
+  listBusinesses(input: { userId: string }): Promise<BusinessScope[]>;
+  /** What the person is in the business. Refuses one they may not enter. */
+  authorize(input: { userId: string; businessId: string }): Promise<{
+    tenantId: string;
+    businessId: string;
+    isOwner: boolean;
+    /** The built-in role, or null for one the business made. */
+    roleKey: string | null;
+    permissions: readonly string[];
+    branchIds: readonly string[] | null;
+  }>;
+}
+
+/** A business in a person's list: what a business switcher shows. */
+export interface MyBusiness {
+  businessId: string;
+  tenantId: string;
+  name: string;
+  country: string;
+  currency: string;
+  /** "SETUP" while its owner sets it up, then "ACTIVE". */
+  status: Business['status'];
+  isOwner: boolean;
+  /** The built-in role, or null for one the business made. */
+  roleKey: string | null;
+}
+
 export interface OnboardingOptions {
+  /** For listMyBusinesses. */
+  access: MemberAccess;
   businesses: Pick<
     BusinessesService,
     'createBusiness' | 'openBusiness' | 'completeSetupStep'
@@ -129,6 +177,13 @@ export interface OnboardingService {
 
   /** Where the business is in its set-up. The owner's to ask. */
   getProgress(input: InBusiness): Promise<OnboardingProgress>;
+  /**
+   * The businesses the person can enter now, by name. A business still
+   * being set up is listed for its owner only (Henson, 2026-12-11): no one
+   * else can enter it yet. A membership that ends while the list is made
+   * is left out.
+   */
+  listMyBusinesses(input: { userId: string }): Promise<MyBusiness[]>;
 }
 
 const denied = (): DomainError =>
@@ -141,7 +196,7 @@ const denied = (): DomainError =>
 export const createOnboarding = (
   options: OnboardingOptions,
 ): OnboardingService => {
-  const { businesses, chart, ledger, billing, clock } = options;
+  const { access, businesses, chart, ledger, billing, clock } = options;
 
   /** The business, for its owner. */
   const enter = async (input: InBusiness): Promise<Business> => {
@@ -268,5 +323,50 @@ export const createOnboarding = (
         subscription: (await billing.getSubscription(who)) !== null,
       });
     },
+
+    listMyBusinesses: async ({ userId }) => {
+      const listed: MyBusiness[] = [];
+      for (const { businessId } of await access.listBusinesses({ userId })) {
+        try {
+          const allowed = await access.authorize({ userId, businessId });
+          const business = await businesses.openBusiness({
+            scope: { tenantId: allowed.tenantId, businessId },
+            actor: {
+              userId,
+              isOwner: allowed.isOwner,
+              permissions: allowed.permissions,
+              branchIds: allowed.branchIds,
+            },
+          });
+          listed.push({
+            businessId,
+            tenantId: allowed.tenantId,
+            name: business.name,
+            country: business.country,
+            currency: business.currency,
+            status: business.status,
+            isOwner: allowed.isOwner,
+            roleKey: allowed.roleKey,
+          });
+        } catch (error) {
+          // Not enterable now: in set-up and not theirs, or the membership
+          // ended a moment ago. Anything else is a failure.
+          if (isDomainError(error) && NOT_LISTED.has(error.code)) continue;
+          throw error;
+        }
+      }
+      return listed.sort(
+        (a, b) =>
+          a.name.localeCompare(b.name) ||
+          a.businessId.localeCompare(b.businessId),
+      );
+    },
   };
 };
+
+/** Refusals that mean "not for this person now", not that something failed. */
+const NOT_LISTED = new Set([
+  TENANCY_ERRORS.BUSINESS_IN_SETUP,
+  // Identity's code, written out: onboarding does not depend on identity.
+  'IDENTITY_ACCESS_DENIED',
+]);

@@ -4,6 +4,7 @@ import {
   passwordCodeRequest,
   type ChangePasswordRequest,
   type CodeSent,
+  type MyBusinesses,
   type MySessions,
   type PasswordCodeRequest,
   type SessionsEnded,
@@ -42,8 +43,8 @@ const PROOF_USED_UP =
 const sessionIdParam = new ZodValidationPipe(z.uuid());
 
 /**
- * A person's own account (@hk/contracts/core-api, ADR 0081): their
- * sessions and their password.
+ * A person's own account (@hk/contracts/core-api, ADR 0081, ADR 0082):
+ * their sessions, their password and their businesses.
  *
  * Reached only with a person token (ADR 0079), which the gateway mints after
  * core has said whose session the request carries. The person and the
@@ -54,6 +55,20 @@ const sessionIdParam = new ZodValidationPipe(z.uuid());
 @RequirePerson()
 export class MeController {
   constructor(@Inject(CORE) private readonly core: Core) {}
+
+  /**
+   * The businesses the person can enter now, by name (ADR 0082). One being
+   * set up is listed for its owner only.
+   */
+  @Get(CORE_ME_ROUTES.businesses)
+  async businesses(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<MyBusinesses> {
+    const businesses = await this.core.onboarding.listMyBusinesses({
+      userId: person.userId,
+    });
+    return { businesses };
+  }
 
   @Get(CORE_ME_ROUTES.sessions)
   async sessions(

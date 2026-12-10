@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { codeChannel } from './identity';
 
 /**
- * A person's own account, signed in, in no business (ADR 0079, ADR 0081).
+ * A person's own account, signed in, in no business (ADR 0079, ADR 0081,
+ * ADR 0082).
  *
  * All under /me, a prefix of the `account` kind: the gateway asks core
  * whose session the request carries, and forwards a person token naming
@@ -23,6 +24,8 @@ export const CORE_ME_ROUTES = {
   password: '/me/password',
   /** POST: sends the code that lets an account with no password set one. */
   passwordCode: '/me/password-code',
+  /** GET: the businesses the person can enter now, by name. */
+  businesses: '/me/businesses',
 } as const;
 
 export const sessionSummary = z.object({
@@ -57,6 +60,29 @@ export const changePasswordRequest = z.strictObject({
   newPassword: z.string().min(1).max(1024),
 });
 export type ChangePasswordRequest = z.infer<typeof changePasswordRequest>;
+
+/**
+ * A business in the person's list: what a business switcher shows
+ * (ADR 0082). One still being set up is listed for its owner only.
+ */
+export const myBusiness = z.object({
+  businessId: z.uuid(),
+  tenantId: z.uuid(),
+  name: z.string(),
+  /** ISO 3166-1 alpha-2: "CM". */
+  country: z.string().length(2),
+  /** ISO 4217: "XAF". */
+  currency: z.string().length(3),
+  /** SETUP while the owner sets it up; ACTIVE once it is open. */
+  status: z.enum(['SETUP', 'ACTIVE']),
+  isOwner: z.boolean(),
+  /** The built-in role ("owner", "manager" …), or null for one the business made. */
+  roleKey: z.string().nullable(),
+});
+export type MyBusiness = z.infer<typeof myBusiness>;
+
+export const myBusinesses = z.object({ businesses: z.array(myBusiness) });
+export type MyBusinesses = z.infer<typeof myBusinesses>;
 
 export const passwordCodeRequest = z.strictObject({
   channel: codeChannel.nullable().optional(),
