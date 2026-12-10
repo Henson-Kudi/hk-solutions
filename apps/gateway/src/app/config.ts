@@ -95,6 +95,13 @@ const schema = z.object({
   RATE_LIMIT_ADDRESS_PER_MINUTE: env
     .integer({ min: 1, max: 100_000 })
     .default(600),
+  /**
+   * Requests a minute from one address to the routes that need no session:
+   * signing up, signing in (ADR 0079). Counted as well as the limit above.
+   */
+  RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE: env
+    .integer({ min: 1, max: 100_000 })
+    .default(20),
   /** Requests a minute for one signed-in person. */
   RATE_LIMIT_PERSON_PER_MINUTE: env
     .integer({ min: 1, max: 100_000 })

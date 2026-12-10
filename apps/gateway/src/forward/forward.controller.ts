@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { GATEWAY_FORWARD_SCOPE } from '@hk/contracts/core-api';
 import { AppError, notFound } from '@hk/platform/errors';
 import type { TokenSigner } from '@hk/platform/internal-auth';
 import { IdempotencyExempt, currentRequestId } from '@hk/platform/nest';
 import { All, Controller, Inject, Req, Res } from '@nestjs/common';
-import type { RouteTable } from '../app/route-table';
+import type { Route, RouteTable } from '../app/route-table';
 import {
   ADMISSIONS,
   FORWARDER,
@@ -23,16 +24,25 @@ import { GATEWAY_ERRORS, accessTokenOf, modeOf, placeOf } from './request';
 type PublicRequest = IncomingMessage & { originalUrl?: string };
 
 /**
- * Every request from the outside (plan section 13.1, ADR 0070). In order:
+ * Every request from the outside (plan section 13.1, ADR 0070, ADR 0079).
+ * In order:
  *
  * 1. Which service owns the address?                 none: 404
- * 2. Who is asking, and in which business?           not said: 401, 400
- * 3. May the request go through? Core is asked       no: its own answer,
- *    (session, member, business, branch, product).       401, 403, 404, 402
- * 4. Is that service here?                           no: 503
- * 5. A token for the service is minted, good for 60 seconds, and the
- *    request is sent on with it in place of the client's own. The answer
- *    comes back as the service gave it.
+ * 2. What does its route need? (ADR 0079)
+ *    - public: nothing. The address is counted       too often: 429
+ *      against a stricter limit.
+ *    - account: a session. Core is asked whose it    not said: 401
+ *      is.                                            no: its own 401
+ *    - business: a session and a business. Core      not said: 401, 400
+ *      is asked whether the request may go           no: its own answer,
+ *      through (session, member, business,               401, 403, 404, 402
+ *      branch, product).
+ * 3. Is that service here?                           no: 503
+ * 4. A token for the service is minted, good for 60 seconds, and the
+ *    request is sent on with it in place of the client's own: the gateway's
+ *    own for a public route, a person token for an account route, a user
+ *    token for a business route. The answer comes back as the service gave
+ *    it.
  *
  * The gateway reads no body: what the client sent is passed on as it comes.
  */
@@ -77,19 +87,7 @@ export class ForwardController {
     }
     const { route, upstreamPath } = match;
 
-    const accessToken = accessTokenOf(request.headers);
-    const place = placeOf(request.headers);
-    const admitted = await this.admissions.admit({
-      accessToken,
-      businessId: place.businessId,
-      branchId: place.branchId,
-      product: route.product,
-      mode: modeOf(request.method),
-    });
-
-    // Now that it is known who asks. Core has been asked by then: it is
-    // the only one who can say whose session a token is.
-    await this.limits.countPerson(admitted.userId);
+    const token = await this.admit(route, request, address);
 
     const target = this.serviceUrls[route.service];
     if (target === undefined) {
@@ -100,21 +98,75 @@ export class ForwardController {
       );
     }
 
-    const userToken = await this.signer.userToken({
-      audience: route.service,
-      userId: admitted.userId,
-      tenantId: admitted.tenantId,
-      businessId: admitted.businessId,
-      ...(admitted.branchId === null ? {} : { branchId: admitted.branchId }),
-      permissions: admitted.permissions,
-    });
     const requestId = currentRequestId();
     await this.forwarder.forward(request, response, {
       target,
       path: `${upstreamPath}${query}`,
-      userToken,
+      token,
       ...(address === undefined ? {} : { clientAddress: address }),
       ...(requestId === undefined ? {} : { requestId }),
     });
+  }
+
+  /**
+   * Lets the request in as its route says (ADR 0079), and mints the token
+   * the service is given with it. Throws the refusal the client is to hear.
+   */
+  private async admit(
+    route: Route,
+    request: PublicRequest,
+    address: string | undefined,
+  ): Promise<string> {
+    switch (route.kind) {
+      case 'public': {
+        // Nobody to count but the address: a stricter count, as well as
+        // the one every request has had.
+        if (address !== undefined) {
+          await this.limits.countPublicAddress(address);
+        }
+        return this.signer.serviceToken({
+          audience: route.service,
+          scopes: [GATEWAY_FORWARD_SCOPE],
+        });
+      }
+      case 'account': {
+        const session = await this.admissions.authenticate(
+          accessTokenOf(request.headers),
+        );
+        // Now that it is known who asks: only core can say whose session
+        // a token is.
+        await this.limits.countPerson(session.userId);
+        return this.signer.personToken({
+          audience: route.service,
+          userId: session.userId,
+          sessionId: session.sessionId,
+          signedInAt: session.signedInAt,
+        });
+      }
+      case 'business': {
+        // Who is asking comes before where: without a token, a 401 and not
+        // a 400.
+        const accessToken = accessTokenOf(request.headers);
+        const place = placeOf(request.headers);
+        const admitted = await this.admissions.admit({
+          accessToken,
+          businessId: place.businessId,
+          branchId: place.branchId,
+          product: route.product,
+          mode: modeOf(request.method),
+        });
+        await this.limits.countPerson(admitted.userId);
+        return this.signer.userToken({
+          audience: route.service,
+          userId: admitted.userId,
+          tenantId: admitted.tenantId,
+          businessId: admitted.businessId,
+          ...(admitted.branchId === null
+            ? {}
+            : { branchId: admitted.branchId }),
+          permissions: admitted.permissions,
+        });
+      }
+    }
   }
 }

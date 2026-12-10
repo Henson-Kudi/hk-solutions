@@ -9,8 +9,12 @@ export interface Forwarding {
   target: string;
   /** The path and query the service is asked for: "/sales/invoices?page=2". */
   path: string;
-  /** The 60-second token the gateway minted for this request (ADR 0007). */
-  userToken: string;
+  /**
+   * The 60-second token the gateway minted for this request (ADR 0007): a
+   * user token, a person token, or the gateway's own service token for a
+   * request with no session (ADR 0079).
+   */
+  token: string;
   requestId?: string;
   /** Where the request came from, as the gateway found it (ADR 0071). */
   clientAddress?: string;
@@ -149,7 +153,7 @@ export const createForwarder = (options: ForwarderOptions): Forwarder => {
         for (const header of NOT_PASSED_ON) {
           delete request.headers[header];
         }
-        request.headers.authorization = `Bearer ${to.userToken}`;
+        request.headers.authorization = `Bearer ${to.token}`;
         if (to.clientAddress !== undefined) {
           // The gateway's own finding, in place of whatever the client wrote.
           request.headers['x-forwarded-for'] = to.clientAddress;

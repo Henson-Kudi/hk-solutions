@@ -2,14 +2,16 @@ import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import {
   ADMISSION_REFUSALS,
   CORE_GATEWAY_ROUTES,
-  CORE_PUBLIC_PREFIXES,
+  CORE_PUBLIC_ROUTES,
   CORE_SERVICE,
+  GATEWAY_FORWARD_SCOPE,
   GATEWAY_SCOPES,
   GATEWAY_SERVICE,
   admission,
   admissionRequest,
   authenticateSessionRequest,
   authenticatedSession,
+  routeKind,
   routeProduct,
 } from './gateway';
 
@@ -35,6 +37,11 @@ describe('what the gateway asks core', () => {
       expect(scope).toMatch(SCOPE);
     }
     expect(new Set(scopes).size).toBe(scopes.length);
+  });
+
+  it('forwards a public request with a scope of its own, which is no question (ADR 0079)', () => {
+    expect(GATEWAY_FORWARD_SCOPE).toMatch(SCOPE);
+    expect(Object.values(GATEWAY_SCOPES)).not.toContain(GATEWAY_FORWARD_SCOPE);
   });
 
   it('has a route for each question, under /internal', () => {
@@ -76,16 +83,22 @@ describe('the refusals of an admission', () => {
 
 describe("core's own public routes", () => {
   it('are prefixes as a manifest writes them, each once, and none a product’s', () => {
-    for (const prefix of CORE_PUBLIC_PREFIXES) {
+    const prefixes = CORE_PUBLIC_ROUTES.map(({ prefix }) => prefix);
+    for (const prefix of prefixes) {
       expect(prefix).toMatch(/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/);
       // A product is known by its key: core may not take one.
       expect(
         PRODUCT_KEYS.map((key) => `/${key.replaceAll('_', '-')}`),
       ).not.toContain(prefix);
     }
-    expect(new Set(CORE_PUBLIC_PREFIXES).size).toBe(
-      CORE_PUBLIC_PREFIXES.length,
-    );
+    expect(new Set(prefixes).size).toBe(prefixes.length);
+  });
+
+  it('each say what they need: public, account or business (ADR 0079)', () => {
+    for (const { kind } of CORE_PUBLIC_ROUTES) {
+      expect(routeKind.options).toContain(kind);
+    }
+    expect(routeKind.options).toEqual(['public', 'account', 'business']);
   });
 });
 

@@ -1,4 +1,8 @@
-import { CORE_SERVICE, GATEWAY_SERVICE } from '@hk/contracts/core-api';
+import {
+  CORE_SERVICE,
+  GATEWAY_SERVICE,
+  type CorePublicRoute,
+} from '@hk/contracts/core-api';
 import {
   createTokenSigner,
   type PrivateJwk,
@@ -42,7 +46,14 @@ export interface GatewaySettings {
   /** How many proxies of ours stand in front of the gateway. */
   trustedProxyHops: number;
   addressPerMinute: number;
+  /** Requests a minute from one address to the routes that need no session (ADR 0079). */
+  publicAddressPerMinute: number;
   personPerMinute: number;
+  /**
+   * Core's public routes. Left out, the contract's: a test gives its own
+   * until core has routes of each kind.
+   */
+  coreRoutes?: readonly CorePublicRoute[];
 }
 
 export const settingsFrom = (config: GatewayConfig): GatewaySettings => ({
@@ -54,6 +65,7 @@ export const settingsFrom = (config: GatewayConfig): GatewaySettings => ({
   redisUrl: config.REDIS_URL,
   trustedProxyHops: config.TRUSTED_PROXY_HOPS,
   addressPerMinute: config.RATE_LIMIT_ADDRESS_PER_MINUTE,
+  publicAddressPerMinute: config.RATE_LIMIT_PUBLIC_ADDRESS_PER_MINUTE,
   personPerMinute: config.RATE_LIMIT_PERSON_PER_MINUTE,
 });
 
@@ -140,6 +152,7 @@ export const createGatewayParts = (
       redis,
       logger,
       addressPerMinute: settings.addressPerMinute,
+      publicAddressPerMinute: settings.publicAddressPerMinute,
       personPerMinute: settings.personPerMinute,
     }),
     trustedProxyHops: settings.trustedProxyHops,
@@ -155,6 +168,9 @@ export const createGatewayParts = (
     forwarder: createForwarder({ timeoutMs: settings.upstreamTimeoutMs }),
     metrics: createMetrics({ service: SERVICE_NAME }),
     // No product ships a manifest to the gateway yet: each is known by its key.
-    routes: createRouteTable([...coreRoutes(), ...productRoutes()]),
+    routes: createRouteTable([
+      ...coreRoutes(settings.coreRoutes),
+      ...productRoutes(),
+    ]),
   };
 };

@@ -22,6 +22,14 @@ export const GATEWAY_SCOPES = {
   admit: 'core.admissions:check',
 } as const;
 
+/**
+ * Carried by the token the gateway forwards a `public` request with: no
+ * session, such as signing up (ADR 0079). Not a question the gateway asks
+ * core: a route of core for such requests requires it. Core lists it for
+ * the gateway and for no other service.
+ */
+export const GATEWAY_FORWARD_SCOPE = 'core.public:forward';
+
 /** Where to ask, on core. Never routed from outside. */
 export const CORE_GATEWAY_ROUTES = {
   authenticateSession: '/internal/sessions/authenticate',
@@ -45,6 +53,15 @@ export type AuthenticateSessionRequest = z.infer<
   typeof authenticateSessionRequest
 >;
 
+/**
+ * The answers of core to "whose session is this?" that the gateway passes on
+ * to the client as core gave them. Any other answer is a 503 that says
+ * nothing of why (ADR 0079).
+ */
+export const SESSION_REFUSALS = {
+  IDENTITY_SESSION_INVALID: 401,
+} as const;
+
 export const authenticatedSession = z.object({
   userId: uuid,
   sessionId: uuid,
@@ -62,12 +79,33 @@ export const routeProduct = z.enum(['core', ...PRODUCT_KEYS]);
 export type RouteProduct = z.infer<typeof routeProduct>;
 
 /**
- * The prefixes of core's own public routes, which the gateway forwards to
- * core for anyone signed in to a business, whatever products it has:
- * "/businesses". None yet: a prefix is added here with core's first route
- * under it.
+ * What a route needs of whoever calls it (ADR 0079):
+ *
+ * - public:   no session: signing up, signing in. The gateway forwards it
+ *             with a service token of its own (GATEWAY_FORWARD_SCOPE),
+ *             and counts the address against a stricter limit.
+ * - account:  a session, and no business: "my sessions", "my businesses".
+ *             The gateway asks core whose session it is, and forwards a
+ *             person token.
+ * - business: a session and a business, as every route of a product is. The
+ *             gateway asks core for an admission, and forwards a user token.
  */
-export const CORE_PUBLIC_PREFIXES: readonly string[] = [];
+export const routeKind = z.enum(['public', 'account', 'business']);
+export type RouteKind = z.infer<typeof routeKind>;
+
+/** A prefix of core's own public routes, and what its routes need. */
+export interface CorePublicRoute {
+  /** As a manifest writes it: "/businesses". */
+  prefix: string;
+  kind: RouteKind;
+}
+
+/**
+ * The prefixes of core's own public routes, which the gateway forwards to
+ * core. A `business` one is for any business, whatever products it has.
+ * None yet: a prefix is added here with core's first route under it.
+ */
+export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [];
 
 /**
  * May this request go through? One question for the five things the
