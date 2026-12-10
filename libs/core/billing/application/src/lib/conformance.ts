@@ -15,6 +15,8 @@ import type {
   PaymentLog,
   PaymentRecord,
   PriceBookStore,
+  RenewalNote,
+  RenewalNotes,
   StoredCharge,
   StoredSubscription,
   SubscriptionRepository,
@@ -399,14 +401,17 @@ export const chargeRepositoryConformance: readonly BillingCase[] = [
     run: async ({ charges, unitOfWork }) => {
       await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
       await unitOfWork.tenant(A, () =>
-        charges.saveCharge({
-          ...charge(1).charge,
-          status: 'PAID',
-          paidAt: '2026-04-05T08:00:00.000Z',
-          // Not saved: an issued amount never changes.
-          amount: '1',
-          due: '1',
-        }),
+        charges.saveCharge(
+          {
+            ...charge(1).charge,
+            status: 'PAID',
+            paidAt: '2026-04-05T08:00:00.000Z',
+            // Not saved: an issued amount never changes.
+            amount: '1',
+            due: '1',
+          },
+          'OPEN',
+        ),
       );
       await unitOfWork.tenant(A, async () => {
         expectEqual(
@@ -430,7 +435,10 @@ export const chargeRepositoryConformance: readonly BillingCase[] = [
           'hidden',
         );
         expectEqual(await charges.findOpenCharge(), null, 'none open');
-        await charges.saveCharge({ ...charge(1).charge, status: 'CANCELLED' });
+        await charges.saveCharge(
+          { ...charge(1).charge, status: 'CANCELLED' },
+          'OPEN',
+        );
       });
       expectEqual(
         await unitOfWork.tenant(A, () => charges.findOpenCharge()),
@@ -471,7 +479,10 @@ export const additionChargeConformance: readonly BillingCase[] = [
       await unitOfWork.tenant(A, async () => {
         expectEqual(await charges.findOpenCharge(), charge(1), 'the renewal');
         expectEqual(await charges.findOpenAddition(), addition, 'still there');
-        await charges.saveCharge({ ...addition.charge, status: 'CANCELLED' });
+        await charges.saveCharge(
+          { ...addition.charge, status: 'CANCELLED' },
+          'OPEN',
+        );
       });
       await unitOfWork.tenant(A, async () => {
         expectEqual(await charges.findOpenAddition(), null, 'cancelled');
@@ -639,6 +650,306 @@ export const paymentLogConformance: readonly BillingCase[] = [
         await unitOfWork.tenant(A, () => payments.findPayment('payment-1')),
         payment(),
         'untouched',
+      );
+    },
+  },
+];
+
+/**
+ * A charge changes only while it is as it was read (ADR 0077), so that an
+ * expiry and a payment that meet cannot both count.
+ */
+export const chargeStatusGuardConformance: readonly BillingCase[] = [
+  {
+    name: 'saves a charge only while its status is still the one it was read with',
+    run: async ({ charges, unitOfWork }) => {
+      const paidAt = '2026-04-05T08:00:00.000Z';
+      const paid = { ...charge(1).charge, status: 'PAID' as const, paidAt };
+      await unitOfWork.tenant(A, () => charges.insertCharge(charge(1)));
+      await unitOfWork.tenant(A, () => charges.saveCharge(paid, 'OPEN'));
+      // Read open by someone else before it was paid: refused.
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, () =>
+            charges.saveCharge(
+              { ...charge(1).charge, status: 'EXPIRED' },
+              'OPEN',
+            ),
+          ),
+        BILLING_APP_ERRORS.CHANGED_MEANWHILE,
+      );
+      expectEqual(
+        await unitOfWork.tenant(A, () =>
+          charges.findCharge(charge(1).charge.id),
+        ),
+        charge(1, { status: 'PAID', paidAt }),
+        'still paid',
+      );
+      // Read as it stands now, it is saved.
+      await unitOfWork.tenant(A, () => charges.saveCharge(paid, 'PAID'));
+    },
+  },
+  {
+    name: 'a refused save undoes everything else in its unit of work',
+    run: async ({ charges, credit, unitOfWork }) => {
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(
+          charge(1, { creditApplied: '5000', due: '18000' }),
+        );
+        await charges.saveCharge(
+          { ...charge(1).charge, status: 'CANCELLED' },
+          'OPEN',
+        );
+      });
+      // An expiry that read it open gives its credit back, then is refused.
+      await expectDomainError(
+        () =>
+          unitOfWork.tenant(A, async () => {
+            await credit.addEntry({
+              id: id(0xce91),
+              currency: 'XAF',
+              amount: '5000',
+              reason: 'credit_returned',
+              chargeId: charge(1).charge.id,
+              paymentId: null,
+              at: '2026-04-23T08:00:00.000Z',
+            });
+            await charges.saveCharge(
+              { ...charge(1).charge, status: 'EXPIRED' },
+              'OPEN',
+            );
+          }),
+        BILLING_APP_ERRORS.CHANGED_MEANWHILE,
+      );
+      expectEqual(
+        await unitOfWork.tenant(A, () => credit.listEntries()),
+        [],
+        'no credit given back',
+      );
+    },
+  },
+];
+
+export interface RenewalNotesSubject {
+  notes: RenewalNotes;
+  /** Two different businesses. Each case starts with no notes at all. */
+  scopeA: BusinessScope;
+  scopeB: BusinessScope;
+  /**
+   * Runs noteDue and reschedule in the business's unit of work, as the use
+   * cases do: a tenant transaction on PostgreSQL.
+   */
+  within<T>(scope: BusinessScope, action: () => Promise<T>): Promise<T>;
+}
+
+type NotesCase = ConformanceCase<RenewalNotesSubject>;
+
+const minute = (n: number): string =>
+  new Date(Date.UTC(2026, 11, 10, 12, n)).toISOString();
+
+/** Which business each note is for, and when it is due: revisions are the storage's own. */
+const placesOf = (notes: readonly RenewalNote[]) =>
+  notes.map(({ tenantId, businessId, dueAt }) => ({
+    tenantId,
+    businessId,
+    dueAt,
+  }));
+
+const place = (scope: BusinessScope, dueAt: string) => ({ ...scope, dueAt });
+
+/** Notes for the renewals scheduler (ADR 0077). */
+export const renewalNotesConformance: readonly NotesCase[] = [
+  {
+    name: 'a note is taken once it is due, and not before, and moved to its lease',
+    run: async ({ notes, scopeA, within }) => {
+      await within(scopeA, () => notes.noteDue(scopeA, minute(10)));
+      expectEqual(
+        await notes.claimDue(minute(9), 10, minute(20)),
+        [],
+        'before it is due',
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(10), 10, minute(20))),
+        [place(scopeA, minute(20))],
+        'when it is due',
+      );
+      expectEqual(
+        await notes.claimDue(minute(19), 10, minute(30)),
+        [],
+        'during its lease',
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(20), 10, minute(30))),
+        [place(scopeA, minute(30))],
+        'when its lease ends',
+      );
+    },
+  },
+  {
+    name: 'a note due earlier is kept, and a later one only ever brings it forward',
+    run: async ({ notes, scopeA, scopeB, within }) => {
+      await within(scopeA, async () => {
+        await notes.noteDue(scopeA, minute(10));
+        await notes.noteDue(scopeA, minute(30));
+      });
+      await within(scopeB, () => notes.noteDue(scopeB, minute(30)));
+      await within(scopeB, () => notes.noteDue(scopeB, minute(5)));
+      expectEqual(
+        placesOf(await notes.claimDue(minute(9), 10, minute(40))),
+        [place(scopeB, minute(40))],
+        'brought forward',
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(10), 10, minute(40))),
+        [place(scopeA, minute(40))],
+        'kept',
+      );
+    },
+  },
+  {
+    name: 'takes the earliest first, up to the limit',
+    run: async ({ notes, scopeA, scopeB, within }) => {
+      await within(scopeA, () => notes.noteDue(scopeA, minute(10)));
+      await within(scopeB, () => notes.noteDue(scopeB, minute(5)));
+      expectEqual(
+        placesOf(await notes.claimDue(minute(10), 1, minute(40))),
+        [place(scopeB, minute(40))],
+        'the earliest',
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(10), 1, minute(40))),
+        [place(scopeA, minute(40))],
+        'then the next',
+      );
+    },
+  },
+  {
+    name: 'after a look, the note moves to its next time, or goes',
+    run: async ({ notes, scopeA, within }) => {
+      await within(scopeA, () => notes.noteDue(scopeA, minute(0)));
+      const [taken] = await notes.claimDue(minute(1), 10, minute(11));
+      if (!taken) throw new Error('no note was taken');
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(taken, minute(50))),
+        true,
+        'saved',
+      );
+      expectEqual(
+        await notes.claimDue(minute(49), 10, minute(60)),
+        [],
+        'not before its next time',
+      );
+      const [again] = await notes.claimDue(minute(50), 10, minute(60));
+      if (!again) throw new Error('the note was not taken again');
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(again, null)),
+        true,
+        'removed',
+      );
+      expectEqual(
+        await notes.claimDue(minute(59 * 24), 10, minute(60 * 24)),
+        [],
+        'gone',
+      );
+    },
+  },
+  {
+    name: 'a note made while its business was looked at is kept',
+    run: async ({ notes, scopeA, within }) => {
+      await within(scopeA, () => notes.noteDue(scopeA, minute(0)));
+      const [taken] = await notes.claimDue(minute(1), 10, minute(11));
+      if (!taken) throw new Error('no note was taken');
+      await within(scopeA, () => notes.noteDue(scopeA, minute(2)));
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(taken, minute(50))),
+        false,
+        'not saved',
+      );
+      const [made] = await notes.claimDue(minute(2), 10, minute(12));
+      if (!made) throw new Error('the note made meanwhile was lost');
+      // Even when it is due no earlier than the lease: it is still kept.
+      await within(scopeA, () => notes.noteDue(scopeA, minute(40)));
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(made, null)),
+        false,
+        'not removed',
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(12), 10, minute(22))),
+        [place(scopeA, minute(22))],
+        'still there',
+      );
+    },
+  },
+  {
+    name: 'a look whose note another worker took after its lease ended saves nothing',
+    run: async ({ notes, scopeA, within }) => {
+      await within(scopeA, () => notes.noteDue(scopeA, minute(0)));
+      const [first] = await notes.claimDue(minute(1), 10, minute(5));
+      const [second] = await notes.claimDue(minute(5), 10, minute(15));
+      if (!first || !second) throw new Error('a note was not taken');
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(first, minute(50))),
+        false,
+        'the first worker’s look',
+      );
+      expectEqual(
+        await within(scopeA, () => notes.reschedule(second, minute(50))),
+        true,
+        'the second worker’s look',
+      );
+    },
+  },
+  {
+    name: 'a note is only ever about the business whose work is running',
+    run: async ({ notes, scopeA, scopeB, within }) => {
+      await expectDomainError(
+        () => within(scopeA, () => notes.noteDue(scopeB, minute(1))),
+        BILLING_APP_ERRORS.SCOPE_MISMATCH,
+      );
+      await within(scopeA, () => notes.noteDue(scopeA, minute(1)));
+      const [taken] = await notes.claimDue(minute(1), 10, minute(11));
+      if (!taken) throw new Error('no note was taken');
+      await expectDomainError(
+        () => within(scopeB, () => notes.reschedule(taken, null)),
+        BILLING_APP_ERRORS.SCOPE_MISMATCH,
+      );
+      expectEqual(
+        placesOf(await notes.claimDue(minute(11), 10, minute(21))),
+        [place(scopeA, minute(21))],
+        'only its own',
+      );
+    },
+  },
+  {
+    name: 'a note written in a unit of work that is undone is undone with it',
+    run: async ({ notes, scopeA, within }) => {
+      const undone = async (action: () => Promise<unknown>): Promise<void> => {
+        try {
+          await within(scopeA, async () => {
+            await action();
+            throw new Error('undone');
+          });
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== 'undone') {
+            throw error;
+          }
+        }
+      };
+      await undone(() => notes.noteDue(scopeA, minute(1)));
+      expectEqual(
+        await notes.claimDue(minute(1), 10, minute(11)),
+        [],
+        'the note',
+      );
+      await within(scopeA, () => notes.noteDue(scopeA, minute(1)));
+      const [taken] = await notes.claimDue(minute(1), 10, minute(11));
+      if (!taken) throw new Error('no note was taken');
+      await undone(() => notes.reschedule(taken, null));
+      expectEqual(
+        placesOf(await notes.claimDue(minute(11), 10, minute(21))),
+        [place(scopeA, minute(21))],
+        'the look',
       );
     },
   },

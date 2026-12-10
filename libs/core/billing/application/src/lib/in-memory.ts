@@ -16,6 +16,8 @@ import type {
   PaymentLog,
   PaymentRecord,
   PriceBookStore,
+  RenewalNote,
+  RenewalNotes,
   StoredCharge,
   StoredSubscription,
   SubscriptionClaims,
@@ -47,11 +49,14 @@ export interface InMemoryBillingStore {
   credit: CreditLedger;
   payments: PaymentLog;
   unitOfWork: BillingUnitOfWork;
+  /** Global, like on PostgreSQL: written in a business's unit of work, and undone with it. */
+  renewals: RenewalNotes;
 }
 
 export const createInMemoryBillingStore = (): InMemoryBillingStore => {
   let books: PriceBook[] = [];
   let held: Record<string, Book> = {};
+  let notes: Record<string, RenewalNote> = {};
   let place: BusinessScope | null = null;
   let inSystem = false;
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -233,6 +238,69 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     },
   };
 
+  /** The business whose work is running, when it is `scope`. */
+  const mine = (scope: BusinessScope, what: string): string => {
+    if (!place) throw outside(what);
+    if (keyOf(place) !== keyOf(scope)) {
+      throw new DomainError(
+        BILLING_APP_ERRORS.SCOPE_MISMATCH,
+        'The note is not about the business this work is running for.',
+        { kind: 'invariant' },
+      );
+    }
+    return keyOf(scope);
+  };
+  const timeOf = (instant: string): number => new Date(instant).getTime();
+
+  const renewals: RenewalNotes = {
+    noteDue: async (scope, dueAt) => {
+      const key = mine(scope, 'noteDue');
+      const note = notes[key];
+      notes[key] = note
+        ? {
+            ...note,
+            dueAt: timeOf(dueAt) < timeOf(note.dueAt) ? dueAt : note.dueAt,
+            revision: note.revision + 1,
+          }
+        : { ...scope, dueAt, revision: 1 };
+    },
+    claimDue: async (now, limit, leaseUntil) => {
+      const due = Object.entries(notes)
+        .filter(([, note]) => timeOf(note.dueAt) <= timeOf(now))
+        .sort(([keyA, a], [keyB, b]) =>
+          timeOf(a.dueAt) === timeOf(b.dueAt)
+            ? keyA < keyB
+              ? -1
+              : 1
+            : timeOf(a.dueAt) - timeOf(b.dueAt),
+        )
+        .slice(0, limit);
+      return due.map(([key, note]) => {
+        const taken = {
+          ...note,
+          dueAt: leaseUntil,
+          revision: note.revision + 1,
+        };
+        notes[key] = taken;
+        return copy(taken);
+      });
+    },
+    reschedule: async (taken, nextDueAt) => {
+      const key = mine(
+        { tenantId: taken.tenantId, businessId: taken.businessId },
+        'reschedule',
+      );
+      const note = notes[key];
+      if (!note || note.revision !== taken.revision) return false;
+      if (nextDueAt === null) {
+        delete notes[key];
+      } else {
+        notes[key] = { ...note, dueAt: nextDueAt, revision: note.revision + 1 };
+      }
+      return true;
+    },
+  };
+
   const nested = (): DomainError =>
     new DomainError(
       'TRANSACTION_KIND_MISMATCH',
@@ -248,11 +316,13 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
         return action();
       }
       const before = copy(held);
+      const notesBefore = copy(notes);
       place = scope;
       try {
         return await action();
       } catch (error) {
         held = before;
+        notes = notesBefore;
         throw error;
       } finally {
         place = null;
@@ -273,7 +343,15 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     },
   };
 
-  return { priceBooks, subscriptions, charges, credit, payments, unitOfWork };
+  return {
+    priceBooks,
+    subscriptions,
+    charges,
+    credit,
+    payments,
+    unitOfWork,
+    renewals,
+  };
 };
 
 /** Businesses and their countries FOR TESTS. */
@@ -373,6 +451,7 @@ export const createFixedBillingPolicy = (
     priceMoveNoticeDays: 30,
     renewalLeadDays: 7,
     chargeValidDays: 7,
+    expiryMarginHours: 48,
   },
 ): BillingPolicyReader => ({ policy: async () => policy });
 

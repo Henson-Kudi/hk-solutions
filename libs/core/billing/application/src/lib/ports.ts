@@ -2,6 +2,7 @@ import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
   BillingCycle,
   Charge,
+  ChargeStatus,
   PriceBook,
   Quote,
   Subscription,
@@ -151,10 +152,65 @@ export interface ChargeRepository {
   findOpenCharge(): Promise<StoredCharge | null>;
   /** The business's open `addition` charge, if it has one: there is at most one. */
   findOpenAddition(): Promise<StoredCharge | null>;
-  /** Saves how a charge stands: its status and when it was paid. Its terms never change. */
-  saveCharge(charge: Charge): Promise<void>;
+  /**
+   * Saves how a charge stands: its status and when it was paid. Its terms
+   * never change. Only while its stored status is still `was`, the status
+   * it was read with: otherwise BILLING_CHANGED_MEANWHILE, so that an
+   * expiry and a payment that meet cannot both count (ADR 0077). Saving a
+   * charge the business does not have does nothing.
+   */
+  saveCharge(charge: Charge, was: ChargeStatus): Promise<void>;
   /** Every charge, newest first. */
   listCharges(): Promise<StoredCharge[]>;
+}
+
+/** A business that HK's renewals scheduler is to look at (ADR 0077). */
+export interface RenewalNote {
+  tenantId: string;
+  businessId: string;
+  /** When it is to be looked at. Once taken, when its lease ends. */
+  dueAt: string;
+  /**
+   * Moves on with every note, take and look. A look saves the next time
+   * only when the note is still at the revision it was taken at.
+   */
+  revision: number;
+}
+
+/**
+ * When each business is next to be looked at by the renewals scheduler:
+ * one note per business, in a table that belongs to no business, so that
+ * core's worker finds them (ADR 0077). A note is only a reminder: the
+ * business's own records decide what is done. Every implementation passes
+ * renewalNotesConformance.
+ */
+export interface RenewalNotes {
+  /**
+   * The business is to be looked at by `dueAt`. A note due earlier is kept
+   * as it is. Inside BillingUnitOfWork.tenant for that business, in the
+   * unit of work of the change; refused with BILLING_SCOPE_MISMATCH for
+   * any other business.
+   */
+  noteDue(scope: BusinessScope, dueAt: string): Promise<void>;
+  /**
+   * Takes up to `limit` notes due at `now`, earliest first, and moves each
+   * one's due time to `leaseUntil`, so that no other worker takes it
+   * meanwhile. One another worker is taking at the same moment is skipped,
+   * not waited for. Runs on its own, in no unit of work.
+   */
+  claimDue(
+    now: string,
+    limit: number,
+    leaseUntil: string,
+  ): Promise<RenewalNote[]>;
+  /**
+   * After a look: the next time the business is due, or null to remove its
+   * note. Only when the note is still at the revision it was taken at, and
+   * true then; a note changed meanwhile is kept as it is, and false is
+   * answered. Inside BillingUnitOfWork.tenant for the note's business;
+   * refused with BILLING_SCOPE_MISMATCH for any other.
+   */
+  reschedule(taken: RenewalNote, nextDueAt: string | null): Promise<boolean>;
 }
 
 /** Why a business's credit changed. */

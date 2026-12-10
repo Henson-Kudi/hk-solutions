@@ -37,7 +37,7 @@ export const cancelStoredCharge = async (
   at: string,
 ): Promise<void> => {
   const cancelled = valueOf(cancelCharge({ charge: stored.charge }));
-  await ports.charges.saveCharge(cancelled.charge);
+  await ports.charges.saveCharge(cancelled.charge, stored.charge.status);
   if (Decimal.from(cancelled.creditReturned).isPositive()) {
     await ports.credit.addEntry({
       id: ports.newId(),

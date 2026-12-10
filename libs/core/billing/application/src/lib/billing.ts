@@ -26,6 +26,7 @@ import type {
   SubscriptionRepository,
   TrialStarter,
   UsageReader,
+  RenewalNotes,
 } from './ports';
 
 /**
@@ -56,6 +57,8 @@ export const BILLING_APP_ERRORS = {
   SUBSCRIPTION_EXISTS: 'BILLING_SUBSCRIPTION_EXISTS',
   BUSINESS_NOT_FOUND: 'BILLING_BUSINESS_NOT_FOUND',
   CHANGED_MEANWHILE: 'BILLING_CHANGED_MEANWHILE',
+  /** A renewal note named a business other than the one the work runs for (ADR 0077). */
+  SCOPE_MISMATCH: 'BILLING_SCOPE_MISMATCH',
 } as const;
 
 /** The permissions of billing (@hk/contracts/permissions). The owner needs none. */
@@ -80,6 +83,11 @@ export interface BillingOptions {
   /** Makes subscription ids: a UUID v7 generator in production. */
   newId: () => string;
   audit?: BillingAudit;
+  /**
+   * When each business is next looked at by the renewals scheduler
+   * (ADR 0077): every use case that changes a business notes it.
+   */
+  renewals?: RenewalNotes;
 }
 
 interface InBusiness {
