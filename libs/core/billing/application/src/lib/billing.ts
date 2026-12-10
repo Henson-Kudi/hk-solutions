@@ -87,7 +87,7 @@ export interface BillingOptions {
    * When each business is next looked at by the renewals scheduler
    * (ADR 0077): every use case that changes a business notes it.
    */
-  renewals?: RenewalNotes;
+  renewals: RenewalNotes;
 }
 
 interface InBusiness {
@@ -203,6 +203,8 @@ export const createBilling = (options: BillingOptions): BillingService => {
     unitOfWork,
     newId,
     audit,
+    renewals,
+    clock,
   } = options;
 
   const denied = (): DomainError =>
@@ -351,6 +353,7 @@ export const createBilling = (options: BillingOptions): BillingService => {
       const ordered = PRODUCT_KEYS.filter((product) => chosen.has(product));
 
       return unitOfWork.tenant(scope, async () => {
+        await renewals.noteDue(scope, clock.now());
         const trialled: string[] = [];
         let trialEndsAt: string | null = null;
         if (book.trialDays > 0) {

@@ -170,10 +170,16 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
             each.charge.status === 'OPEN' && each.charge.kind === 'addition',
         ) ?? null,
       ),
-    saveCharge: async (charge) => {
+    saveCharge: async (charge, was) => {
       const stored = here('saveCharge').charges.find(
         (each) => each.charge.id === charge.id,
       );
+      if (stored && stored.charge.status !== was) {
+        throw conflict(
+          BILLING_APP_ERRORS.CHANGED_MEANWHILE,
+          'Someone else changed it first.',
+        );
+      }
       if (stored) {
         // Only how it stands: its amounts and terms never change.
         stored.charge.status = charge.status;

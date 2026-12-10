@@ -73,6 +73,7 @@ describeWithPostgres('what a deployment decides', () => {
         priceMoveNoticeDays: 30,
         renewalLeadDays: 7,
         chargeValidDays: 7,
+        expiryMarginHours: 48,
       },
     });
     return { core, sms };

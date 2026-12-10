@@ -26,6 +26,7 @@ import {
   nodeSha256,
 } from '@hk/core/audit/infra-pg';
 import { S3HeadVault } from '@hk/core/audit/infra-s3';
+import { PgRenewalNotes } from '@hk/core/billing/infra-pg';
 import {
   createDatabase,
   runWithTenantContext,
@@ -705,6 +706,68 @@ describeWithBoth("core's worker", () => {
       expect(
         current.memory.entries.filter((entry) => entry.level === 'error'),
       ).toEqual([]);
+    });
+  });
+
+  describe('renewals (ADR 0077)', () => {
+    it('looks at each business noted as due, every interval, and removes the note of one with nothing to renew', async () => {
+      worker = await startTestWorker(adminUrl as string, {
+        redisUrl: redisUrl as string,
+        settings: (settings) => ({
+          ...settings,
+          renewals: {
+            billingSettings: {
+              priceMoveNoticeDays: 30,
+              renewalLeadDays: 7,
+              chargeValidDays: 7,
+              expiryMarginHours: 48,
+            },
+            intervalMs: 200,
+            batchSize: 100,
+            leaseMs: 60 * 60 * 1000,
+          },
+        }),
+      });
+      const current = worker;
+      const said = (message: string) =>
+        current.memory.entries.filter((entry) => entry.message === message);
+      const notes = async () =>
+        (
+          await current.schema.admin.query(
+            `select business_id from ${current.schema.name}.billing_renewals`,
+          )
+        ).rows;
+      const scope = { tenantId: randomUUID(), businessId: randomUUID() };
+      const database = createDatabase({
+        url: current.schema.appUrl,
+        name: 'spec-renewals',
+      });
+      try {
+        // As a billing use case does, in the business's own transaction. The
+        // business has no subscription: there is nothing to renew.
+        await runWithTenantContext(scope, () =>
+          withTenantTransaction(database, () =>
+            new PgRenewalNotes(
+              current.schema.tables.renewals,
+              database,
+            ).noteDue(scope, new Date().toISOString()),
+          ),
+        );
+        expect(await notes()).toEqual([{ business_id: scope.businessId }]);
+
+        await waitFor(() => said('renewals done').length >= 1, 10_000);
+        expect(said('renewals done')[0]).toMatchObject({
+          level: 'info',
+          looked: 1,
+          issued: 0,
+          expired: 0,
+          failed: 0,
+        });
+        expect(await notes()).toEqual([]);
+        expect(said('renewal not done')).toEqual([]);
+      } finally {
+        await database.close();
+      }
     });
   });
 

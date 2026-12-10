@@ -8,31 +8,18 @@ import {
   PgAccountRepository,
   createPgAccountsUnitOfWork,
 } from '@hk/core/accounts/infra-pg';
-import {
-  createBilling,
-  createCharging,
-  createUsageReader,
-  type BillingOptions,
-  type BillingService,
-  type ChargingOptions,
-  type ChargingService,
-  type UsageReader,
+import type {
+  BillingOptions,
+  BillingService,
+  ChargingOptions,
+  ChargingService,
+  UsageReader,
 } from '@hk/core/billing/application';
-import {
-  PgChargeRepository,
-  PgCreditLedger,
-  PgPaymentLog,
-  PgPriceBookStore,
-  PgSubscriptionRepository,
-  createPgBillingUnitOfWork,
-} from '@hk/core/billing/infra-pg';
 import {
   createMessenger,
   type MessengerOptions,
 } from '@hk/core/comms/application';
 import {
-  createBillingEntitlements,
-  createBillingPolicy,
   createEntitlements,
   type BillingSettings,
   type EntitlementsService,
@@ -45,7 +32,6 @@ import {
 import {
   createAccess,
   createAccounts,
-  createMemberCounts,
   createSessions,
   type AccessService,
   type Accounts,
@@ -81,12 +67,12 @@ import {
   type OnboardingService,
 } from '@hk/core/onboarding/application';
 import type { CoreTables } from '@hk/core/schema';
+import { assembleBilling } from './assemble-billing';
 import {
   createBusinessGate,
   createBusinessProfiles,
   createBusinessToday,
   createBusinesses,
-  createLocationCounts,
   createLocations,
   type BusinessesService,
   type LocationsService,
@@ -288,51 +274,16 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     today,
   });
 
-  // Billing, with entitlements behind its ports. What a business uses is
-  // counted by the services that hold it: identity its users, tenancy its
-  // places (ADR 0060).
-  const usage = createUsageReader([
-    createMemberCounts({ memberships, unitOfWork: accessUnitOfWork }),
-    createLocationCounts({
-      branches,
-      warehouses,
-      unitOfWork: tenancyUnitOfWork,
-    }),
-  ]);
-  const forBilling = createBillingEntitlements({
+  // Billing, with entitlements behind its ports (assemble-billing.ts).
+  const { billing, charging, usage, parts } = assembleBilling({
+    database,
+    tables,
+    packs,
+    clock,
+    newId,
+    billingSettings: options.billingSettings,
     entitlements,
-    ...entitlementsStorage,
   });
-  const billingStorage = {
-    priceBooks: new PgPriceBookStore(tables),
-    subscriptions: new PgSubscriptionRepository(tables),
-    unitOfWork: createPgBillingUnitOfWork(database),
-  };
-  const billingParts: BillingOptions = {
-    ...billingStorage,
-    profiles: business,
-    usage,
-    trials: forBilling,
-    clock: now,
-    newId,
-  };
-  const chargingParts: ChargingOptions = {
-    ...billingStorage,
-    charges: new PgChargeRepository(tables),
-    credit: new PgCreditLedger(tables),
-    payments: new PgPaymentLog(tables, newId),
-    claims: forBilling,
-    profiles: business,
-    usage,
-    policy: createBillingPolicy({
-      entitlements,
-      settings: options.billingSettings,
-    }),
-    clock: now,
-    newId,
-  };
-  const billing = createBilling(billingParts);
-  const charging = createCharging(chargingParts);
 
   const onboarding = createOnboarding({
     businesses,
@@ -355,6 +306,6 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     charging,
     usage,
     onboarding,
-    parts: { billing: billingParts, charging: chargingParts },
+    parts,
   };
 };

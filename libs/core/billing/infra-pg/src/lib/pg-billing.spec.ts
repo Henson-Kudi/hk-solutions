@@ -16,6 +16,7 @@ import {
   creditLedgerConformance,
   paymentLogConformance,
   priceBookStoreConformance,
+  renewalNotesConformance,
   subscriptionRepositoryConformance,
   type Actor,
   type BillingStorageSubject,
@@ -50,6 +51,7 @@ import {
   PgSubscriptionRepository,
   createPgBillingUnitOfWork,
 } from './pg-billing';
+import { PgRenewalNotes } from './pg-renewal-notes';
 import {
   BILLING_GLOBAL_TABLES,
   billingTables,
@@ -201,6 +203,66 @@ describe('test setup', () => {
     }
   });
 });
+
+/**
+ * A business the renewals scheduler looks after (ADR 0077): paid on 20
+ * March for the period to 14 May, its renewal issued when the lead days
+ * begin on 7 May, left unpaid, and expired 48 hours after its grace ends
+ * on 21 May. What each pass of the scheduler did is what every storage
+ * must answer.
+ */
+const renewalsOfABusiness = async (storage: BillingStorageSubject) => {
+  const { clock, billing, charging } = servicesOver(storage);
+  const passes: Record<string, unknown>[] = [];
+  const pass = async (at: string) => {
+    clock.set(at);
+    const lease = new Date(new Date(at).getTime() + 3_600_000).toISOString();
+    const taken = await storage.renewals.claimDue(at, 100, lease);
+    if (taken.length === 0) passes.push({ at, looked: 0 });
+    for (const note of taken) {
+      const outcome = await charging.renewDue({ note });
+      passes.push({
+        at,
+        expired: outcome.expired.map(
+          ({ charge }) => `${charge.kind} ${charge.status}`,
+        ),
+        issued:
+          outcome.issued &&
+          `${outcome.issued.charge.kind} ${outcome.issued.charge.status} due ${outcome.issued.charge.due}`,
+        nextDueAt: outcome.nextDueAt,
+        rescheduled: outcome.rescheduled,
+      });
+    }
+  };
+  await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
+  await billing.startSubscription({
+    scope: SHOP,
+    actor: owner,
+    products: ['sales'],
+    cycle: 'monthly',
+  });
+  clock.set('2026-03-20T10:00:00.000Z');
+  const first = await charging.issuePeriodCharge({ scope: SHOP });
+  await charging.confirmPayment({
+    scope: SHOP,
+    chargeId: first.charge.id,
+    paymentId: 'pay-1',
+    amount: '15000',
+    currency: 'XAF',
+    receivedAt: '2026-03-20T10:00:00.000Z',
+  });
+  for (const at of [
+    '2026-03-20T10:00:00.000Z',
+    '2026-05-07T08:59:59.999Z',
+    '2026-05-07T09:00:00.000Z',
+    '2026-05-21T09:00:00.000Z',
+    '2026-05-23T09:00:00.000Z',
+    '2026-07-01T09:00:00.000Z',
+  ]) {
+    await pass(at);
+  }
+  return passes;
+};
 
 describeWithPostgres('billing on PostgreSQL', () => {
   let schema: TestSchema<BillingTables>;
@@ -393,6 +455,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
       credit: new PgCreditLedger(schema.tables),
       payments: new PgPaymentLog(schema.tables, sequentialIds(0xbb)),
       unitOfWork: createPgBillingUnitOfWork(database),
+      renewals: new PgRenewalNotes(schema.tables.renewals, database),
     };
   });
 
@@ -409,6 +472,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
         'billing_charges',
         'billing_subscriptions',
         'billing_price_books',
+        'billing_renewals',
       ]
         .map((name) => `${schema.name}.${name}`)
         .join(', ')}`,
@@ -426,13 +490,65 @@ describeWithPostgres('billing on PostgreSQL', () => {
     ]) {
       it(testCase.name, () => testCase.run(storage));
     }
-    // ⚑ Tests first (ADR 0077): the guard comes with the implementation.
+    // ⚑ Written first, and merged as it.failing (ADR 0077).
     for (const testCase of chargeStatusGuardConformance) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
+  describe('the renewal notes pass their conformance suite', () => {
+    for (const testCase of renewalNotesConformance) {
+      it(testCase.name, () =>
+        testCase.run({
+          notes: storage.renewals,
+          scopeA: SHOP,
+          scopeB: DEPOT,
+          within: (scope, action) => storage.unitOfWork.tenant(scope, action),
+        }),
+      );
     }
   });
 
   describe('the use cases', () => {
+    it('renew on PostgreSQL exactly as they do in memory (ADR 0077)', async () => {
+      const inMemory = await renewalsOfABusiness(createInMemoryBillingStore());
+      expect(await renewalsOfABusiness(storage)).toEqual(inMemory);
+      expect(inMemory).toEqual([
+        {
+          at: '2026-03-20T10:00:00.000Z',
+          expired: [],
+          issued: null,
+          nextDueAt: '2026-05-07T09:00:00.000Z',
+          rescheduled: true,
+        },
+        { at: '2026-05-07T08:59:59.999Z', looked: 0 },
+        {
+          at: '2026-05-07T09:00:00.000Z',
+          expired: [],
+          issued: 'renewal OPEN due 15000',
+          nextDueAt: '2026-05-23T09:00:00.000Z',
+          rescheduled: true,
+        },
+        { at: '2026-05-21T09:00:00.000Z', looked: 0 },
+        {
+          at: '2026-05-23T09:00:00.000Z',
+          expired: ['renewal EXPIRED'],
+          issued: null,
+          nextDueAt: null,
+          rescheduled: true,
+        },
+        { at: '2026-07-01T09:00:00.000Z', looked: 0 },
+      ]);
+      // Nothing is left to look at: the note went with the last look.
+      expect(
+        (
+          await schema.admin.query(
+            `select count(*)::int as notes from ${schema.name}.billing_renewals`,
+          )
+        ).rows,
+      ).toEqual([{ notes: 0 }]);
+    });
+
     it('answer on PostgreSQL exactly as they do in memory', async () => {
       const inMemory = await lifeOfABusiness(createInMemoryBillingStore());
       expect(await lifeOfABusiness(storage)).toEqual(inMemory);
@@ -771,54 +887,45 @@ describeWithPostgres('billing on PostgreSQL', () => {
       };
     };
 
-    it.failing(
-      'count once when the money came in time: the charge is paid, or its credit returned, never both',
-      async () => {
-        const made = await restarted();
-        const after = await race(made, '2026-04-28T09:00:00.000Z');
-        for (const outcome of [...after.first, ...after.again]) {
-          expect(outcome).not.toMatch(/^failed/);
-        }
-        if (after.status === 'PAID') {
-          // The payment came first: the period is given, and the credit stays used.
-          expect(after.again).toEqual(['confirmed: paid', 'nothing to sweep']);
-          expect(after.period).not.toBeNull();
-          expect(after.returned).toBe(0);
-          expect(after.credit).toEqual({});
-        } else {
-          // The expiry came first: its credit is returned once, and the payment becomes credit.
-          expect(after.again).toEqual([
-            'confirmed: credited',
-            'swept: EXPIRED',
-          ]);
-          expect(after.status).toBe('EXPIRED');
-          expect(after.period).toBeNull();
-          expect(after.returned).toBe(1);
-          expect(after.credit).toEqual({ XAF: '15000' });
-        }
-      },
-    );
-
-    it.failing(
-      'give a charge’s credit back once when the money came late',
-      async () => {
-        const made = await restarted();
-        const after = await race(made, '2026-04-28T10:30:00.000Z');
-        for (const outcome of [...after.first, ...after.again]) {
-          expect(outcome).not.toMatch(/^failed/);
-        }
+    it('count once when the money came in time: the charge is paid, or its credit returned, never both', async () => {
+      const made = await restarted();
+      const after = await race(made, '2026-04-28T09:00:00.000Z');
+      for (const outcome of [...after.first, ...after.again]) {
+        expect(outcome).not.toMatch(/^failed/);
+      }
+      if (after.status === 'PAID') {
+        // The payment came first: the period is given, and the credit stays used.
+        expect(after.again).toEqual(['confirmed: paid', 'nothing to sweep']);
+        expect(after.period).not.toBeNull();
+        expect(after.returned).toBe(0);
+        expect(after.credit).toEqual({});
+      } else {
+        // The expiry came first: its credit is returned once, and the payment becomes credit.
+        expect(after.again).toEqual(['confirmed: credited', 'swept: EXPIRED']);
         expect(after.status).toBe('EXPIRED');
         expect(after.period).toBeNull();
         expect(after.returned).toBe(1);
-        // 5 000 given back, and the 10 000 paid.
         expect(after.credit).toEqual({ XAF: '15000' });
-      },
-    );
+      }
+    });
+
+    it('give a charge’s credit back once when the money came late', async () => {
+      const made = await restarted();
+      const after = await race(made, '2026-04-28T10:30:00.000Z');
+      for (const outcome of [...after.first, ...after.again]) {
+        expect(outcome).not.toMatch(/^failed/);
+      }
+      expect(after.status).toBe('EXPIRED');
+      expect(after.period).toBeNull();
+      expect(after.returned).toBe(1);
+      // 5 000 given back, and the 10 000 paid.
+      expect(after.credit).toEqual({ XAF: '15000' });
+    });
   });
 
   describe('the tables', () => {
-    it('keep a business’s rows behind the tenancy rules; the price books are the one global table', async () => {
-      const { priceBooks, ...scoped } = schema.tables;
+    it('keep a business’s rows behind the tenancy rules; the price books and the renewal notes are the global tables', async () => {
+      const { priceBooks, renewals, ...scoped } = schema.tables;
       expect(findTenantSchemaViolations(tablesOf(scoped))).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
@@ -826,9 +933,15 @@ describeWithPostgres('billing on PostgreSQL', () => {
         }),
       );
       expect(inDatabase).toEqual([]);
-      expect(BILLING_GLOBAL_TABLES).toEqual(['billing_price_books']);
+      expect(BILLING_GLOBAL_TABLES).toEqual([
+        'billing_price_books',
+        'billing_renewals',
+      ]);
       expect(
         findTenantSchemaViolations(tablesOf({ priceBooks })).length,
+      ).toBeGreaterThan(0);
+      expect(
+        findTenantSchemaViolations(tablesOf({ renewals })).length,
       ).toBeGreaterThan(0);
     });
 

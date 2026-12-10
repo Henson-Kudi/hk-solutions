@@ -92,7 +92,7 @@ export const createBillingEntitlements = (
   };
 };
 
-/** HK's own billing settings, in whole days: set where the server is put together. */
+/** HK's own billing settings, in whole days or hours: set where the server is put together. */
 export interface BillingSettings {
   /** How long before a new price applies a business is told. */
   priceMoveNoticeDays: number;
@@ -100,6 +100,12 @@ export interface BillingSettings {
   renewalLeadDays: number;
   /** How long an issued charge can be paid. */
   chargeValidDays: number;
+  /**
+   * Hours after a charge's expiry that the renewals scheduler waits before
+   * it expires it, so a payment received in time and confirmed late still
+   * pays it (ADR 0077).
+   */
+  expiryMarginHours: number;
 }
 
 /**
@@ -109,8 +115,8 @@ export interface BillingSettings {
  *
  * Billing asks outside any unit of work, and entitlements opens its own
  * to read the policy. The settings are checked once, when this is made: a
- * setting that is not a whole number of days, zero or more, is a mistake
- * in the server's configuration and stops it starting.
+ * setting that is not a whole number, zero or more, is a mistake in the
+ * server's configuration and stops it starting.
  */
 export const createBillingPolicy = (options: {
   entitlements: Pick<EntitlementsService, 'getPolicy'>;
@@ -123,12 +129,13 @@ export const createBillingPolicy = (options: {
     priceMoveNoticeDays: options.settings.priceMoveNoticeDays,
     renewalLeadDays: options.settings.renewalLeadDays,
     chargeValidDays: options.settings.chargeValidDays,
+    expiryMarginHours: options.settings.expiryMarginHours,
   };
-  for (const [name, days] of Object.entries(settings)) {
-    if (!Number.isInteger(days) || days < 0) {
+  for (const [name, value] of Object.entries(settings)) {
+    if (!Number.isInteger(value) || value < 0) {
       throw new DomainError(
         ENTITLEMENT_ERRORS.FIELD_INVALID,
-        'A billing setting is not a whole number of days.',
+        'A billing setting is not a whole number.',
         { kind: 'invariant', details: { field: name } },
       );
     }

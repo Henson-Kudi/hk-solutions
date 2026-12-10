@@ -28,6 +28,7 @@ describe('what a deployment decides, handed to the parts', () => {
     BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
+    BILLING_EXPIRY_MARGIN_HOURS: '36',
   });
 
   const settings = settingsFrom(config, migrations);
@@ -70,6 +71,7 @@ describe('what a deployment decides, handed to the parts', () => {
       priceMoveNoticeDays: 31,
       renewalLeadDays: 8,
       chargeValidDays: 5,
+      expiryMarginHours: 36,
     });
   });
 

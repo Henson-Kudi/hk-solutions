@@ -20,21 +20,23 @@ DATABASE_URL=postgres://hk_core_app:local-core@127.0.0.1:54320/hk \
 IDENTITY_OTP_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))") \
 INTERNAL_AUTH_TRUSTED_KEYS='{"gateway":[<the gateway's public key, as a JWK>]}' \
 BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
+BILLING_EXPIRY_MARGIN_HOURS=48 \
   pnpm nx run core:serve
 ```
 
 ## Configuration
 
-| Variable                         | What                                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                    |
-| `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.    |
-| `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.        |
-| `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed. |
-| `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                          |
-| `BILLING_CHARGE_VALID_DAYS`      |                                                                                          |
-| `APP_NAME`                       | The name in a message. `HK` by default.                                                  |
-| `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                |
+| Variable                         | What                                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                          |
+| `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.          |
+| `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.              |
+| `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed.       |
+| `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                                |
+| `BILLING_CHARGE_VALID_DAYS`      |                                                                                                |
+| `BILLING_EXPIRY_MARGIN_HOURS`    | Hours after a charge's expiry before the renewals scheduler expires it (ADR 0077). No default. |
+| `APP_NAME`                       | The name in a message. `HK` by default.                                                        |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                      |
 
 A missing or bad variable stops the start, with one log line that names it and never its value.
 

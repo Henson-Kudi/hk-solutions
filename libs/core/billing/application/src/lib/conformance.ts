@@ -34,6 +34,8 @@ export interface BillingStorageSubject {
   credit: CreditLedger;
   payments: PaymentLog;
   unitOfWork: BillingUnitOfWork;
+  /** Every use case notes the business it changed (ADR 0077). */
+  renewals: RenewalNotes;
 }
 
 type BillingCase = ConformanceCase<BillingStorageSubject>;

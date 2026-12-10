@@ -15,6 +15,7 @@ import {
 import {
   CHARGE_ERRORS,
   type Charge,
+  type ChargeStatus,
   type PriceBook,
   type Subscription,
 } from '@hk/core/billing/domain';
@@ -375,10 +376,10 @@ export class PgChargeRepository implements ChargeRepository {
     );
   }
 
-  async saveCharge(charge: Charge): Promise<void> {
+  async saveCharge(charge: Charge, was: ChargeStatus): Promise<void> {
     const table = this.rows.it;
     // Only how it stands: its amounts and terms never change.
-    await this.rows.tx
+    const saved = await this.rows.tx
       .update(table)
       .set({
         status: charge.status,
@@ -386,7 +387,13 @@ export class PgChargeRepository implements ChargeRepository {
         updatedAt: sql`now()`,
         version: sql`${table.version} + 1`,
       })
-      .where(this.rows.where(eq(table.id, charge.id)));
+      .where(
+        this.rows.where(and(eq(table.id, charge.id), eq(table.status, was))),
+      )
+      .returning({ id: table.id });
+    if (saved.length === 0 && (await this.findCharge(charge.id))) {
+      throw changedMeanwhile();
+    }
   }
 
   listCharges(): Promise<StoredCharge[]> {

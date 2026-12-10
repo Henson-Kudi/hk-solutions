@@ -3,15 +3,14 @@
 Core's worker (ADR 0072): what core does that no request waits for. It is a separate process
 from `apps/core`, built and shipped the same way (ADR 0063), and it logs in as core's own role.
 
-So far it does three things:
+It does four things:
 
-| Work             | What                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| the outbox relay | Hands each event core's use cases wrote in `core.outbox` to the queue named after its topic.  |
-| the cleanup      | Every hour, deletes what can no longer be used (ADRs 0073 and 0074), below.                   |
-| the audit check  | Every day, checks every audit chain and saves its head where nobody can change it (ADR 0075). |
-
-To come, in its own PR (plan row 3.11): renewals.
+| Work             | What                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| the outbox relay | Hands each event core's use cases wrote in `core.outbox` to the queue named after its topic.          |
+| the cleanup      | Every hour, deletes what can no longer be used (ADRs 0073 and 0074), below.                           |
+| the audit check  | Every day, checks every audit chain and saves its head where nobody can change it (ADR 0075).         |
+| renewals         | Every 15 minutes, issues renewal charges when they come due and expires those left unpaid (ADR 0077). |
 
 ## What the cleanup deletes
 
@@ -63,6 +62,32 @@ The heads bucket is made by whoever runs the platform, with Object Lock on, and 
 bucket. The worker needs `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, `s3:PutObjectRetention`
 and `s3:GetBucketObjectLockConfiguration` on it, and nothing that deletes.
 
+## What renewals do
+
+Every 15 minutes, and once each time it starts, the worker looks at each business whose
+subscription needs it (ADR 0077):
+
+- **It finds them in `core.billing_renewals`,** a note per business. Every billing change notes the
+  business in the same transaction: starting a subscription, issuing a charge, confirming a payment,
+  every change of products, cycle or prices. A business taken by one copy of the worker is skipped by
+  the others for an hour.
+- **It expires a charge left unpaid** `BILLING_EXPIRY_MARGIN_HOURS` after the charge's own expiry, and
+  gives back the credit it had used. The margin lets a payment received in time, but confirmed late,
+  still pay it.
+- **It issues the renewal charge when the period's lead days begin** (`BILLING_RENEWAL_LEAD_DAYS`),
+  while the subscription is paid, not cancelled and within its grace. A renewal that credit covers in
+  full is paid at once. It never issues a restart, or a trial's first charge: those are the owner's
+  to ask for. It does not remind the business, or charge a saved card, yet.
+- **It notes when to look at the business next,** or removes the note when nothing is coming.
+
+What it logs:
+
+| Line                | Level | Means                                                                           |
+| ------------------- | ----- | ------------------------------------------------------------------------------- |
+| `renewal not done`  | warn  | One business's look failed. Nothing it did is kept; it is looked at in an hour. |
+| `renewals not done` | warn  | The businesses due could not be taken at all. Tried on the next pass.           |
+| `renewals done`     | info  | After a pass that looked at any: looked at, renewals issued, expired, failed.   |
+
 ## How it works
 
 - **It does no work until core's schema has every migration of this release.** It never applies
@@ -72,8 +97,8 @@ and `s3:GetBucketObjectLockConfiguration` on it, and nothing that deletes.
   time. Delivery is at least once: a consumer may see an event twice, with the same id.
 - Several copies may run at once. Each takes events, rows to delete and files to clear up that the
   others have not locked.
-- On SIGTERM it finishes the relay's pass, the cleanup's batch and the audit check's chain in
-  progress, closes its connections, and ends with 0.
+- On SIGTERM it finishes the relay's pass, the cleanup's batch, the audit check's chain and the
+  renewal in progress, closes its connections, and ends with 0.
 
 ## Running it
 
@@ -84,6 +109,8 @@ DATABASE_URL=postgres://hk_core_app:local-core@127.0.0.1:54320/hk \
 REDIS_URL=redis://127.0.0.1:63790 \
 S3_BUCKET=hk-files S3_REGION=us-east-1 S3_ENDPOINT=http://127.0.0.1:9090 \
 S3_ACCESS_KEY_ID=local S3_SECRET_ACCESS_KEY=local AUDIT_HEADS_BUCKET=hk-audit-heads \
+BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
+BILLING_EXPIRY_MARGIN_HOURS=48 \
 PORT=3200 pnpm nx run core-worker:serve
 ```
 
@@ -94,15 +121,16 @@ keeps the setting but does not enforce a lock.
 
 ## Configuration
 
-| Variable                                   | What                                                                                                     |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                             | **Holds a password.** As core's own role, `hk_core_app`, like core.                                      |
-| `REDIS_URL`                                | **May hold a password.** Where core's queues are.                                                        |
-| `S3_BUCKET`, `S3_REGION`                   | The bucket core's files are in, and its region.                                                          |
-| `S3_ENDPOINT`                              | Left out for Amazon S3. Set for any other S3-compatible service.                                         |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | **The second is a secret.** Both or neither. Left out, on AWS, the SDK uses the role the worker runs as. |
-| `AUDIT_HEADS_BUCKET`                       | The bucket, with Object Lock on, that audit heads are saved in. Same region and service as `S3_BUCKET`.  |
-| `PORT`, `LOG_LEVEL`, `NODE_ENV`            | As every service (`@hk/platform/config`). The port is for health only.                                   |
+| Variable                                                                                                                  | What                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                                            | **Holds a password.** As core's own role, `hk_core_app`, like core.                                      |
+| `REDIS_URL`                                                                                                               | **May hold a password.** Where core's queues are.                                                        |
+| `S3_BUCKET`, `S3_REGION`                                                                                                  | The bucket core's files are in, and its region.                                                          |
+| `S3_ENDPOINT`                                                                                                             | Left out for Amazon S3. Set for any other S3-compatible service.                                         |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                                                                | **The second is a secret.** Both or neither. Left out, on AWS, the SDK uses the role the worker runs as. |
+| `AUDIT_HEADS_BUCKET`                                                                                                      | The bucket, with Object Lock on, that audit heads are saved in. Same region and service as `S3_BUCKET`.  |
+| `BILLING_PRICE_MOVE_NOTICE_DAYS`, `BILLING_RENEWAL_LEAD_DAYS`, `BILLING_CHARGE_VALID_DAYS`, `BILLING_EXPIRY_MARGIN_HOURS` | HK's billing settings, the same values as core's. Whole days, the margin in hours. **No default.**       |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`                                                                                           | As every service (`@hk/platform/config`). The port is for health only.                                   |
 
 ## Ready and alive
 

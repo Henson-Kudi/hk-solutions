@@ -75,6 +75,11 @@ const schema = z.object({
   BILLING_PRICE_MOVE_NOTICE_DAYS: days(),
   BILLING_RENEWAL_LEAD_DAYS: days(),
   BILLING_CHARGE_VALID_DAYS: days(),
+  /**
+   * Hours after a charge's expiry that the renewals scheduler waits before
+   * it expires it (ADR 0077), up to 30 days. No default either.
+   */
+  BILLING_EXPIRY_MARGIN_HOURS: env.integer({ min: 0, max: 720 }),
 });
 
 export type CoreConfig = Readonly<z.output<typeof schema>>;
