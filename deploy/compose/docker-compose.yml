@@ -116,6 +116,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://hk_core_app:${HK_PG_CORE_PASSWORD:-local-core}@postgres:5432/${HK_PG_DATABASE:-hk}
       IDENTITY_OTP_SECRET: ${HK_OTP_SECRET:-}
@@ -125,6 +127,10 @@ services:
       BILLING_RENEWAL_LEAD_DAYS: 7
       BILLING_CHARGE_VALID_DAYS: 7
       BILLING_EXPIRY_MARGIN_HOURS: 48
+      # Email goes to Mailpit, which keeps it and delivers none (ADR 0083).
+      SMTP_URL: smtp://mailpit:1025
+      SMTP_REQUIRE_TLS: 'false'
+      EMAIL_FROM: HK <no-reply@hk.localhost>
     ports:
       - '127.0.0.1:${HK_CORE_PORT:-3100}:3000'
     healthcheck: &ready
@@ -281,6 +287,23 @@ services:
       - '127.0.0.1:${HK_GOTENBERG_PORT:-30100}:3000'
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Mailpit catches email (ADR 0083): it takes it over SMTP, keeps it, and
+  # shows it at http://127.0.0.1:18025, in a page and an API. It delivers
+  # nothing, so a local stack can send to any address. Messages live in the
+  # container and are gone when it is removed.
+  mailpit:
+    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d # v1.34.1
+    restart: unless-stopped
+    command: ['--disable-version-check']
+    ports:
+      - '127.0.0.1:${HK_SMTP_PORT:-11025}:1025'
+      - '127.0.0.1:${HK_MAILPIT_PORT:-18025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
       interval: 5s
       timeout: 5s
       retries: 12

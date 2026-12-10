@@ -70,6 +70,42 @@ describe("core's configuration", () => {
     expect(Buffer.from(secretBytes(config.IDENTITY_OTP_SECRET))).toEqual(bytes);
   });
 
+  it('sends no email unless an SMTP server is set, and then requires encryption', () => {
+    const none = readCoreConfig(complete);
+    expect(none.SMTP_URL).toBeUndefined();
+
+    const set = readCoreConfig({
+      ...complete,
+      SMTP_URL: `smtps://hk:${PASSWORD}@mail.internal:465`,
+      EMAIL_FROM: 'HK <no-reply@example.com>',
+    });
+    expect(set.SMTP_REQUIRE_TLS).toBe(true);
+    expect(
+      readCoreConfig({
+        ...complete,
+        SMTP_URL: 'smtp://mailpit:1025',
+        SMTP_REQUIRE_TLS: 'false',
+        EMAIL_FROM: 'HK <no-reply@example.com>',
+      }).SMTP_REQUIRE_TLS,
+    ).toBe(false);
+  });
+
+  it('needs who email is from when it sends email, and an SMTP URL, without repeating it', () => {
+    expect(
+      keysOf({
+        ...complete,
+        SMTP_URL: `smtps://hk:${PASSWORD}@mail.internal:465`,
+      }),
+    ).toEqual(['EMAIL_FROM']);
+    expect(
+      keysOf({
+        ...complete,
+        SMTP_URL: `https://hk:${PASSWORD}@mail.internal`,
+        EMAIL_FROM: 'HK <no-reply@example.com>',
+      }),
+    ).toEqual(['SMTP_URL']);
+  });
+
   it('names everything that is missing at once', () => {
     expect(keysOf({})).toEqual([
       'BILLING_CHARGE_VALID_DAYS',

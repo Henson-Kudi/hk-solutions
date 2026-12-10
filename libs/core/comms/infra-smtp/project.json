@@ -1,0 +1,38 @@
+{
+  "name": "core-comms-infra-smtp",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/core/comms/infra-smtp/src",
+  "projectType": "library",
+  "tags": ["scope:core", "layer:infra-node"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/libs/core/comms/infra-smtp",
+        "main": "libs/core/comms/infra-smtp/src/index.ts",
+        "tsConfig": "libs/core/comms/infra-smtp/tsconfig.lib.json",
+        "assets": ["libs/core/comms/infra-smtp/*.md"]
+      }
+    },
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        {
+          "env": "HK_TEST_MAILPIT_URL"
+        },
+        {
+          "env": "HK_TEST_SMTP_URL"
+        },
+        {
+          "env": "HK_TEST_CONTAINERS"
+        },
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}

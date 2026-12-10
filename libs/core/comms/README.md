@@ -3,13 +3,15 @@
 Sending messages to people: email, SMS and WhatsApp, each behind an interface, with fakes for
 tests and local development.
 
-| Lib                          | Runs on  | Holds                                                                         |
-| ---------------------------- | -------- | ----------------------------------------------------------------------------- |
-| `@hk/core/comms/domain`      | anywhere | Addresses, messages and their rules per channel, error codes, masking         |
-| `@hk/core/comms/application` | anywhere | The sender ports, `createMessenger`, fake senders, `messageSenderConformance` |
+| Lib                          | Runs on    | Holds                                                                         |
+| ---------------------------- | ---------- | ----------------------------------------------------------------------------- |
+| `@hk/core/comms/domain`      | anywhere   | Addresses, messages and their rules per channel, error codes, masking         |
+| `@hk/core/comms/application` | anywhere   | The sender ports, `createMessenger`, fake senders, `messageSenderConformance` |
+| `@hk/core/comms/infra-smtp`  | the server | `createSmtpEmailSender`: email over SMTP, through nodemailer (ADR 0083)       |
 
-There is no provider adapter yet: none has been chosen. Each one will be its own lib, tagged
-`layer:infra-node`, and must pass the conformance suite.
+Each adapter is its own lib, tagged `layer:infra-node`, and passes the conformance suite. Email
+goes over SMTP: locally to Mailpit, which keeps every message and delivers none
+(http://127.0.0.1:18025). No SMS or WhatsApp provider has been chosen yet.
 
 ## Sending
 

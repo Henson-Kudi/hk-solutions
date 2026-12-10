@@ -38,6 +38,8 @@ const PROVIDER_PACKAGES = [
   { packages: ['stripe', '@stripe/'], adapters: '^libs/core/payments-[^/]+/' },
   // S3's request signing, multipart uploads and checksums (ADR 0076).
   { packages: ['@aws-sdk/'], adapters: '^libs/core/[^/]+/infra-s3/' },
+  // SMTP, a protocol that is risky to speak by hand (ADR 0083).
+  { packages: ['nodemailer'], adapters: '^libs/core/comms/infra-smtp/' },
 ];
 
 const TEST_FILES = '\\.(spec|test)\\.ts$';
@@ -157,7 +159,11 @@ module.exports = {
   options: {
     doNotFollow: { path: 'node_modules' },
     exclude: {
-      path: '(^|/)(dist|out-tsc|\\.next|\\.expo|node_modules/\\.cache)/',
+      // Build output of our own, never a package's: many packages ship
+      // their code from a dist/ folder, and excluding that hid every import
+      // of them from the rules above (nodemailer's, for one). A package's
+      // path starts with node_modules/, so anchoring at the start keeps it.
+      path: '^dist/|^(apps|libs|tools)/.+/dist/|(^|/)(out-tsc|\\.next|\\.expo|node_modules/\\.cache)/',
     },
     // Type-only imports count: a domain file importing a Nest type is still coupled to Nest.
     tsPreCompilationDeps: true,

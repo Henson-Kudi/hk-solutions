@@ -1,0 +1,15 @@
+{
+  "name": "@hk/core/comms/infra-smtp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "tslib": "^2.3.0",
+    "nodemailer": "^10.6.6",
+    "@hk/core/comms/application": "0.0.1",
+    "@hk/core/comms/domain": "0.0.1",
+    "@hk/platform/universal": "0.0.1"
+  }
+}

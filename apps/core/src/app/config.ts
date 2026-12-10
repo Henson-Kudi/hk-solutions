@@ -58,29 +58,45 @@ const trustedKeys = (): z.ZodType<Record<string, PublicJwk[]>, string> =>
 
 const days = (): z.ZodType<number, string> => env.integer({ min: 0, max: 366 });
 
-const schema = z.object({
-  ...serviceEnv,
-  /** Where to connect, as core's own role (hk_core_app), which owns nothing. */
-  DATABASE_URL: env.url(['postgres:', 'postgresql:']),
-  /** Keys the one-time codes. Every copy of the server needs the same one. */
-  IDENTITY_OTP_SECRET: base64Secret(OTP_SECRET_MIN_BYTES),
-  /** The name people see in a message: "Your HK code is …". */
-  APP_NAME: env.text().default('HK'),
-  /** Whose tokens core accepts. Public keys only. */
-  INTERNAL_AUTH_TRUSTED_KEYS: trustedKeys(),
-  /**
-   * HK's own billing settings, in whole days. They have no default: what a
-   * customer is charged and when is decided, not assumed.
-   */
-  BILLING_PRICE_MOVE_NOTICE_DAYS: days(),
-  BILLING_RENEWAL_LEAD_DAYS: days(),
-  BILLING_CHARGE_VALID_DAYS: days(),
-  /**
-   * Hours after a charge's expiry that the renewals scheduler waits before
-   * it expires it (ADR 0077), up to 30 days. No default either.
-   */
-  BILLING_EXPIRY_MARGIN_HOURS: env.integer({ min: 0, max: 720 }),
-});
+const schema = z
+  .object({
+    ...serviceEnv,
+    /** Where to connect, as core's own role (hk_core_app), which owns nothing. */
+    DATABASE_URL: env.url(['postgres:', 'postgresql:']),
+    /** Keys the one-time codes. Every copy of the server needs the same one. */
+    IDENTITY_OTP_SECRET: base64Secret(OTP_SECRET_MIN_BYTES),
+    /** The name people see in a message: "Your HK code is …". */
+    APP_NAME: env.text().default('HK'),
+    /** Whose tokens core accepts. Public keys only. */
+    INTERNAL_AUTH_TRUSTED_KEYS: trustedKeys(),
+    /**
+     * HK's own billing settings, in whole days. They have no default: what a
+     * customer is charged and when is decided, not assumed.
+     */
+    BILLING_PRICE_MOVE_NOTICE_DAYS: days(),
+    BILLING_RENEWAL_LEAD_DAYS: days(),
+    BILLING_CHARGE_VALID_DAYS: days(),
+    /**
+     * Hours after a charge's expiry that the renewals scheduler waits before
+     * it expires it (ADR 0077), up to 30 days. No default either.
+     */
+    BILLING_EXPIRY_MARGIN_HOURS: env.integer({ min: 0, max: 720 }),
+    /**
+     * Where email is sent, over SMTP (ADR 0083): smtp:// or smtps://, with
+     * any user name and password in it. Left out, core sends no email, and an
+     * email code cannot be sent.
+     */
+    SMTP_URL: env.url(['smtp:', 'smtps:']).optional(),
+    /** Refuse to send unencrypted. Only a local catcher (Mailpit) sets it false. */
+    SMTP_REQUIRE_TLS: env.boolean().default(true),
+    /** Who email is from: "HK <no-reply@example.com>". Needed with SMTP_URL. */
+    EMAIL_FROM: env.text().optional(),
+  })
+  .refine(
+    (config) =>
+      config.SMTP_URL === undefined || config.EMAIL_FROM !== undefined,
+    { path: ['EMAIL_FROM'], message: 'is needed when SMTP_URL is set' },
+  );
 
 export type CoreConfig = Readonly<z.output<typeof schema>>;
 

@@ -5,6 +5,7 @@ import {
 } from '@hk/contracts/core-api';
 import { assembleCore } from '@hk/core/assembly';
 import type { MessengerOptions } from '@hk/core/comms/application';
+import { createSmtpEmailSender } from '@hk/core/comms/infra-smtp';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
@@ -72,8 +73,17 @@ export const settingsFrom = (
       GATEWAY_FORWARD_SCOPE,
     ],
   },
-  // No channel yet: the providers that send messages are not written.
-  senders: {},
+  // Email over SMTP when it is set up (ADR 0083). SMS and WhatsApp wait
+  // for their providers.
+  senders: config.SMTP_URL
+    ? {
+        email: createSmtpEmailSender({
+          url: config.SMTP_URL,
+          from: config.EMAIL_FROM as string,
+          requireTls: config.SMTP_REQUIRE_TLS,
+        }),
+      }
+    : {},
   billingSettings: {
     priceMoveNoticeDays: config.BILLING_PRICE_MOVE_NOTICE_DAYS,
     renewalLeadDays: config.BILLING_RENEWAL_LEAD_DAYS,

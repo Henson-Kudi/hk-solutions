@@ -1,6 +1,9 @@
 import { Client } from 'pg';
 import {
   GOTENBERG_COMMAND,
+  MAILPIT_IMAGE,
+  acquireMailpit,
+  mailpitAvailable,
   GOTENBERG_IMAGE,
   acquireGotenberg,
   acquireObjectStore,
@@ -123,6 +126,45 @@ describe('a Gotenberg to test against', () => {
     expect(GOTENBERG_IMAGE).toMatch(
       /^gotenberg\/gotenberg@sha256:[0-9a-f]{64}$/,
     );
+  });
+});
+
+describe('a Mailpit to test against', () => {
+  const saved = {
+    smtp: process.env['HK_TEST_SMTP_URL'],
+    api: process.env['HK_TEST_MAILPIT_URL'],
+    containers: process.env['HK_TEST_CONTAINERS'],
+  };
+  afterEach(() => {
+    for (const [name, value] of [
+      ['HK_TEST_SMTP_URL', saved.smtp],
+      ['HK_TEST_MAILPIT_URL', saved.api],
+      ['HK_TEST_CONTAINERS', saved.containers],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it('is the configured one, needing both addresses, or none when containers are off', async () => {
+    process.env['HK_TEST_SMTP_URL'] = 'smtp://configured:1025';
+    process.env['HK_TEST_MAILPIT_URL'] = 'http://configured:8025';
+    expect(mailpitAvailable()).toBe(true);
+    const mailpit = await acquireMailpit();
+    expect(mailpit).toMatchObject({
+      smtpUrl: 'smtp://configured:1025',
+      apiUrl: 'http://configured:8025',
+    });
+    await expect(mailpit?.stop()).resolves.toBeUndefined();
+
+    delete process.env['HK_TEST_MAILPIT_URL'];
+    delete process.env['HK_TEST_CONTAINERS'];
+    expect(mailpitAvailable()).toBe(false);
+    expect(await acquireMailpit()).toBeUndefined();
+  });
+
+  it('is pinned by digest', () => {
+    expect(MAILPIT_IMAGE).toMatch(/^axllent\/mailpit@sha256:[0-9a-f]{64}$/);
   });
 });
 
