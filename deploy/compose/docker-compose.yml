@@ -134,6 +134,8 @@ services:
       # Where an invited person would open their invite (ADR 0084). No app
       # serves it yet: read the token from the email in Mailpit.
       INVITE_LINK_BASE: http://hk.localhost/invite
+      # PASSKEY_RP_ID and PASSKEY_ORIGINS are left out: passkeys are off here
+      # until a real domain is chosen (ADR 0085).
     ports:
       - '127.0.0.1:${HK_CORE_PORT:-3100}:3000'
     healthcheck: &ready

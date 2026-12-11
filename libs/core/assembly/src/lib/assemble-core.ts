@@ -41,14 +41,19 @@ import {
   createAccountAudit,
   createAccounts,
   createInvites,
+  createPasskeys,
   createSessions,
   type AccessService,
   type InvitesService,
+  type PasskeyVerifier,
+  type Passkeys,
   type Accounts,
   type Sessions,
 } from '@hk/core/identity/application';
 import {
   PgInviteRepository,
+  PgPasskeyChallengeRepository,
+  PgPasskeyRepository,
   PgInviteTokenDirectory,
   PgMembershipDirectory,
   PgMembershipRepository,
@@ -138,6 +143,11 @@ export interface AssembleCoreOptions {
      * secret token (ADR 0084). A deployment setting, never decided here.
      */
     inviteLink: (token: string) => string;
+    /**
+     * Checks passkey ceremonies for the deployment's domain, or null when
+     * passkeys are off: no domain has been chosen (ADR 0085).
+     */
+    passkeyVerifier: PasskeyVerifier | null;
   };
   /** How messages leave: one sender per channel the deployment has. */
   senders: MessengerOptions;
@@ -154,6 +164,8 @@ export interface Core {
   access: AccessService;
   /** Identity: inviting people into a business, and taking an invite up. */
   invites: InvitesService;
+  /** Identity: passkeys, or null when the deployment has them off. */
+  passkeys: Passkeys | null;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -232,6 +244,16 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   const accounts = createAccounts(identityParts);
   const tokenCodec = createNodeTokenCodec();
   const sessions = createSessions({ ...identityParts, tokenCodec });
+  const { passkeyVerifier } = options.identity;
+  const passkeys = passkeyVerifier
+    ? createPasskeys({
+        ...identityParts,
+        passkeys: new PgPasskeyRepository(tables),
+        passkeyChallenges: new PgPasskeyChallengeRepository(tables),
+        verifier: passkeyVerifier,
+        tokenCodec,
+      })
+    : null;
   const memberships = new PgMembershipRepository(tables);
   const accessUnitOfWork = createPgAccessUnitOfWork(database);
   const accessParts = {
@@ -352,6 +374,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     sessions,
     access,
     invites,
+    passkeys,
     businesses,
     locations,
     chart,

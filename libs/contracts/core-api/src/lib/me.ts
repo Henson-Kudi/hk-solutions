@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { codeChannel } from './identity';
+import { codeChannel, passkeyResponse } from './identity';
 
 /**
  * A person's own account, signed in, in no business (ADR 0079, ADR 0081,
@@ -28,7 +28,44 @@ export const CORE_ME_ROUTES = {
   businesses: '/me/businesses',
   /** POST: takes up an invite, with the token from its link (ADR 0084). */
   acceptInvite: '/me/invites/accept',
+  /** POST: starts adding a passkey: the options for the device (ADR 0085). */
+  passkeyRegistrationOptions: '/me/passkeys/registration-options',
+  /** POST: adds the passkey the device made. GET: the person's passkeys. */
+  passkeys: '/me/passkeys',
+  /** PATCH: renames a passkey. DELETE: removes it. */
+  passkey: '/me/passkeys/:passkeyId',
 } as const;
+
+/** Adds the passkey the device made, answering the registration options. */
+export const addPasskeyRequest = z.strictObject({
+  challengeId: z.uuid(),
+  response: passkeyResponse,
+  /** What the person calls it: "Ada's phone". The device's own name when left out. */
+  name: z.string().max(200).nullable().optional(),
+});
+export type AddPasskeyRequest = z.infer<typeof addPasskeyRequest>;
+
+/** A passkey as its owner sees it. No key material. */
+export const passkeySummary = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** ISO 8601. */
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  /** True when it is synced across the person's devices. */
+  multiDevice: z.boolean(),
+  backedUp: z.boolean(),
+});
+export type PasskeySummary = z.infer<typeof passkeySummary>;
+
+/** The person's passkeys, oldest first. */
+export const myPasskeys = z.object({ passkeys: z.array(passkeySummary) });
+export type MyPasskeys = z.infer<typeof myPasskeys>;
+
+export const renamePasskeyRequest = z.strictObject({
+  name: z.string().min(1).max(200),
+});
+export type RenamePasskeyRequest = z.infer<typeof renamePasskeyRequest>;
 
 export const sessionSummary = z.object({
   id: z.uuid(),

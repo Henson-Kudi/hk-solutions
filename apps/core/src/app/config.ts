@@ -103,11 +103,34 @@ const schema = z
         (text) => !text.includes('#') && !text.includes('?'),
         'must not have a "#" or a "?" in it: the token goes after "#"',
       ),
+    /**
+     * The domain passkeys are bound to (ADR 0018, ADR 0085), such as
+     * "hk.example": bare, lower case, the registrable domain so that every
+     * subdomain shares the passkeys. ONE-WAY: changing it later means every
+     * passkey must be registered again. Left out, passkeys are off.
+     */
+    PASSKEY_RP_ID: env.text().optional(),
+    /**
+     * Where a passkey response may come from, comma-separated:
+     * "https://app.hk.example,android:apk-key-hash:...". Needed with
+     * PASSKEY_RP_ID; each must be it or one of its subdomains.
+     */
+    PASSKEY_ORIGINS: env.list().optional(),
   })
   .refine(
     (config) =>
       config.SMTP_URL === undefined || config.EMAIL_FROM !== undefined,
     { path: ['EMAIL_FROM'], message: 'is needed when SMTP_URL is set' },
+  )
+  .refine(
+    (config) =>
+      (config.PASSKEY_RP_ID === undefined) ===
+      (config.PASSKEY_ORIGINS === undefined ||
+        config.PASSKEY_ORIGINS.length === 0),
+    {
+      path: ['PASSKEY_ORIGINS'],
+      message: 'and PASSKEY_RP_ID are set together, or neither is',
+    },
   );
 
 export type CoreConfig = Readonly<z.output<typeof schema>>;

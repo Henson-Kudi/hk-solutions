@@ -2,10 +2,17 @@ import {
   CORE_ME_ROUTES,
   changePasswordRequest,
   inviteTokenRequest,
+  addPasskeyRequest,
+  renamePasskeyRequest,
   passwordCodeRequest,
   type ChangePasswordRequest,
   type CodeSent,
   type InviteAccepted,
+  type AddPasskeyRequest,
+  type MyPasskeys,
+  type PasskeyCeremony,
+  type PasskeySummary,
+  type RenamePasskeyRequest,
   type InviteTokenRequest,
   type MyBusinesses,
   type MySessions,
@@ -27,11 +34,13 @@ import {
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Put,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { CORE } from '../app/tokens';
+import { passkeysOf } from './passkeys-of';
 
 /*
  * Why none of these takes an Idempotency-Key (ADR 0079).
@@ -40,12 +49,19 @@ const ENDING_AGAIN =
   'ending a session that has ended changes nothing; a repeat ends at most a session started since, as asked';
 const SENDS_A_CODE =
   'a repeat sends at most another code, and core limits how often one is sent';
+const STARTS_A_CEREMONY =
+  'a repeat makes another challenge, which expires unused in five minutes';
+const CHALLENGE_USED_UP =
+  'the challenge works once: a repeat is refused and adds nothing';
+const SAME_AGAIN =
+  'doing it again changes nothing: the same name, or a passkey already gone';
 const INVITE_USED_UP =
   'a repeat is refused: the invite is taken up, and its link no longer works';
 const PROOF_USED_UP =
   'a repeat is refused: the current password or the code it gave no longer works';
 
 const sessionIdParam = new ZodValidationPipe(z.uuid());
+const passkeyIdParam = new ZodValidationPipe(z.uuid());
 
 /**
  * A person's own account (@hk/contracts/core-api, ADR 0081, ADR 0082):
@@ -173,5 +189,76 @@ export class MeController {
       branchIds: membership.branchIds ? [...membership.branchIds] : null,
       joinedAt: membership.joinedAt,
     };
+  }
+
+  /** Starts adding a passkey (ADR 0085): the options for the device. */
+  @Post(CORE_ME_ROUTES.passkeyRegistrationOptions)
+  @HttpCode(200)
+  @IdempotencyExempt(STARTS_A_CEREMONY)
+  passkeyRegistrationOptions(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<PasskeyCeremony> {
+    return passkeysOf(this.core).beginRegistration({
+      userId: person.userId,
+    }) as Promise<PasskeyCeremony>;
+  }
+
+  /** Adds the passkey the device made, once its answer checks out. */
+  @Post(CORE_ME_ROUTES.passkeys)
+  @HttpCode(201)
+  @IdempotencyExempt(CHALLENGE_USED_UP)
+  addPasskey(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(addPasskeyRequest)) input: AddPasskeyRequest,
+  ): Promise<PasskeySummary> {
+    return passkeysOf(this.core).finishRegistration({
+      userId: person.userId,
+      challengeId: input.challengeId,
+      response: input.response,
+      name: input.name ?? null,
+    });
+  }
+
+  @Get(CORE_ME_ROUTES.passkeys)
+  async passkeys(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<MyPasskeys> {
+    const passkeys = await passkeysOf(this.core).listPasskeys({
+      userId: person.userId,
+    });
+    return { passkeys };
+  }
+
+  @Patch(CORE_ME_ROUTES.passkey)
+  @HttpCode(204)
+  @IdempotencyExempt(SAME_AGAIN)
+  async renamePasskey(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Param('passkeyId', passkeyIdParam) passkeyId: string,
+    @Body(new ZodValidationPipe(renamePasskeyRequest))
+    input: RenamePasskeyRequest,
+  ): Promise<void> {
+    await passkeysOf(this.core).renamePasskey({
+      userId: person.userId,
+      passkeyId,
+      name: input.name,
+    });
+  }
+
+  /**
+   * Removes a passkey. Sessions it started go on; the person can still sign
+   * in with a code, so they cannot lock themselves out this way.
+   */
+  @Delete(CORE_ME_ROUTES.passkey)
+  @HttpCode(204)
+  @IdempotencyExempt(SAME_AGAIN)
+  async removePasskey(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Param('passkeyId', passkeyIdParam) passkeyId: string,
+  ): Promise<void> {
+    await passkeysOf(this.core).removePasskey({
+      userId: person.userId,
+      passkeyId,
+    });
   }
 }

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
+  PASSKEYS_OFF,
   CORE_INVITE_ROUTES,
   CORE_ME_ROUTES,
   codeVerified,
@@ -71,6 +72,8 @@ describe('the Compose stack (plan row 3.11)', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        // Off: no domain is set for them here.
+        passkeyVerifier: null,
       },
       senders: { sms, email: createFakeEmailSender() },
       billingSettings: {
@@ -382,6 +385,15 @@ describe('the Compose stack (plan row 3.11)', () => {
     expect(await refused.json()).toMatchObject({
       code: 'IDENTITY_CREDENTIALS_INVALID',
     });
+  });
+
+  it('tells a client through the gateway that passkeys are off until a domain is set (ADR 0085)', async () => {
+    const refused = await postThrough(
+      CORE_AUTH_ROUTES.passkeySignInOptions,
+      {},
+    );
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toMatchObject({ code: PASSKEYS_OFF });
   });
 
   it('asks who is calling first: 401 without a token', async () => {

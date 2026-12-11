@@ -5,6 +5,8 @@ import {
 } from '@hk/contracts/core-api';
 import { assembleCore } from '@hk/core/assembly';
 import type { MessengerOptions } from '@hk/core/comms/application';
+import type { PasskeyVerifier } from '@hk/core/identity/application';
+import { createWebAuthnVerifier } from '@hk/core/identity/infra-webauthn';
 import { createSmtpEmailSender } from '@hk/core/comms/infra-smtp';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
@@ -43,6 +45,8 @@ export interface CoreSettings {
   appName: string;
   /** The address an invited person opens, around the invite's token (ADR 0084). */
   inviteLink: (token: string) => string;
+  /** Checks passkey ceremonies, or null when passkeys are off (ADR 0085). */
+  passkeyVerifier: PasskeyVerifier | null;
   /** Whose tokens core accepts, by service name. Public keys only. */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
@@ -69,6 +73,16 @@ export const settingsFrom = (
   // After "#": a browser never sends it to a server, so the token stays out
   // of web servers' logs and of the Referer header.
   inviteLink: (token) => `${config.INVITE_LINK_BASE}#${token}`,
+  // Off until the domain is set. The verifier refuses, at start, a domain
+  // or origin that could not work or would be unsafe.
+  passkeyVerifier:
+    config.PASSKEY_RP_ID && config.PASSKEY_ORIGINS
+      ? createWebAuthnVerifier({
+          rpId: config.PASSKEY_RP_ID,
+          rpName: config.APP_NAME,
+          origins: config.PASSKEY_ORIGINS,
+        })
+      : null,
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
   serviceScopes: {
@@ -123,6 +137,7 @@ export const createCoreParts = (
       otpSecret: settings.otpSecret,
       appName: settings.appName,
       inviteLink: settings.inviteLink,
+      passkeyVerifier: settings.passkeyVerifier,
     },
     senders: settings.senders,
     billingSettings: settings.billingSettings,

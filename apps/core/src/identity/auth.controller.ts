@@ -3,6 +3,7 @@ import {
   GATEWAY_FORWARD_SCOPE,
   codeRequest,
   inviteTokenRequest,
+  signInWithPasskeyRequest,
   refreshRequest,
   resetPasswordRequest,
   signInWithCodeRequest,
@@ -14,6 +15,8 @@ import {
   type CodeVerified,
   type InvitePreview,
   type InviteTokenRequest,
+  type PasskeyCeremony,
+  type SignInWithPasskeyRequest,
   type RefreshRequest,
   type ResetPasswordRequest,
   type SessionTokens,
@@ -28,6 +31,7 @@ import { RequireScope } from '@hk/platform/internal-auth';
 import { IdempotencyExempt, ZodValidationPipe } from '@hk/platform/nest';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import { CORE } from '../app/tokens';
+import { passkeysOf } from './passkeys-of';
 
 /*
  * Why none of these takes an Idempotency-Key (ADR 0079). Storing an answer
@@ -37,6 +41,8 @@ const ONE_USE_CODE =
   'the code works once: a repeat is refused and changes nothing';
 const SENDS_A_CODE =
   'a repeat sends at most another code, and core limits how often one is sent';
+const STARTS_A_CEREMONY =
+  'a repeat makes another challenge, which expires unused in five minutes';
 const READS_ONLY =
   'it changes nothing: a POST only so that the token travels in the body, not the address';
 const GIVES_TOKENS =
@@ -164,5 +170,31 @@ export class AuthController {
     @Body(new ZodValidationPipe(inviteTokenRequest)) input: InviteTokenRequest,
   ): Promise<InvitePreview> {
     return this.core.invites.previewInvite(input);
+  }
+
+  /**
+   * Starts a passkey sign-in (ADR 0085). It names no account, so its answer
+   * is the same for everyone.
+   */
+  @Post(CORE_AUTH_ROUTES.passkeySignInOptions)
+  @HttpCode(200)
+  @IdempotencyExempt(STARTS_A_CEREMONY)
+  passkeySignInOptions(): Promise<PasskeyCeremony> {
+    return passkeysOf(this.core).beginSignIn() as Promise<PasskeyCeremony>;
+  }
+
+  /** Signs in with the device's answer, and starts a session. */
+  @Post(CORE_AUTH_ROUTES.signInWithPasskey)
+  @HttpCode(200)
+  @IdempotencyExempt(GIVES_TOKENS)
+  signInWithPasskey(
+    @Body(new ZodValidationPipe(signInWithPasskeyRequest))
+    input: SignInWithPasskeyRequest,
+  ): Promise<SessionTokens> {
+    return passkeysOf(this.core).finishSignIn({
+      challengeId: input.challengeId,
+      response: input.response,
+      deviceName: input.deviceName ?? null,
+    });
   }
 }
