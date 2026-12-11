@@ -936,7 +936,6 @@ describe('sessions', () => {
       const other = await signIn();
       await accounts.changePassword({
         userId,
-        currentPassword: PASSWORD,
         newPassword: 'Brand-new-Pass9',
         keepSessionId: current.sessionId,
       });
@@ -949,7 +948,6 @@ describe('sessions', () => {
       const tokens = await signIn();
       await accounts.changePassword({
         userId,
-        currentPassword: PASSWORD,
         newPassword: 'Brand-new-Pass9',
       });
       expect(await isLive(tokens.accessToken)).toBe(false);

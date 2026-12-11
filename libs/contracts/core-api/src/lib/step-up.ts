@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { codeSent, passkeyResponse } from './identity';
-import { CORE_ME_ROUTES, addPasskeyRequest } from './me';
+import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
 
 /**
  * Step-up for sensitive actions (ADR 0086).
@@ -109,6 +109,17 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'account',
     permission: null,
     request: { params: z.strictObject({}), body: null },
+  },
+  {
+    // Setting or changing the password (ADR 0088): the step-up proves the
+    // person, so the request carries only the new one.
+    action: 'core.password.change',
+    service: 'core',
+    method: 'PUT',
+    route: CORE_ME_ROUTES.password,
+    scope: 'account',
+    permission: null,
+    request: { params: z.strictObject({}), body: changePasswordRequest },
   },
   {
     action: 'core.backup_codes.replace',

@@ -129,7 +129,7 @@ describe('accounts', () => {
       expect(useCase.offline).toBe(false);
       expect(useCase.name).toMatch(/^core\.identity\.[a-z_]+$/);
     }
-    expect(Object.keys(ACCOUNT_USE_CASES)).toHaveLength(7);
+    expect(Object.keys(ACCOUNT_USE_CASES)).toHaveLength(6);
   });
 
   describe('sign-up', () => {
@@ -831,11 +831,12 @@ describe('accounts', () => {
   });
 
   describe('changing a password', () => {
-    it('changes it when the current one is right', async () => {
+    // The step-up of its route (core.password.change, ADR 0088) proves the
+    // person first: the use case asks for no proof of its own.
+    it('changes it', async () => {
       const userId = await activeAccount();
       await accounts.changePassword({
         userId,
-        currentPassword: PASSWORD,
         newPassword: 'Brand-new-Pass9',
       });
       expect(await store.users.passwordHashOf(userId)).toBe(
@@ -843,162 +844,31 @@ describe('accounts', () => {
       );
     });
 
-    it.each([
-      ['a wrong password', 'Wrong-Pass-77'],
-      ['none', null],
-    ])(
-      'refuses when the current password given is %s',
-      async (_name, currentPassword) => {
-        const userId = await activeAccount();
-        expect(
-          await codeOf(() =>
-            accounts.changePassword({
-              userId,
-              currentPassword,
-              newPassword: 'Brand-new-Pass9',
-            }),
-          ),
-        ).toBe(IDENTITY_ERRORS.CREDENTIALS_INVALID);
-        expect(await store.users.passwordHashOf(userId)).toBe(
-          `test-hash:${PASSWORD}`,
-        );
-      },
-    );
-
-    describe('an account with no password (codes only)', () => {
-      it('sets its first with a code sent to its verified phone', async () => {
-        const userId = await activeAccount({ password: null });
-        sms.reset();
-
-        const sent = await accounts.requestPasswordCode({ userId });
-
-        expect(sent).toMatchObject({ kind: 'phone', channel: 'sms' });
-        expect(sms.last()?.to).toBe(PHONE);
-        await accounts.changePassword({
-          userId,
-          currentPassword: null,
-          code: lastCode(),
-          newPassword: 'Brand-new-Pass9',
-        });
-        expect((await store.users.findById(userId))?.hasPassword).toBe(true);
-      });
-
-      it('sends the code to the email when the account has no verified phone', async () => {
-        const { userId } = await signUp({ phone: null, password: null });
-        await accounts.verifyCode({ identifier: EMAIL, code: lastCode() });
-        mail.reset();
-
-        const sent = await accounts.requestPasswordCode({ userId });
-
-        expect(sent).toMatchObject({ kind: 'email', channel: 'email' });
-        expect(mail.last()?.to).toBe(EMAIL);
-      });
-
-      it('is refused a password with its session alone, and none is set (Henson, 2026-12-11)', async () => {
-        const userId = await activeAccount({ password: null });
-
-        for (const code of [undefined, null, '']) {
-          expect(
-            await codeOf(() =>
-              accounts.changePassword({
-                userId,
-                currentPassword: null,
-                code,
-                newPassword: 'Brand-new-Pass9',
-              }),
-            ),
-          ).toBe(IDENTITY_ERRORS.OTP_INVALID);
-        }
-        expect((await store.users.findById(userId))?.hasPassword).toBe(false);
-      });
-
-      it('is refused a wrong code, which counts as an attempt', async () => {
-        const userId = await activeAccount({ password: null });
-        await accounts.requestPasswordCode({ userId });
-        const right = lastCode();
-        const wrong = right === '000000' ? '111111' : '000000';
-
-        const refused = await failure(() =>
-          accounts.changePassword({
-            userId,
-            currentPassword: null,
-            code: wrong,
-            newPassword: 'Brand-new-Pass9',
-          }),
-        );
-
-        expect(refused.code).toBe(IDENTITY_ERRORS.OTP_INVALID);
-        expect(refused.details).toMatchObject({ attemptsLeft: 4 });
-        expect((await store.users.findById(userId))?.hasPassword).toBe(false);
-      });
-
-      it('keeps the code when the new password is weak', async () => {
-        const userId = await activeAccount({ password: null });
-        await accounts.requestPasswordCode({ userId });
-        const code = lastCode();
-
-        expect(
-          await codeOf(() =>
-            accounts.changePassword({
-              userId,
-              currentPassword: null,
-              code,
-              newPassword: 'adaexample1',
-            }),
-          ),
-        ).toBe(IDENTITY_ERRORS.PASSWORD_WEAK);
-        await accounts.changePassword({
-          userId,
-          currentPassword: null,
-          code,
-          newPassword: 'Brand-new-Pass9',
-        });
-        expect((await store.users.findById(userId))?.hasPassword).toBe(true);
-      });
-    });
-
-    it('does not let a code stand in for the current password', async () => {
-      const userId = await activeAccount();
-      await accounts.requestPasswordCode({ userId });
-
-      expect(
-        await codeOf(() =>
-          accounts.changePassword({
-            userId,
-            currentPassword: null,
-            code: lastCode(),
-            newPassword: 'Brand-new-Pass9',
-          }),
-        ),
-      ).toBe(IDENTITY_ERRORS.CREDENTIALS_INVALID);
-    });
-
-    it('sends no code to an unknown, pending or suspended account', async () => {
-      const pending = await signUp();
+    it('sets the first password of an account with none (codes only)', async () => {
+      const userId = await activeAccount({ password: null });
       sms.reset();
-      const attempt = (userId: string) =>
-        codeOf(() => accounts.requestPasswordCode({ userId }));
-
-      expect(await attempt('018f0000-0000-7000-8000-000000000404')).toBe(
-        IDENTITY_ERRORS.USER_NOT_FOUND,
-      );
-      expect(await attempt(pending.userId)).toBe(
-        IDENTITY_ERRORS.USER_NOT_FOUND,
-      );
+      await accounts.changePassword({
+        userId,
+        newPassword: 'Brand-new-Pass9',
+      });
+      expect((await store.users.findById(userId))?.hasPassword).toBe(true);
+      // No code of its own: the step-up sent one if one was needed.
       expect(sms.sent).toHaveLength(0);
     });
 
-    it('applies the password rules to the new one', async () => {
+    it('applies the password rules to the new one, and keeps the old', async () => {
       const userId = await activeAccount();
       expect(
         await codeOf(() =>
           accounts.changePassword({
             userId,
-            currentPassword: PASSWORD,
             newPassword: 'adaexample1',
           }),
         ),
       ).toBe(IDENTITY_ERRORS.PASSWORD_WEAK);
+      expect(await store.users.passwordHashOf(userId)).toBe(
+        `test-hash:${PASSWORD}`,
+      );
     });
 
     it('does not find an unknown, pending or suspended account', async () => {
@@ -1007,7 +877,6 @@ describe('accounts', () => {
         codeOf(() =>
           accounts.changePassword({
             userId,
-            currentPassword: PASSWORD,
             newPassword: 'Brand-new-Pass9',
           }),
         );

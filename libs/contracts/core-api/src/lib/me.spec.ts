@@ -5,7 +5,6 @@ import {
   changePasswordRequest,
   myBusinesses,
   mySessions,
-  passwordCodeRequest,
   sessionsEnded,
 } from './me';
 
@@ -25,32 +24,22 @@ describe("the routes of a person's own account (ADR 0081)", () => {
 });
 
 describe('the requests', () => {
-  it('to change a password take the current one, or a code, and the new one', () => {
-    for (const body of [
-      { currentPassword: PASSWORD, newPassword: PASSWORD },
-      { code: '123456', newPassword: PASSWORD },
-      { newPassword: PASSWORD },
-    ]) {
-      expect(changePasswordRequest.parse(body)).toEqual(body);
-    }
+  it('to change a password take only the new one: the step-up proves the person (ADR 0088)', () => {
+    const body = { newPassword: PASSWORD };
+    expect(changePasswordRequest.parse(body)).toEqual(body);
   });
 
   it.each([
-    ['no new password', { currentPassword: PASSWORD }],
+    ['no new password', {}],
     ['a user to change it for', { newPassword: PASSWORD, userId: SESSION }],
-    ['a code that is a token', { code: 'x'.repeat(40), newPassword: PASSWORD }],
+    // Proof goes to the step-up, never in the action's own request.
+    [
+      'the current password',
+      { currentPassword: PASSWORD, newPassword: PASSWORD },
+    ],
+    ['a code', { code: '123456', newPassword: PASSWORD }],
   ])('to change a password refuse %s', (_case, body) => {
     expect(changePasswordRequest.safeParse(body).success).toBe(false);
-  });
-
-  it('for a password code take a channel, or none', () => {
-    expect(passwordCodeRequest.parse({})).toEqual({});
-    expect(passwordCodeRequest.parse({ channel: 'email' })).toEqual({
-      channel: 'email',
-    });
-    expect(passwordCodeRequest.safeParse({ channel: 'fax' }).success).toBe(
-      false,
-    );
   });
 });
 

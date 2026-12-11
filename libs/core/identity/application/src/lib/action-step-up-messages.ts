@@ -151,6 +151,11 @@ export const coreStepUpSummaries = (options: {
     languageOf(locale) === 'fr'
       ? "Retirer l'application d'authentification et tous les codes de secours de votre compte"
       : 'Remove the authenticator app and every backup code from your account',
+  // Never the password itself: the request carries it, the summary does not.
+  'core.password.change': async ({ locale }) =>
+    languageOf(locale) === 'fr'
+      ? 'Définir un nouveau mot de passe pour votre compte : vos autres appareils seront déconnectés'
+      : 'Set a new password for your account: your other devices will be signed out',
   'core.backup_codes.replace': async ({ locale }) =>
     languageOf(locale) === 'fr'
       ? 'Remplacer vos codes de secours : les anciens ne fonctionneront plus'

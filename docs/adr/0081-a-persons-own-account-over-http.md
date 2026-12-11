@@ -1,6 +1,6 @@
 # ADR 0081: A person's own account over HTTP
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0088 (`PUT /me/password` is a step-up action taking only the new password; `POST /me/password-code` is gone)
 - **Date:** 2026-12-11
 - **Decided by:** Henson
 - **Relates to:** ADR 0017 (sessions), ADR 0018 (step-up left open), ADR 0022 (a fresh sign-in

@@ -5,13 +5,11 @@ import {
   inviteTokenRequest,
   addPasskeyRequest,
   renamePasskeyRequest,
-  passwordCodeRequest,
   startStepUpRequest,
   verifyStepUpRequest,
   type AuthenticatorStatus,
   type ChangePasswordRequest,
   type CheckAuthenticatorRequest,
-  type CodeSent,
   type InviteAccepted,
   type AddPasskeyRequest,
   type MyPasskeys,
@@ -21,7 +19,6 @@ import {
   type InviteTokenRequest,
   type MyBusinesses,
   type MySessions,
-  type PasswordCodeRequest,
   type PreparedAuthenticator,
   type PreparedBackupCodes,
   type SessionsEnded,
@@ -63,16 +60,12 @@ import { passkeysOf } from './passkeys-of';
  */
 const ENDING_AGAIN =
   'ending a session that has ended changes nothing; a repeat ends at most a session started since, as asked';
-const SENDS_A_CODE =
-  'a repeat sends at most another code, and core limits how often one is sent';
 const STARTS_A_CEREMONY =
   'a repeat makes another challenge, which expires unused in five minutes';
 const SAME_AGAIN =
   'doing it again changes nothing: the same name, or a passkey already gone';
 const INVITE_USED_UP =
   'a repeat is refused: the invite is taken up, and its link no longer works';
-const PROOF_USED_UP =
-  'a repeat is refused: the current password or the code it gave no longer works';
 const STARTS_A_STEP_UP =
   'a repeat starts another step-up, which expires unused in five minutes; at most five stay open, and codes sent are limited';
 const STEP_UP_USED_UP =
@@ -158,10 +151,15 @@ export class MeController {
     });
   }
 
-  /** Every other session ends; this one stays. */
+  /**
+   * Sets or changes the password, after a step-up (ADR 0088): the step-up
+   * proves the person, so the body is only the new password. Every other
+   * session ends; this one stays.
+   */
   @Put(CORE_ME_ROUTES.password)
   @HttpCode(204)
-  @IdempotencyExempt(PROOF_USED_UP)
+  @RequireStepUp('core.password.change')
+  @Idempotent({ transactions: 'own' })
   async changePassword(
     @CurrentPrincipal() person: PersonPrincipal,
     @Body(new ZodValidationPipe(changePasswordRequest))
@@ -169,24 +167,8 @@ export class MeController {
   ): Promise<void> {
     await this.core.accounts.changePassword({
       userId: person.userId,
-      currentPassword: input.currentPassword ?? null,
-      code: input.code ?? null,
       newPassword: input.newPassword,
       keepSessionId: person.sessionId,
-    });
-  }
-
-  @Post(CORE_ME_ROUTES.passwordCode)
-  @HttpCode(200)
-  @IdempotencyExempt(SENDS_A_CODE)
-  passwordCode(
-    @CurrentPrincipal() person: PersonPrincipal,
-    @Body(new ZodValidationPipe(passwordCodeRequest))
-    input: PasswordCodeRequest,
-  ): Promise<CodeSent> {
-    return this.core.accounts.requestPasswordCode({
-      userId: person.userId,
-      channel: input.channel ?? null,
     });
   }
 

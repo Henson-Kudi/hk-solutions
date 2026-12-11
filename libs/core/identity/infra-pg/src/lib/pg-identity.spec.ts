@@ -703,18 +703,20 @@ describeWithPostgres('identity on PostgreSQL', () => {
 
       await withSms.changePassword({
         userId,
-        currentPassword: INVENTED,
         newPassword: 'Brand-new-Pass9',
       });
-      expect(
-        await errorOf(() =>
-          withSms.changePassword({
-            userId,
-            currentPassword: INVENTED,
-            newPassword: 'Another-Pass10',
-          }),
+      const changed = await within(() =>
+        requireSystemTransaction().execute<{ password_hash: string }>(
+          sql`select password_hash from ${table('users')} where id = ${userId}`,
         ),
-      ).toBe(IDENTITY_ERRORS.CREDENTIALS_INVALID);
+      );
+      expect(changed.rows[0]?.password_hash).toMatch(
+        /^\$argon2id\$v=19\$m=19456,/,
+      );
+      expect(changed.rows[0]?.password_hash).not.toBe(
+        stored.rows[0]?.password_hash,
+      );
+      expect(JSON.stringify(changed.rows)).not.toContain('Brand-new');
     });
   });
 });
