@@ -7,6 +7,7 @@ import type {
   BusinessRepository,
   BusinessScope,
   TenancyUnitOfWork,
+  TenantRepository,
   WarehouseRepository,
 } from './ports';
 
@@ -185,4 +186,27 @@ export const createBusinessNames = (
       scope,
       async () => (await options.businesses.find())?.name ?? null,
     ),
+});
+
+export interface BusinessOwnershipOptions {
+  tenants: Pick<TenantRepository, 'countOwnedBy'>;
+  unitOfWork: Pick<TenancyUnitOfWork, 'system'>;
+}
+
+/**
+ * Whether a person owns a business that is open: their account recovery
+ * waits seven days, not three (ADR 0087, ADR 0090). It has the shape of
+ * identity's `BusinessOwnership`. Asked outside any unit of work.
+ *
+ * A business cannot be closed yet, so every account a person owns counts,
+ * one still being set up too: the longer wait is the safer one. When
+ * closing a business exists, a closed one stops counting here.
+ */
+export const createBusinessOwnership = (
+  options: BusinessOwnershipOptions,
+): { ownsOpenBusiness(userId: string): Promise<boolean> } => ({
+  ownsOpenBusiness: async (userId) =>
+    (await options.unitOfWork.system(() =>
+      options.tenants.countOwnedBy(userId),
+    )) > 0,
 });

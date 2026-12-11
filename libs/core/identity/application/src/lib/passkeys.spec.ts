@@ -59,6 +59,8 @@ describe('passkeys', () => {
   let passkeys: Passkeys;
   let sessions: Sessions;
   let newId: () => string;
+  /** Whom the strong-sign-in hook was called for (ADR 0090). */
+  let strongSignIns: string[];
 
   const wait = (seconds: number): void => clock.advance(seconds * 1000);
 
@@ -102,6 +104,7 @@ describe('passkeys', () => {
 
   beforeEach(() => {
     store = createInMemoryIdentityStore();
+    strongSignIns = [];
     clock = new FixedClock(START);
     verifier = createFakePasskeyVerifier();
     newId = sequentialIds(5);
@@ -116,6 +119,9 @@ describe('passkeys', () => {
       tokenCodec,
       clock,
       newId,
+      afterStrongSignIn: async (userId) => {
+        strongSignIns.push(userId);
+      },
     });
     sessions = createSessions({
       users: store.users,
@@ -506,6 +512,8 @@ describe('passkeys', () => {
           ?.lastUsedAt,
       ).toBe('2026-11-28T09:01:00.000Z');
       expect(store.passkeyChallenges.size()).toBe(0);
+      // A passkey is a strong factor: an open recovery is cancelled.
+      expect(strongSignIns).toEqual([userId]);
     });
 
     it('lets a device that does not count its uses sign in again and again', async () => {

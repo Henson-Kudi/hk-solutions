@@ -369,6 +369,55 @@ describeWithPostgres('the authenticator app (ADR 0087)', () => {
       ]);
     });
 
+    it('cancels an open recovery when the second step is a code from the app (ADR 0090)', async () => {
+      const { phone, auth } = await person();
+      const prepared = await turnedOn(auth);
+      // The codes sent so far would hold the next back for a minute.
+      await server.schema.admin.query(
+        `delete from ${server.schema.name}.otp_challenges where identifier_value = $1`,
+        [phone],
+      );
+      await publicly(CORE_AUTH_ROUTES.requestRecoveryCode, {
+        identifier: phone,
+      });
+      const started = await publicly(CORE_AUTH_ROUTES.startRecovery, {
+        identifier: phone,
+        code: lastCodeOf(server),
+      });
+      expect(started.status).toBe(201);
+
+      const first = signInResult.parse(
+        (
+          await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+            identifier: phone,
+            password: PASSWORD,
+          })
+        ).body,
+      );
+      if (first.outcome !== 'second_step') {
+        throw new Error('no second step was asked for');
+      }
+      const second = await publicly(CORE_AUTH_ROUTES.finishSignIn, {
+        token: first.secondStep.token,
+        code: appCode(prepared.secret, 1),
+      });
+      expect(second.status).toBe(200);
+
+      // The person evidently still has their app: the recovery is over.
+      const open = await http()
+        .get(CORE_ME_ROUTES.recovery)
+        .set('Authorization', auth);
+      expect(open.body).toEqual({ recovery: null });
+      const rows = await server.schema.admin.query(
+        `select status, cancelled_by from ${server.schema.name}.recovery_requests
+          where id = $1`,
+        [(started.body as { recoveryId: string }).recoveryId],
+      );
+      expect(rows.rows).toEqual([
+        { status: 'cancelled', cancelled_by: 'sign_in' },
+      ]);
+    });
+
     it('refuses a wrong code and an unknown token, and keeps no token in the clear', async () => {
       const { phone, auth } = await person();
       await turnedOn(auth);

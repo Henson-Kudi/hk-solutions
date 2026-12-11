@@ -168,6 +168,17 @@ const schema = z
         'must not have a "#" or a "?" in it: the token goes after "#"',
       ),
     /**
+     * The page a recovery notice's cancel link opens (ADR 0090), such as
+     * "https://app.example.com/recovery". The secret token follows after
+     * "#", as for an invite. No default, for the same reason.
+     */
+    RECOVERY_LINK_BASE: env
+      .url(['https:', 'http:'])
+      .refine(
+        (text) => !text.includes('#') && !text.includes('?'),
+        'must not have a "#" or a "?" in it: the token goes after "#"',
+      ),
+    /**
      * The domain passkeys are bound to (ADR 0018, ADR 0085), such as
      * "hk.example": bare, lower case, the registrable domain so that every
      * subdomain shares the passkeys. ONE-WAY: changing it later means every

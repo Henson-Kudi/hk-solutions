@@ -143,6 +143,13 @@ export interface SessionsOptions {
    * authenticator is not built in; then nobody is asked for a second step.
    */
   authenticators: Pick<Authenticators, 'hasAuthenticator' | 'prove'> | null;
+  /**
+   * Optional: called once a sign-in with a strong factor has committed,
+   * with the person's id. Their open recovery is cancelled there: they
+   * evidently still have their factors (ADR 0087, ADR 0090). It must not
+   * throw: the session has started either way.
+   */
+  afterStrongSignIn?: (userId: string) => Promise<void>;
 }
 
 export interface Sessions {
@@ -532,6 +539,8 @@ export const createSessions = (options: SessionsOptions): Sessions => {
 
     switch (outcome.kind) {
       case 'signed_in':
+        // A code from the app or a backup code is a strong factor.
+        await options.afterStrongSignIn?.(outcome.tokens.userId);
         return outcome.tokens;
       case 'locked':
         throw accountLocked(outcome.retryAfterSeconds);

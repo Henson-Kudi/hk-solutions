@@ -1,16 +1,19 @@
 import {
   CORE_AUTH_ROUTES,
   GATEWAY_FORWARD_SCOPE,
+  cancelRecoveryRequest,
   codeRequest,
   finishSignInRequest,
   inviteTokenRequest,
   signInWithPasskeyRequest,
+  recoveryCodeRequest,
   refreshRequest,
   resetPasswordRequest,
   signInWithCodeRequest,
   signInWithPasswordRequest,
   signUpRequest,
   verifyCodeRequest,
+  type CancelRecoveryRequest,
   type CodeRequest,
   type CodeSent,
   type CodeVerified,
@@ -18,6 +21,9 @@ import {
   type InvitePreview,
   type InviteTokenRequest,
   type PasskeyCeremony,
+  type RecoveryCodeRequest,
+  type RecoveryCompleted,
+  type RecoveryView,
   type SignInWithPasskeyRequest,
   type RefreshRequest,
   type ResetPasswordRequest,
@@ -49,6 +55,8 @@ const STARTS_A_CEREMONY =
   'a repeat makes another challenge, which expires unused in five minutes';
 const READS_ONLY =
   'it changes nothing: a POST only so that the token travels in the body, not the address';
+const CANCELS_ONCE =
+  'cancelling again changes nothing: a repeat answers the same, and tells nobody twice';
 const GIVES_TOKENS =
   'the answer holds tokens, which are never stored; a repeat starts another session or is refused';
 
@@ -225,5 +233,64 @@ export class AuthController {
         deviceName: input.deviceName ?? null,
       }),
     );
+  }
+
+  /**
+   * Sends a code to start, or later complete, a recovery (ADR 0087, ADR
+   * 0090). To a phone number or email that is not verified on an account,
+   * it answers the same and sends nothing.
+   */
+  @Post(CORE_AUTH_ROUTES.requestRecoveryCode)
+  @HttpCode(200)
+  @IdempotencyExempt(SENDS_A_CODE)
+  requestRecoveryCode(
+    @Body(new ZodValidationPipe(codeRequest)) input: CodeRequest,
+  ): Promise<CodeSent> {
+    return this.core.recovery.requestRecoveryCode(input);
+  }
+
+  /**
+   * Starts a recovery with the code. The wait begins, and every phone
+   * number and email of the person is told, with a link to cancel.
+   */
+  @Post(CORE_AUTH_ROUTES.startRecovery)
+  @HttpCode(201)
+  @IdempotencyExempt(ONE_USE_CODE)
+  startRecovery(
+    @Body(new ZodValidationPipe(recoveryCodeRequest))
+    input: RecoveryCodeRequest,
+  ): Promise<RecoveryView> {
+    return this.core.recovery.startRecovery(input);
+  }
+
+  /**
+   * Completes a recovery after the wait, with a fresh code to the phone
+   * number or email it was started with. Removes the authenticator, the
+   * backup codes and every passkey, and ends every session.
+   */
+  @Post(CORE_AUTH_ROUTES.completeRecovery)
+  @HttpCode(200)
+  @IdempotencyExempt(ONE_USE_CODE)
+  async completeRecovery(
+    @Body(new ZodValidationPipe(recoveryCodeRequest))
+    input: RecoveryCodeRequest,
+  ): Promise<RecoveryCompleted> {
+    const { removedPasskeys } =
+      await this.core.recovery.completeRecovery(input);
+    return { removedPasskeys };
+  }
+
+  /**
+   * Cancels a recovery with the token from a notice's link. The token is
+   * the only proof: whoever holds the message may cancel, which is safe.
+   */
+  @Post(CORE_AUTH_ROUTES.cancelRecovery)
+  @HttpCode(204)
+  @IdempotencyExempt(CANCELS_ONCE)
+  async cancelRecovery(
+    @Body(new ZodValidationPipe(cancelRecoveryRequest))
+    input: CancelRecoveryRequest,
+  ): Promise<void> {
+    await this.core.recovery.cancelRecoveryByLink(input);
   }
 }

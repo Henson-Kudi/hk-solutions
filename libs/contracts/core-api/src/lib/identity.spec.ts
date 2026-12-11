@@ -3,10 +3,14 @@ import {
   AUTH_PREFIX,
   CORE_AUTH_ROUTES,
   WAIT_REFUSALS,
+  cancelRecoveryRequest,
   codeRequest,
   codeSent,
   codeVerified,
   finishSignInRequest,
+  recoveryCodeRequest,
+  recoveryCompleted,
+  recoveryView,
   refreshRequest,
   resetPasswordRequest,
   sessionTokens,
@@ -40,16 +44,56 @@ describe('the routes of signing up and signing in (ADR 0080)', () => {
     expect(new Set(routes).size).toBe(routes.length);
   });
 
-  it('tell a client to wait on five refusals', () => {
+  it('tell a client to wait on six refusals', () => {
     expect([...WAIT_REFUSALS].sort()).toEqual([
       'IDENTITY_ACCOUNT_LOCKED',
       // ADR 0084.
       'IDENTITY_INVITE_RESEND_TOO_SOON',
       'IDENTITY_OTP_RESEND_LIMIT',
       'IDENTITY_OTP_RESEND_TOO_SOON',
+      // ADR 0090.
+      'IDENTITY_RECOVERY_BLOCKED',
       // ADR 0086.
       'IDENTITY_STEP_UP_LOCKED',
     ]);
+  });
+});
+
+describe('recovery (ADR 0090)', () => {
+  it('starts or completes with the phone number or email and its code, and nothing else', () => {
+    const body = { identifier: PHONE, code: '123456' };
+    expect(recoveryCodeRequest.parse(body)).toEqual(body);
+    expect(recoveryCodeRequest.safeParse({ identifier: PHONE }).success).toBe(
+      false,
+    );
+    expect(
+      recoveryCodeRequest.safeParse({ ...body, userId: USER }).success,
+    ).toBe(false);
+  });
+
+  it('cancels with a token of a sensible length only', () => {
+    expect(cancelRecoveryRequest.parse({ token: 'hkc_made-up' })).toEqual({
+      token: 'hkc_made-up',
+    });
+    expect(cancelRecoveryRequest.safeParse({ token: '' }).success).toBe(false);
+    expect(
+      cancelRecoveryRequest.safeParse({ token: 'x'.repeat(513) }).success,
+    ).toBe(false);
+  });
+
+  it('answers with when it is ready, and with how many passkeys were removed', () => {
+    const view = {
+      recoveryId: USER,
+      readyAt: '2026-12-14T10:00:00.000Z',
+      expiresAt: '2026-12-21T10:00:00.000Z',
+    };
+    expect(recoveryView.parse(view)).toEqual(view);
+    expect(recoveryCompleted.parse({ removedPasskeys: 2 })).toEqual({
+      removedPasskeys: 2,
+    });
+    expect(recoveryCompleted.safeParse({ removedPasskeys: -1 }).success).toBe(
+      false,
+    );
   });
 });
 

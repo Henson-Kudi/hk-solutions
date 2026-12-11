@@ -18,6 +18,7 @@ import {
   type RenamePasskeyRequest,
   type InviteTokenRequest,
   type MyBusinesses,
+  type OpenRecovery,
   type MySessions,
   type PreparedAuthenticator,
   type PreparedBackupCodes,
@@ -72,6 +73,8 @@ const STEP_UP_USED_UP =
   'a right answer uses the step-up up: a repeat is refused and signs nothing';
 const SHOWS_A_SECRET =
   'its answer is a secret shown once, which the idempotency store must never keep; a repeat makes new ones in place of those still waiting, and turns nothing on';
+const CANCELLED_ALREADY =
+  'cancelling again changes nothing: a repeat finds no recovery open, and says so';
 const CODE_USED_UP =
   'a code from the app is taken once: a repeat is refused, and changes nothing more';
 
@@ -400,5 +403,34 @@ export class MeController {
     return this.core.authenticators.replaceBackupCodes({
       userId: person.userId,
     });
+  }
+
+  /**
+   * The recovery of the account under way, if any (ADR 0090): every
+   * session of the person can see it, and cancel it below.
+   */
+  @Get(CORE_ME_ROUTES.recovery)
+  async openRecovery(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<OpenRecovery> {
+    return {
+      recovery: await this.core.recovery.openRecovery({
+        userId: person.userId,
+      }),
+    };
+  }
+
+  /**
+   * Cancels the recovery under way. Any session of the person may: whoever
+   * holds one is either the person, or already in and with no need of a
+   * recovery. 404 IDENTITY_RECOVERY_NOT_FOUND when none is open.
+   */
+  @Delete(CORE_ME_ROUTES.recovery)
+  @HttpCode(204)
+  @IdempotencyExempt(CANCELLED_ALREADY)
+  async cancelRecovery(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<void> {
+    await this.core.recovery.cancelRecovery({ userId: person.userId });
   }
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { passkeyResponse, secondStepMethod } from './identity';
+import { passkeyResponse, recoveryView, secondStepMethod } from './identity';
 
 /**
  * A person's own account, signed in, in no business (ADR 0079, ADR 0081,
@@ -53,6 +53,11 @@ export const CORE_ME_ROUTES = {
   newBackupCodes: '/me/authenticator/backup-codes/new',
   /** POST: the new backup codes replace the old ones, after a step-up. */
   backupCodes: '/me/authenticator/backup-codes',
+  /**
+   * A recovery of the account under way (ADR 0087, ADR 0090). GET: the
+   * open one, or null. DELETE: cancels it; any session of the person may.
+   */
+  recovery: '/me/recovery',
 } as const;
 
 /** Whether the authenticator app is on, and how many backup codes are left. */
@@ -183,3 +188,9 @@ export type MyBusiness = z.infer<typeof myBusiness>;
 
 export const myBusinesses = z.object({ businesses: z.array(myBusiness) });
 export type MyBusinesses = z.infer<typeof myBusinesses>;
+
+/** The open recovery of the account, if any (ADR 0090). */
+export const openRecovery = z.object({
+  recovery: recoveryView.nullable(),
+});
+export type OpenRecovery = z.infer<typeof openRecovery>;
