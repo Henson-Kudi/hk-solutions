@@ -88,6 +88,13 @@ export interface PasskeysOptions {
   newId: () => string;
   /** Optional: where sign-ins and changes to passkeys are recorded. */
   audit?: AccountAudit;
+  /**
+   * Optional: called once a sign-in with a strong factor has committed,
+   * with the person's id. Their open recovery is cancelled there: they
+   * evidently still have their factors (ADR 0087, ADR 0090). It must not
+   * throw: the session has started either way.
+   */
+  afterStrongSignIn?: (userId: string) => Promise<void>;
 }
 
 export interface Passkeys {
@@ -374,6 +381,7 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
       return startSession(user.id, 'passkey', input.deviceName);
     });
     if (!tokens) throw passkeyInvalid();
+    await options.afterStrongSignIn?.(tokens.userId);
     return tokens;
   };
 

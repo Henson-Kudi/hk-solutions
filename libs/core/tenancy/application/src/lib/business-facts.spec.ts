@@ -18,6 +18,7 @@ import {
   createBusinessProfiles,
   createBusinessToday,
   createBusinessNames,
+  createBusinessOwnership,
   createLocationCounts,
   type BusinessGateAdapter,
   type BusinessProfilesAdapter,
@@ -331,6 +332,27 @@ describe('the business, as the other services of core need it', () => {
       expect(
         await names().nameOf({ ...scope, businessId: 'no-such-business' }),
       ).toBeNull();
+    });
+  });
+
+  describe('whether a person owns an open business, for recovery (ADR 0090)', () => {
+    const ownership = () =>
+      createBusinessOwnership({
+        tenants: store.tenants,
+        unitOfWork: store.unitOfWork,
+      });
+
+    it('is false for a person who owns none, and true for the owner, while setting up too', async () => {
+      expect(await ownership().ownsOpenBusiness(ADA)).toBe(false);
+      const { scope } = await create();
+      expect(await ownership().ownsOpenBusiness(ADA)).toBe(true);
+      await finishSetup(scope);
+      expect(await ownership().ownsOpenBusiness(ADA)).toBe(true);
+    });
+
+    it('is the owner only, not another person', async () => {
+      await create();
+      expect(await ownership().ownsOpenBusiness(BEN)).toBe(false);
     });
   });
 

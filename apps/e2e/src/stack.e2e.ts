@@ -88,6 +88,9 @@ describe('the Compose stack (plan row 3.11)', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
+        // Not what these tests are about.
+        warn: () => undefined,
         // Off: no domain is set for them here.
         passkeyVerifier: null,
         // Not what these tests are about (ADR 0086).

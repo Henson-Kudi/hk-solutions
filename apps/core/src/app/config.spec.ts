@@ -41,6 +41,7 @@ const complete = {
   BILLING_CHARGE_VALID_DAYS: '7',
   BILLING_EXPIRY_MARGIN_HOURS: '48',
   INVITE_LINK_BASE: 'https://app.example.com/invite',
+  RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
 };
 
 const issuesOf = (
@@ -139,6 +140,7 @@ describe("core's configuration", () => {
       'IDENTITY_TOTP_KEY',
       'INTERNAL_AUTH_TRUSTED_KEYS',
       'INVITE_LINK_BASE',
+      'RECOVERY_LINK_BASE',
       'REQUEST_FINGERPRINT_KEY',
     ]);
   });
@@ -211,6 +213,21 @@ describe("core's configuration", () => {
     ]) {
       expect(keysOf({ ...complete, INVITE_LINK_BASE: value })).toEqual([
         'INVITE_LINK_BASE',
+      ]);
+    }
+  });
+
+  it('takes the page a recovery cancel link opens, to put the token after "#" (ADR 0090)', () => {
+    expect(readCoreConfig(complete).RECOVERY_LINK_BASE).toBe(
+      'https://app.example.com/recovery',
+    );
+    for (const value of [
+      'https://app.example.com/recovery#',
+      'https://app.example.com/recovery?from=mail',
+      'not a link',
+    ]) {
+      expect(keysOf({ ...complete, RECOVERY_LINK_BASE: value })).toEqual([
+        'RECOVERY_LINK_BASE',
       ]);
     }
   });

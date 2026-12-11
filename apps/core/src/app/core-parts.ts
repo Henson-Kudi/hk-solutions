@@ -57,6 +57,8 @@ export interface CoreSettings {
   appName: string;
   /** The address an invited person opens, around the invite's token (ADR 0084). */
   inviteLink: (token: string) => string;
+  /** The cancel link of a recovery notice, around its token (ADR 0090). */
+  recoveryLink: (token: string) => string;
   /** Checks passkey ceremonies, or null when passkeys are off (ADR 0085). */
   passkeyVerifier: PasskeyVerifier | null;
   /** The key core signs step-up tokens with (ADR 0086). A secret. */
@@ -95,6 +97,7 @@ export const settingsFrom = (
   // After "#": a browser never sends it to a server, so the token stays out
   // of web servers' logs and of the Referer header.
   inviteLink: (token) => `${config.INVITE_LINK_BASE}#${token}`,
+  recoveryLink: (token) => `${config.RECOVERY_LINK_BASE}#${token}`,
   // Off until the domain is set. The verifier refuses, at start, a domain
   // or origin that could not work or would be unsafe.
   passkeyVerifier:
@@ -185,6 +188,9 @@ export const createCoreParts = (
       otpSecret: settings.otpSecret,
       appName: settings.appName,
       inviteLink: settings.inviteLink,
+      recoveryLink: settings.recoveryLink,
+      // Security alerts and undelivered recovery notices (ADR 0090).
+      warn: (message, fields) => logger.warn(message, fields),
       passkeyVerifier: settings.passkeyVerifier,
       stepUp: {
         tokens: { issue: (grant) => stepUpSigner.sign(grant) },

@@ -43,7 +43,10 @@ import {
   createActionStepUp,
   createAuthenticators,
   createInvites,
+  createLogSecurityAlerts,
+  createMessengerRecoveryNotices,
   createPasskeys,
+  createRecovery,
   createSessions,
   coreStepUpSummaries,
   type AccessService,
@@ -56,6 +59,7 @@ import {
   type PasskeyVerifier,
   type Passkeys,
   type Accounts,
+  type Recovery,
   type Sessions,
 } from '@hk/core/identity/application';
 import {
@@ -74,6 +78,7 @@ import {
   PgStepUpLockoutRepository,
   PgStepUpStartRepository,
   PgPendingSignInRepository,
+  PgRecoveryRepository,
   PgUserRepository,
   createArgon2idPasswordHasher,
   createHmacOtpCodec,
@@ -107,6 +112,7 @@ import { stepUpRulesOf } from './step-up-rules';
 import {
   createBusinessGate,
   createBusinessNames,
+  createBusinessOwnership,
   createBusinessProfiles,
   createBusinessToday,
   createBusinesses,
@@ -163,6 +169,16 @@ export interface AssembleCoreOptions {
      */
     inviteLink: (token: string) => string;
     /**
+     * The address a recovery notice's cancel link opens, built around its
+     * secret token (ADR 0090). A deployment setting, never decided here.
+     */
+    recoveryLink: (token: string) => string;
+    /**
+     * Where security alerts and undelivered recovery notices are written:
+     * the service logger's warn (ADR 0090). Ids only reach it.
+     */
+    warn: (message: string, fields: Record<string, unknown>) => void;
+    /**
      * Checks passkey ceremonies for the deployment's domain, or null when
      * passkeys are off: no domain has been chosen (ADR 0085).
      */
@@ -204,6 +220,8 @@ export interface Core {
   stepUp: ActionStepUp;
   /** Identity: the authenticator app and backup codes (ADR 0087). */
   authenticators: Authenticators;
+  /** Identity: getting an account back without its strong factors (ADR 0090). */
+  recovery: Recovery;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -279,23 +297,41 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     appName: options.identity.appName,
   };
+  const authenticatorRows = new PgAuthenticatorRepository(tables);
+  const backupCodeRows = new PgBackupCodeRepository(tables);
   // Before accounts and sessions: a person with one signs in, and resets
   // their password, in two steps (ADR 0087, ADR 0088).
   const authenticators = createAuthenticators({
     ...identityParts,
-    authenticators: new PgAuthenticatorRepository(tables),
-    backupCodes: new PgBackupCodeRepository(tables),
+    authenticators: authenticatorRows,
+    backupCodes: backupCodeRows,
     totp: createTotpEngine(),
     secretBox: options.identity.authenticatorSecrets,
     makeBackupCode: secureBackupCodeMaker,
   });
   const accounts = createAccounts({ ...identityParts, authenticators });
   const tokenCodec = createNodeTokenCodec();
+  // A sign-in with a strong factor cancels an open recovery (ADR 0090).
+  // Recovery is made after tenancy, which it asks about owners, so it is
+  // looked up when a sign-in happens. A failure is written down, never
+  // thrown: the session has started either way.
+  let recoveryOnceMade: Recovery | null = null;
+  const afterStrongSignIn = async (userId: string): Promise<void> => {
+    try {
+      await recoveryOnceMade?.cancelRecoveryOnSignIn({ userId });
+    } catch (error) {
+      options.identity.warn('recovery not cancelled after a strong sign-in', {
+        userId,
+        err: error,
+      });
+    }
+  };
   const sessions = createSessions({
     ...identityParts,
     tokenCodec,
     pendingSignIns: new PgPendingSignInRepository(tables),
     authenticators,
+    afterStrongSignIn,
   });
   const { passkeyVerifier } = options.identity;
   const passkeyRows = new PgPasskeyRepository(tables);
@@ -306,6 +342,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
         passkeyChallenges: new PgPasskeyChallengeRepository(tables),
         verifier: passkeyVerifier,
         tokenCodec,
+        afterStrongSignIn,
       })
     : null;
   const memberships = new PgMembershipRepository(tables);
@@ -373,6 +410,31 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
   });
   const gate = createBusinessGate({ businesses: businessRows, branches });
+
+  // Tier 2 recovery (ADR 0087, ADR 0090): tenancy says who owns an open
+  // business, and the messenger tells every phone number and email.
+  const { warn } = options.identity;
+  const recovery = createRecovery({
+    ...identityParts,
+    recoveries: new PgRecoveryRepository(tables),
+    authenticators: authenticatorRows,
+    backupCodes: backupCodeRows,
+    passkeys: passkeyRows,
+    tokenCodec,
+    ownership: createBusinessOwnership({
+      tenants: new PgTenantRepository(tables),
+      unitOfWork: tenancyUnitOfWork,
+    }),
+    notices: createMessengerRecoveryNotices({
+      messenger: identityParts.messenger,
+      appName: options.identity.appName,
+      cancelLink: options.identity.recoveryLink,
+      onUndelivered: (undelivered) =>
+        warn('recovery notice not delivered', { ...undelivered }),
+    }),
+    alerts: createLogSecurityAlerts(warn),
+  });
+  recoveryOnceMade = recovery;
   const business = createBusinessProfiles({ businesses: businessRows, packs });
   // Today is each business's own, in its time zone (ADR 0059).
   const today = createBusinessToday({ businesses: businessRows, clock });
@@ -456,6 +518,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     passkeys,
     stepUp,
     authenticators,
+    recovery,
     businesses,
     locations,
     chart,

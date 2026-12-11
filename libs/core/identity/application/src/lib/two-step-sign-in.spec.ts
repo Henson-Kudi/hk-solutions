@@ -66,6 +66,8 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
   let accounts: Accounts;
   let sessions: Sessions;
   let userId: string;
+  /** Whom the strong-sign-in hook was called for (ADR 0090). */
+  let strongSignIns: string[];
 
   const wait = (seconds: number): void => clock.advance(seconds * 1000);
   const lastCode = (): string =>
@@ -108,6 +110,7 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
 
   beforeEach(async () => {
     store = createInMemoryIdentityStore();
+    strongSignIns = [];
     clock = new FixedClock(START);
     otpCodec = createTestOtpCodec();
     tokenCodec = createTestTokenCodec();
@@ -145,6 +148,9 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
       audit,
       pendingSignIns: store.pendingSignIns,
       authenticators,
+      afterStrongSignIn: async (id: string) => {
+        strongSignIns.push(id);
+      },
     };
     accounts = createAccounts(shared);
     sessions = createSessions({ ...shared, tokenCodec });
@@ -165,6 +171,8 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
         secondStep: null,
       });
       expect(store.pendingSignIns.all()).toEqual([]);
+      // A password alone is not a strong factor: a recovery stays open.
+      expect(strongSignIns).toEqual([]);
     });
   });
 
@@ -207,6 +215,8 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
         action: 'login',
         details: { method: 'password', secondStep: 'authenticator' },
       });
+      // The app is a strong factor: an open recovery is cancelled.
+      expect(strongSignIns).toEqual([userId]);
     });
 
     it('starts the session with a backup code, which then no longer works', async () => {

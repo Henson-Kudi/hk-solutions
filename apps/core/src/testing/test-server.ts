@@ -113,6 +113,7 @@ export const startTestServer = async (
     otpSecret: randomBytes(32),
     appName: 'HK',
     inviteLink: (token) => `https://app.example.com/invite#${token}`,
+    recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
     // Stands in for WebAuthn: the real verifier is tested in its own lib.
     passkeyVerifier: createFakePasskeyVerifier(),
     stepUpSigningKey: stepUpKeys.privateJwk,

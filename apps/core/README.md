@@ -28,7 +28,7 @@ REQUEST_FINGERPRINT_KEY=$(node -e "console.log(require('crypto').randomBytes(32)
 BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
 BILLING_EXPIRY_MARGIN_HOURS=48 \
 SMTP_URL=smtp://127.0.0.1:11025 SMTP_REQUIRE_TLS=false EMAIL_FROM='HK <no-reply@hk.localhost>' \
-INVITE_LINK_BASE=http://hk.localhost/invite \
+INVITE_LINK_BASE=http://hk.localhost/invite RECOVERY_LINK_BASE=http://hk.localhost/recovery \
   pnpm nx run core:serve
 ```
 
@@ -53,6 +53,7 @@ The email it sends, codes among them, shows in Mailpit at http://127.0.0.1:18025
 | `EMAIL_FROM`                     | Who email is from, `HK <no-reply@example.com>`. Needed with `SMTP_URL`.                                                                                                                                                                                                                                                                  |
 | `SMTP_REQUIRE_TLS`               | Refuse to send unencrypted. `true` by default; only a local catcher (Mailpit) sets `false`.                                                                                                                                                                                                                                              |
 | `INVITE_LINK_BASE`               | The page an invite link opens, such as `https://app.example.com/invite`; the token follows after `#` (ADR 0084). No default.                                                                                                                                                                                                             |
+| `RECOVERY_LINK_BASE`             | The page a recovery notice's cancel link opens, such as `https://app.example.com/recovery`; the token follows after `#` (ADR 0090). No default.                                                                                                                                                                                          |
 | `PASSKEY_RP_ID`                  | The domain passkeys belong to, such as `example.com`: the registrable domain, so its subdomains share them. **One-way**: changing it means every passkey is registered again. Unset: passkeys are off, and their routes answer 404 `IDENTITY_PASSKEYS_OFF` (ADR 0085).                                                                   |
 | `PASSKEY_ORIGINS`                | Where a passkey answer may come from, comma-separated: `https://app.example.com`, `android:apk-key-hash:...`. Each the domain or under it. Needed with `PASSKEY_RP_ID`.                                                                                                                                                                  |
 | `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                                                                                                                                                                                                                                                                |

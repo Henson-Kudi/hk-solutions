@@ -35,6 +35,17 @@ export const CORE_AUTH_ROUTES = {
   passkeySignInOptions: '/auth/sign-in/passkey-options',
   /** Signs in with the device's answer to them. */
   signInWithPasskey: '/auth/sign-in/passkey',
+  /**
+   * Tier 2 recovery (ADR 0087, ADR 0090), for a person who lost every
+   * passkey and their authenticator: a code, to start or to complete.
+   */
+  requestRecoveryCode: '/auth/recovery/code',
+  /** Starts a recovery with the code: the wait begins. */
+  startRecovery: '/auth/recovery',
+  /** Completes it after the wait, with a fresh code. */
+  completeRecovery: '/auth/recovery/complete',
+  /** Cancels it with the token from a notice's link. */
+  cancelRecovery: '/auth/recovery/cancel',
 } as const;
 
 /** Where a code may be sent. */
@@ -222,6 +233,35 @@ export const signInResult = z.discriminatedUnion('outcome', [
 ]);
 export type SignInResult = z.infer<typeof signInResult>;
 
+/** A recovery code, with the phone number or email it was sent to. */
+export const recoveryCodeRequest = z.strictObject({ identifier, code });
+export type RecoveryCodeRequest = z.infer<typeof recoveryCodeRequest>;
+
+/** The token of a recovery notice's cancel link, from after its "#". */
+export const cancelRecoveryRequest = z.strictObject({
+  token: z.string().min(1).max(512),
+});
+export type CancelRecoveryRequest = z.infer<typeof cancelRecoveryRequest>;
+
+/** A recovery under way (ADR 0090). */
+export const recoveryView = z.object({
+  recoveryId: z.uuid(),
+  /** ISO 8601. It can be completed from then. */
+  readyAt: z.string(),
+  /** ISO 8601. It can no longer be completed from then. */
+  expiresAt: z.string(),
+});
+export type RecoveryView = z.infer<typeof recoveryView>;
+
+/**
+ * A recovery completed: the authenticator, the backup codes and this many
+ * passkeys were removed, and every session ended. The person signs in again.
+ */
+export const recoveryCompleted = z.object({
+  removedPasskeys: z.number().int().min(0),
+});
+export type RecoveryCompleted = z.infer<typeof recoveryCompleted>;
+
 /**
  * The refusals that mean "wait, then try again". They are answered 429,
  * with the seconds to wait in a Retry-After header (ADR 0080).
@@ -234,4 +274,6 @@ export const WAIT_REFUSALS = [
   'IDENTITY_INVITE_RESEND_TOO_SOON',
   // Too many wrong answers to step-ups (ADR 0086).
   'IDENTITY_STEP_UP_LOCKED',
+  // A recovery started again within a day of a cancel (ADR 0090).
+  'IDENTITY_RECOVERY_BLOCKED',
 ] as const;
