@@ -490,6 +490,7 @@ describeWithPostgres('signing up and signing in', () => {
         userId: newId(),
         tenantId: newId(),
         businessId: newId(),
+        sessionId: newId(),
         permissions: [GATEWAY_FORWARD_SCOPE],
       });
       const person = await server.gateway.personToken({

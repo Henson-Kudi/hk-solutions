@@ -1,6 +1,6 @@
 # ADR 0086: Step-up for sensitive actions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Decided by:** Henson (the design, and every hardening point below, on 2026-12-11)
 - **Relates to:** ADR 0017 (sessions and the password lockout), ADR 0018 and ADR 0085 (passkeys),
@@ -86,7 +86,9 @@ idempotency fails at start.
 In this order (Henson, 2026-12-11):
 
 1. **A passkey.** It cannot be phished, and the device checks the person. The challenge is new,
-   lists only the person's own passkeys, and is stored with what it is for.
+   lists only the person's own passkeys, and is kept in the step-up's own row, not with the
+   sign-in challenges: it is used up with the start, and a sign-in challenge cannot be used for
+   it. One wrong passkey answer ends the start.
 2. **A code from an authenticator app (TOTP).** Not built yet; ADR 0087 decides it, with account
    recovery.
 3. **The password and a code** sent to a verified phone number or email.
@@ -104,7 +106,15 @@ whether passwords stay.
 - A start lives five minutes; a token two.
 - Five wrong answers to one start end it. Wrong answers are also counted for the person, with the
   lockout function of ADR 0017: five in fifteen minutes lock step-up for fifteen.
-- At most a few starts waiting per person (five), so nobody fills the table.
+- At most a few starts waiting per person (five), so nobody fills the table: a sixth ends the
+  oldest.
+- A start that sends a code counts against the same limit as every other code (three in ten
+  minutes). A code that cannot be sent leaves no start behind.
+- The answer is counted, in a transaction that commits, before the proof is looked at; the row
+  is locked while it is counted, so answers sent together each take a place. The proof itself is
+  checked outside any transaction. The password and the code are both checked, whichever is
+  wrong, so the time taken does not tell which.
+- Two right answers sent together: only the one that removes the start gets a token.
 
 ### A route declares it; it does not build it
 
@@ -121,9 +131,10 @@ whether passwords stay.
   route, the request's schema, what the summary says, and its rules. A service refuses to start
   if a route names a type that is not registered, or is registered for another route. A typo is
   a failed start, not a silent skip.
-- A tripwire test, as for idempotency, lists every route declared for step-up, and checks each
-  refuses without a token, with a token for another payload, another key, another session, or
-  another action, and with an expired one.
+- The same check at start lists the routes declared for step-up that are not `@Idempotent`, and
+  the registered actions no route declares. The guard's refusals (no token, another payload,
+  key, session, business or action, an expired or forged token) are tested once in
+  `@hk/platform/internal-auth`, and over HTTP on a real route in core.
 - The permission is still checked when the action runs. A step-up adds to permissions; it never
   replaces one.
 - The token travels in a header, never in an address, and is never logged.
@@ -141,19 +152,28 @@ lockouts, offline use) stand.
 
 ### Audit
 
-Starting, proving (right and wrong), lockouts and the token's use are written to the audit chain:
-the business's for a business action, the account's for an account action. The action's own
-record names the step-up it used. Neither a token, a code nor a password is ever written.
+Starting (`create`), a right answer (`approve`) and a wrong one (`reject`, with how many answers
+the start has had) are written to the account's audit chain, entity `core.step_up`, with the
+action and the factor. The first actions are on the account, so the account's chain is where
+they belong. When the first business action is registered, its steps go to the business's chain
+as well, and the action's own record names the step-up it used. Neither a token, a code nor a
+password is ever written.
 
 ## Consequences
 
 - Changes on Henson's line-by-line list: `@hk/platform/internal-auth` (the user token's
-  `sessionId`, the step-up token and its guard) and a migration for the step-up starts table.
+  `sessionId`, the step-up token and its guard, the check at start) and core's migration
+  `0007_add_step_up_tables` (`step_up_starts`, `step_up_lockouts`). The worker clears starts a day
+  after they expire, as it does codes.
+- Core signs with a key of its own, `IDENTITY_STEP_UP_SIGNING_KEY`, not the gateway's, and checks
+  its own routes with the public half. Every other service that has step-up actions is given
+  that public half.
 - The gateway puts the session's id in the user token, and passes `Step-Up-Token` on.
-- Every service that has step-up actions trusts core's key for step-up tokens.
-- The first actions to need it are core's own: changing a member's role, removing a member, and
-  changing the phone number or email of an account. Each product proposes its own in its plan
-  row; Henson decides the list.
+- The first actions are adding and removing a passkey (`core.passkeys.add`,
+  `core.passkeys.remove`): a stolen session must not leave a way back in. ADR 0087 adds the
+  other account-security actions. Changing a member's role, removing a member, and changing the
+  phone number or email of an account come with their routes. Each product proposes its own in
+  its plan row; Henson decides the list.
 - Step-up needs the server. An action a device takes offline cannot use it; the approval PIN is
   the offline answer.
 - Clients show core's summary before asking for a passkey or code.

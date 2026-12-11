@@ -95,10 +95,11 @@ export const startTestServer = async (
     `grant select on ${schema.name}.__migrations to ${schema.name}_app`,
   );
 
-  const [gatewayKeys, salesKeys, impostorKeys] = await Promise.all([
+  const [gatewayKeys, salesKeys, impostorKeys, stepUpKeys] = await Promise.all([
     generateEs256KeyPair('gateway-spec'),
     generateEs256KeyPair('sales-spec'),
     generateEs256KeyPair('gateway-spec'),
+    generateEs256KeyPair('step-up-spec'),
   ]);
 
   const memory = createMemoryLogger();
@@ -112,6 +113,7 @@ export const startTestServer = async (
     inviteLink: (token) => `https://app.example.com/invite#${token}`,
     // Stands in for WebAuthn: the real verifier is tested in its own lib.
     passkeyVerifier: createFakePasskeyVerifier(),
+    stepUpSigningKey: stepUpKeys.privateJwk,
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],

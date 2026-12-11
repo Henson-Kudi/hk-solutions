@@ -140,6 +140,22 @@ export const IDENTITY_ERRORS = {
   STEP_UP_NOT_ALLOWED: 'IDENTITY_STEP_UP_NOT_ALLOWED',
   /** The device did not give a usable id. */
   DEVICE_INVALID: 'IDENTITY_DEVICE_INVALID',
+
+  // Step-up for sensitive actions (ADR 0086).
+  /** No action of that name needs a step-up. */
+  STEP_UP_ACTION_UNKNOWN: 'IDENTITY_STEP_UP_ACTION_UNKNOWN',
+  /** The request does not fit the action, or names a business it should not. */
+  STEP_UP_REQUEST_INVALID: 'IDENTITY_STEP_UP_REQUEST_INVALID',
+  /** The person may not take this action there. */
+  STEP_UP_FORBIDDEN: 'IDENTITY_STEP_UP_FORBIDDEN',
+  /** The step-up is not there to prove: expired, ended, or another session's. */
+  STEP_UP_EXPIRED: 'IDENTITY_STEP_UP_EXPIRED',
+  /** Proved with another factor than the one asked for. Not counted. */
+  STEP_UP_FACTOR_MISMATCH: 'IDENTITY_STEP_UP_FACTOR_MISMATCH',
+  /** The proof is wrong. Details carry how many answers are left. */
+  STEP_UP_PROOF_INVALID: 'IDENTITY_STEP_UP_PROOF_INVALID',
+  /** Too many wrong answers: step-up is locked a while. 429. */
+  STEP_UP_LOCKED: 'IDENTITY_STEP_UP_LOCKED',
 } as const;
 
 export type IdentityErrorCode =

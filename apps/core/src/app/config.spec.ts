@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { ConfigError } from '@hk/platform/config';
 import { readCoreConfig, secretBytes } from './config';
 
@@ -14,10 +14,19 @@ const KEY = {
   y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
 };
 
+/** A step-up signing key made for this run (ADR 0086). It may not show in an error either. */
+const STEP_UP_KEY = JSON.stringify({
+  ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+    format: 'jwk',
+  }),
+  kid: 'step-up-1',
+});
+
 const complete = {
   DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
   IDENTITY_OTP_SECRET: SECRET,
   INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
+  IDENTITY_STEP_UP_SIGNING_KEY: STEP_UP_KEY,
   BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
@@ -35,6 +44,7 @@ const issuesOf = (
     const text = `${(error as ConfigError).message} ${JSON.stringify((error as ConfigError).issues)}`;
     expect(text).not.toContain(PASSWORD);
     expect(text).not.toContain(SECRET);
+    expect(text).not.toContain(JSON.parse(STEP_UP_KEY).d);
     return (error as ConfigError).issues;
   }
   throw new Error('The configuration was accepted.');
@@ -115,9 +125,30 @@ describe("core's configuration", () => {
       'BILLING_RENEWAL_LEAD_DAYS',
       'DATABASE_URL',
       'IDENTITY_OTP_SECRET',
+      'IDENTITY_STEP_UP_SIGNING_KEY',
       'INTERNAL_AUTH_TRUSTED_KEYS',
       'INVITE_LINK_BASE',
     ]);
+  });
+
+  it('takes a private P-256 key to sign step-up tokens with, and nothing less (ADR 0086)', () => {
+    expect(readCoreConfig(complete).IDENTITY_STEP_UP_SIGNING_KEY).toEqual(
+      JSON.parse(STEP_UP_KEY),
+    );
+    const publicHalf = { ...JSON.parse(STEP_UP_KEY), d: undefined };
+    for (const value of [
+      'not json',
+      JSON.stringify(publicHalf),
+      JSON.stringify({ ...JSON.parse(STEP_UP_KEY), kid: undefined }),
+      JSON.stringify({ ...JSON.parse(STEP_UP_KEY), crv: 'P-384' }),
+    ]) {
+      // The setting, or the part of it that is wrong: "….d".
+      expect(
+        keysOf({ ...complete, IDENTITY_STEP_UP_SIGNING_KEY: value }).map(
+          (key) => key.split('.')[0],
+        ),
+      ).toEqual(['IDENTITY_STEP_UP_SIGNING_KEY']);
+    }
   });
 
   it('takes the page an invite link opens, to put the token after "#" (ADR 0084)', () => {

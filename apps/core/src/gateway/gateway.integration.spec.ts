@@ -280,6 +280,7 @@ describeWithPostgres('what the gateway asks core', () => {
         userId: newId(),
         tenantId: newId(),
         businessId: newId(),
+        sessionId: newId(),
         permissions: ['accounts:view', GATEWAY_SCOPES.authenticateSession],
       });
 

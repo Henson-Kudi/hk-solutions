@@ -73,6 +73,25 @@ describeWithPostgres("clearing identity's tables", () => {
     return id;
   };
 
+  const addStepUp = async (expiresAt: Date): Promise<string> => {
+    const id = randomUUID();
+    await schema.admin.query(
+      `insert into ${at('step_up_starts')}
+         (id, user_id, session_id, action, service, request_hash,
+          idempotency_key, factor, code_hash, answers, created_at, expires_at)
+       values ($1, $2, $3, 'core.passkeys.remove', 'core', 'hash', 'key-1',
+               'code', 'hash', 0, $4, $5)`,
+      [
+        id,
+        userId,
+        randomUUID(),
+        new Date(expiresAt.getTime() - 5 * MINUTE),
+        expiresAt,
+      ],
+    );
+    return id;
+  };
+
   const addChallenge = async (expiresAt: Date): Promise<string> => {
     const id = randomUUID();
     await schema.admin.query(
@@ -165,12 +184,13 @@ describeWithPostgres("clearing identity's tables", () => {
     expect(Object.keys(jobsOf())).toEqual([
       'expired one-time codes',
       'expired passkey challenges',
+      'expired step-ups',
       'replaced token pairs',
       'signed-out sessions',
       'unused sessions',
     ]);
     expect(Object.values(jobsOf()).map((job) => job.batchSize)).toEqual([
-      1000, 1000, 1000, 100, 100,
+      1000, 1000, 1000, 1000, 100, 100,
     ]);
   });
 
@@ -201,6 +221,20 @@ describeWithPostgres("clearing identity's tables", () => {
 
       expect(deleted).toBe(2);
       expect(await idsIn('passkey_challenges')).toEqual([recent, live].sort());
+    });
+  });
+
+  describe('step-ups', () => {
+    it('deletes a step-up nobody finished a day after it expired, and keeps the rest', async () => {
+      await addStepUp(ago(DAY + SECOND));
+      await addStepUp(ago(DAY));
+      const recent = await addStepUp(ago(DAY - SECOND));
+      const live = await addStepUp(ahead(MINUTE));
+
+      const deleted = await jobsOf()['expired step-ups']?.purge();
+
+      expect(deleted).toBe(2);
+      expect(await idsIn('step_up_starts')).toEqual([recent, live].sort());
     });
   });
 

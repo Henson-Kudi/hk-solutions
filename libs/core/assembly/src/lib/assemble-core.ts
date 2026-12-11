@@ -40,10 +40,15 @@ import {
   createAccessAudit,
   createAccountAudit,
   createAccounts,
+  createActionStepUp,
   createInvites,
   createPasskeys,
   createSessions,
+  coreStepUpSummaries,
   type AccessService,
+  type ActionStepUp,
+  type RequestFingerprint,
+  type StepUpTokenIssuer,
   type InvitesService,
   type PasskeyVerifier,
   type Passkeys,
@@ -61,6 +66,8 @@ import {
   PgPasswordAttemptsRepository,
   PgRoleRepository,
   PgSessionRepository,
+  PgStepUpLockoutRepository,
+  PgStepUpStartRepository,
   PgUserRepository,
   createArgon2idPasswordHasher,
   createHmacOtpCodec,
@@ -84,7 +91,9 @@ import {
   type OnboardingService,
 } from '@hk/core/onboarding/application';
 import type { CoreTables } from '@hk/core/schema';
+import { CORE_STEP_UP_ACTIONS } from '@hk/contracts/core-api';
 import { assembleBilling } from './assemble-billing';
+import { stepUpRulesOf } from './step-up-rules';
 import {
   createBusinessGate,
   createBusinessNames,
@@ -104,7 +113,7 @@ import {
 } from '@hk/core/tenancy/infra-pg';
 import type { PackRegistry } from '@hk/country-packs/kernel';
 import { requireTenantContext, type Database } from '@hk/platform/db';
-import type { Clock } from '@hk/platform/universal';
+import { isDomainError, type Clock } from '@hk/platform/universal';
 
 /**
  * Core, put together for a server (ADR 0057, ADR 0064).
@@ -148,6 +157,16 @@ export interface AssembleCoreOptions {
      * passkeys are off: no domain has been chosen (ADR 0085).
      */
     passkeyVerifier: PasskeyVerifier | null;
+    /** Step-up for sensitive actions (ADR 0086). */
+    stepUp: {
+      /** Signs the tokens an action's route checks. */
+      tokens: StepUpTokenIssuer;
+      /**
+       * The fingerprint of a request, exactly as the routes take it: the
+       * idempotency layer's.
+       */
+      fingerprint: RequestFingerprint;
+    };
   };
   /** How messages leave: one sender per channel the deployment has. */
   senders: MessengerOptions;
@@ -166,6 +185,8 @@ export interface Core {
   invites: InvitesService;
   /** Identity: passkeys, or null when the deployment has them off. */
   passkeys: Passkeys | null;
+  /** Identity: proving it is you before a sensitive action (ADR 0086). */
+  stepUp: ActionStepUp;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -245,10 +266,11 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   const tokenCodec = createNodeTokenCodec();
   const sessions = createSessions({ ...identityParts, tokenCodec });
   const { passkeyVerifier } = options.identity;
+  const passkeyRows = new PgPasskeyRepository(tables);
   const passkeys = passkeyVerifier
     ? createPasskeys({
         ...identityParts,
-        passkeys: new PgPasskeyRepository(tables),
+        passkeys: passkeyRows,
         passkeyChallenges: new PgPasskeyChallengeRepository(tables),
         verifier: passkeyVerifier,
         tokenCodec,
@@ -269,6 +291,30 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
   };
   const access = createAccess(accessParts);
+
+  const stepUp = createActionStepUp({
+    ...identityParts,
+    starts: new PgStepUpStartRepository(tables),
+    lockouts: new PgStepUpLockoutRepository(tables),
+    passkeys,
+    fingerprint: options.identity.stepUp.fingerprint,
+    tokens: options.identity.stepUp.tokens,
+    rules: stepUpRulesOf(
+      CORE_STEP_UP_ACTIONS,
+      coreStepUpSummaries({
+        passkeys: passkeyRows,
+        unitOfWork: identityParts.unitOfWork,
+      }),
+    ),
+    permissionsIn: async ({ userId, businessId }) => {
+      try {
+        return (await access.authorize({ userId, businessId })).permissions;
+      } catch (error) {
+        if (isDomainError(error)) return null;
+        throw error;
+      }
+    },
+  });
 
   // Tenancy, and what it answers the others.
   const businessRows = new PgBusinessRepository(tables);
@@ -375,6 +421,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     access,
     invites,
     passkeys,
+    stepUp,
     businesses,
     locations,
     chart,

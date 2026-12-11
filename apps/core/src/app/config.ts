@@ -56,6 +56,35 @@ const trustedKeys = (): z.ZodType<Record<string, PublicJwk[]>, string> =>
       ),
     ) as unknown as z.ZodType<Record<string, PublicJwk[]>, string>;
 
+/**
+ * A private P-256 key as a JWK with a kid. Never logged: a config error
+ * names the setting, not its value.
+ */
+const signingKey = (): z.ZodType<Record<string, unknown>, string> =>
+  z
+    .string()
+    .transform((text, context): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.addIssue({ code: 'custom', message: 'must be JSON' });
+        return z.NEVER;
+      }
+    })
+    .pipe(
+      z.looseObject(
+        {
+          kty: z.literal('EC'),
+          crv: z.literal('P-256'),
+          kid: z.string().min(1),
+          d: z.string().min(1),
+          x: z.string().min(1),
+          y: z.string().min(1),
+        },
+        'must be a private P-256 key as a JWK, with a kid',
+      ),
+    ) as unknown as z.ZodType<Record<string, unknown>, string>;
+
 const days = (): z.ZodType<number, string> => env.integer({ min: 0, max: 366 });
 
 const schema = z
@@ -69,6 +98,12 @@ const schema = z
     APP_NAME: env.text().default('HK'),
     /** Whose tokens core accepts. Public keys only. */
     INTERNAL_AUTH_TRUSTED_KEYS: trustedKeys(),
+    /**
+     * The key core signs step-up tokens with (ADR 0086). A key of its own,
+     * not the gateway's. Core checks the tokens with its public half; a
+     * service that runs a step-up action is given that half.
+     */
+    IDENTITY_STEP_UP_SIGNING_KEY: signingKey(),
     /**
      * HK's own billing settings, in whole days. They have no default: what a
      * customer is charged and when is decided, not assumed.

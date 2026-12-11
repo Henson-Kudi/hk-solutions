@@ -18,6 +18,11 @@ export const IDENTITY_RETENTION = {
   /** A passkey challenge, after it expires. */
   passkeyChallengeSecondsAfterExpiry: DAY_SECONDS,
   /**
+   * A step-up nobody finished, after it expires (ADR 0086). Kept as long as
+   * a code: the limit on codes sent counts the starts that sent one.
+   */
+  stepUpStartSecondsAfterExpiry: DAY_SECONDS,
+  /**
    * A replaced token pair, after its refresh token's lifetime ends. Until
    * then, its refresh token coming back ends the session as stolen; after,
    * it is refused as unknown and the session goes on.

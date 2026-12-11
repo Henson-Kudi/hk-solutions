@@ -1,3 +1,4 @@
+import { testStepUpSigning } from '@hk/core/identity/application';
 import { randomBytes } from 'node:crypto';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import {
@@ -69,6 +70,8 @@ describeWithPostgres('what a deployment decides', () => {
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
         // Off: no domain is set for them here.
         passkeyVerifier: null,
+        // Not what these tests are about (ADR 0086).
+        stepUp: testStepUpSigning,
         ...settings,
       },
       senders: { sms, email: createFakeEmailSender(clock) },

@@ -11,7 +11,15 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { IDEMPOTENCY_KEY_HEADER, hashRequest } from '@hk/platform/idempotency';
 import type { Principal } from './principal';
+import {
+  STEP_UP_ERRORS,
+  STEP_UP_TOKEN_HEADER,
+  StepUpError,
+  type StepUpAction,
+  type StepUpVerifier,
+} from './step-up';
 import { TokenError, type TokenVerifier } from './tokens';
 
 /** What the middleware learned about the request. Read by the guard and by @CurrentPrincipal(). */
@@ -20,8 +28,23 @@ type AuthState =
   | { status: 'authenticated'; principal: Principal }
   | { status: 'rejected'; error: TokenError };
 
+/** How the guard checks step-up tokens (ADR 0086), when the service has any. */
+export interface StepUpChecking {
+  verifier: StepUpVerifier;
+  /** The registered actions; those of other services are ignored. */
+  actions: readonly StepUpAction[];
+}
+
 interface AuthenticatedRequest extends IncomingMessage {
   hkAuth?: AuthState;
+  hkStepUp?: StepUpChecking;
+  hkLogger?: Logger;
+  // As Express fills them in.
+  params?: Record<string, unknown>;
+  query?: unknown;
+  body?: unknown;
+  baseUrl?: string;
+  route?: { path?: unknown };
 }
 
 type Next = (error?: unknown) => void;
@@ -31,6 +54,11 @@ const BEARER = /^Bearer ([A-Za-z0-9._~+/-]+=*)$/;
 export interface InternalAuthOptions {
   verifier: TokenVerifier;
   logger: Logger;
+  /**
+   * Checks step-up tokens for routes marked @RequireStepUp (ADR 0086).
+   * Without it, such a route is answered 500 and does not run.
+   */
+  stepUp?: StepUpChecking;
 }
 
 /**
@@ -58,6 +86,8 @@ export const internalAuth = (options: InternalAuthOptions) => {
     _response: ServerResponse,
     next: Next,
   ) => {
+    if (options.stepUp) request.hkStepUp = options.stepUp;
+    request.hkLogger = logger;
     const header = request.headers.authorization;
     if (header === undefined) {
       request.hkAuth = { status: 'anonymous' };
@@ -115,6 +145,7 @@ export const PUBLIC_METADATA = 'hk:public';
 export const REQUIRED_SCOPES_METADATA = 'hk:required-scopes';
 export const REQUIRED_PERMISSIONS_METADATA = 'hk:required-permissions';
 export const REQUIRED_PERSON_METADATA = 'hk:required-person';
+export const REQUIRED_STEP_UP_METADATA = 'hk:required-step-up';
 
 /**
  * Marks a handler, or a whole controller, that needs no token: health
@@ -150,6 +181,111 @@ export const RequirePerson = (): MethodDecorator & ClassDecorator =>
   SetMetadata(REQUIRED_PERSON_METADATA, true);
 
 /**
+ * The handler runs a sensitive action: the request must carry a step-up
+ * token for it (ADR 0086), checked against the person, the session, the
+ * business, the action, the request and its Idempotency-Key. The action is
+ * registered in the contracts for this route; the handler must also be
+ * @Idempotent, which is what makes the token single-use.
+ *
+ *   @RequireStepUp('core.passkeys.remove')
+ *   @Idempotent({ transactions: 'own' })
+ */
+export const RequireStepUp = (action: string): MethodDecorator =>
+  SetMetadata(REQUIRED_STEP_UP_METADATA, action);
+
+/** The route pattern of a request, as the idempotency layer names it. */
+const routeOf = (request: AuthenticatedRequest): string =>
+  `${request.baseUrl ?? ''}${
+    typeof request.route?.path === 'string' ? request.route.path : ''
+  }`;
+
+const headerOf = (
+  request: AuthenticatedRequest,
+  name: string,
+): string | undefined => {
+  const value = request.headers[name.toLowerCase()];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
+ * Checks the step-up token of a request to a route marked @RequireStepUp.
+ * Throws the refusal; returns when the token is for exactly this request.
+ */
+const checkStepUp = async (
+  request: AuthenticatedRequest,
+  principal: Principal,
+  action: string,
+): Promise<void> => {
+  const checking = request.hkStepUp;
+  if (!checking) {
+    throw new AppError(
+      STEP_UP_ERRORS.NOT_INSTALLED,
+      500,
+      'This route needs a step-up, and this service cannot check one.',
+    );
+  }
+  const method = (request.method ?? '').toUpperCase();
+  const route = routeOf(request);
+  const registered = checking.actions.find(
+    (entry) =>
+      entry.action === action && entry.service === checking.verifier.audience,
+  );
+  if (
+    !registered ||
+    registered.method !== method ||
+    registered.route !== route
+  ) {
+    throw new AppError(
+      STEP_UP_ERRORS.NOT_REGISTERED,
+      500,
+      'This route names a step-up action that is not registered for it.',
+    );
+  }
+  // A service acts for nobody: a step-up is a person's.
+  if (principal.kind === 'service') throw permissionDenied();
+
+  const token = headerOf(request, STEP_UP_TOKEN_HEADER);
+  if (token === undefined) {
+    throw new AppError(
+      STEP_UP_ERRORS.REQUIRED,
+      403,
+      'Confirm this action first.',
+      { details: { action } },
+    );
+  }
+  try {
+    const grant = await checking.verifier.verify(token);
+    const requestHash = hashRequest(`${method} ${route}`, {
+      params: request.params ?? {},
+      query: request.query ?? {},
+      body: request.body ?? null,
+    });
+    const businessId = principal.kind === 'user' ? principal.businessId : null;
+    if (
+      grant.userId !== principal.userId ||
+      grant.sessionId !== principal.sessionId ||
+      grant.businessId !== businessId ||
+      grant.action !== action ||
+      grant.idempotencyKey !== headerOf(request, IDEMPOTENCY_KEY_HEADER) ||
+      grant.requestHash !== requestHash
+    ) {
+      throw new StepUpError('mismatch');
+    }
+  } catch (error) {
+    const refusal =
+      error instanceof StepUpError
+        ? error
+        : new StepUpError('malformed', error);
+    // Why goes to the log, never to the caller; the token never goes anywhere.
+    request.hkLogger?.warn('step-up token refused', {
+      reason: refusal.reason,
+      action,
+    });
+    throw refusal;
+  }
+};
+
+/**
  * Decides whether the request may reach its handler. Install it for the
  * whole app:
  *
@@ -163,13 +299,15 @@ export const RequirePerson = (): MethodDecorator & ClassDecorator =>
  * - @RequirePermission and the caller is a service, or lacks a permission: 403
  * - @RequirePerson and the caller is not a person: 403
  * - a person on any route not marked @RequirePerson: 403
+ * - @RequireStepUp and no step-up token: 403 STEP_UP_REQUIRED; a token not
+ *   for this very request: 403 STEP_UP_INVALID (ADR 0086)
  */
 @Injectable()
 export class InternalAuthGuard implements CanActivate {
   // By token, not by type: see findImplicitInjections in @hk/platform/nest.
   constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== 'http') {
       return true;
     }
@@ -230,6 +368,17 @@ export class InternalAuthGuard implements CanActivate {
       ) {
         throw permissionDenied();
       }
+    }
+    const stepUp = this.reflector.get<string | undefined>(
+      REQUIRED_STEP_UP_METADATA,
+      context.getHandler(),
+    );
+    if (stepUp !== undefined) {
+      await checkStepUp(
+        context.switchToHttp().getRequest<AuthenticatedRequest>(),
+        principal,
+        stepUp,
+      );
     }
     return true;
   }

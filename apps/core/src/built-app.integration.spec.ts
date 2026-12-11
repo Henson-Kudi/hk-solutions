@@ -184,11 +184,13 @@ describeWithPostgres('the built server on PostgreSQL', () => {
     });
     const { publicJwk, privateJwk } =
       await generateEs256KeyPair('gateway-spec');
+    const stepUpKeys = await generateEs256KeyPair('step-up-spec');
     gateway = createTokenSigner({ issuer: 'gateway', privateJwk });
     environment = {
       DATABASE_URL: scratch.url,
       IDENTITY_OTP_SECRET: randomBytes(32).toString('base64'),
       INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [publicJwk] }),
+      IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKeys.privateJwk),
       BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
       BILLING_RENEWAL_LEAD_DAYS: '7',
       BILLING_CHARGE_VALID_DAYS: '7',

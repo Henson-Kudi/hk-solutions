@@ -126,6 +126,7 @@ describeWithPostgres("core's server", () => {
     userId: newId(),
     tenantId: newId(),
     businessId: newId(),
+    sessionId: newId(),
   };
 
   const asPerson = (permissions: string[] = ['accounts:view']) =>
@@ -219,7 +220,12 @@ describeWithPostgres("core's server", () => {
         .set('Authorization', `Bearer ${await asPerson()}`);
 
       expect(answered.status).toBe(200);
-      expect(answered.body).toEqual(person);
+      // The tenant context: whose business, not which session.
+      expect(answered.body).toEqual({
+        userId: person.userId,
+        tenantId: person.tenantId,
+        businessId: person.businessId,
+      });
     });
 
     it('refuses a person who lacks the permission, and a service on a route for people', async () => {

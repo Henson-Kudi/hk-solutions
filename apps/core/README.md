@@ -22,6 +22,7 @@ pnpm db:migrate
 DATABASE_URL=postgres://hk_core_app:local-core@127.0.0.1:54320/hk \
 IDENTITY_OTP_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))") \
 INTERNAL_AUTH_TRUSTED_KEYS='{"gateway":[<the gateway's public key, as a JWK>]}' \
+IDENTITY_STEP_UP_SIGNING_KEY='<a private P-256 key of core's own, as a JWK with a kid>' \
 BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
 BILLING_EXPIRY_MARGIN_HOURS=48 \
 SMTP_URL=smtp://127.0.0.1:11025 SMTP_REQUIRE_TLS=false EMAIL_FROM='HK <no-reply@hk.localhost>' \
@@ -38,6 +39,7 @@ The email it sends, codes among them, shows in Mailpit at http://127.0.0.1:18025
 | `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                                                                                                                                                                                                  |
 | `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.                                                                                                                                                                                  |
 | `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.                                                                                                                                                                                      |
+| `IDENTITY_STEP_UP_SIGNING_KEY`   | JSON: the private P-256 key, with a `kid`, core signs step-up tokens with (ADR 0086). Core's own, not the gateway's; a service with step-up actions is given its public half. A secret: never logged.                                                                  |
 | `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed.                                                                                                                                                                               |
 | `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                                                                                                                                                                                                        |
 | `BILLING_CHARGE_VALID_DAYS`      |                                                                                                                                                                                                                                                                        |

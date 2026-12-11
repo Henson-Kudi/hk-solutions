@@ -1,0 +1,146 @@
+import type { Channel, OutgoingMessage } from '@hk/core/comms/domain';
+import type { Identifier } from '@hk/core/identity/domain';
+import type { Locale } from '@hk/platform/universal';
+import type { IdentityUnitOfWork, PasskeyRepository } from './ports';
+
+/**
+ * The words of a step-up (ADR 0086): the code message, and the summary of
+ * each of core's actions, which the person reads before proving anything.
+ *
+ * As for the other code messages, these live on the server until the shared
+ * i18n catalog exists (plan phase 4). Arabic falls back to English. SMS
+ * wording keeps to the GSM alphabet, so it fits one SMS.
+ */
+
+type Language = 'en' | 'fr';
+
+const languageOf = (locale: Locale): Language =>
+  locale === 'fr' ? 'fr' : 'en';
+
+const fill = (text: string, values: Record<string, string>): string =>
+  text.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
+
+const CODE_WORDING: Record<
+  Language,
+  { sms: string; emailSubject: string; emailText: string }
+> = {
+  en: {
+    sms: '{app}: your code to confirm a change is {code}. Valid for {minutes} minutes. Do not share it.',
+    emailSubject: '{app}: confirm a change',
+    emailText:
+      'You asked to:\n\n{summary}\n\nTo confirm it, enter the code {code}. It is valid for {minutes} minutes. Do not share it with anyone.\n\nIf you did not ask for this, someone may be using your account: sign out everywhere and change your password.',
+  },
+  fr: {
+    sms: '{app} : votre code pour confirmer une modification est {code}. Valable {minutes} minutes. Ne le partagez pas.',
+    emailSubject: '{app} : confirmez une modification',
+    emailText:
+      "Vous avez demandé à :\n\n{summary}\n\nPour confirmer, saisissez le code {code}. Il est valable {minutes} minutes. Ne le partagez avec personne.\n\nSi vous n'avez rien demandé, quelqu'un utilise peut-être votre compte : déconnectez-vous partout et changez votre mot de passe.",
+  },
+};
+
+export interface StepUpCodeMessageInput {
+  channel: Channel;
+  identifier: Identifier;
+  code: string;
+  /** What is being confirmed, as the person was shown it. */
+  summary: string;
+  locale: Locale;
+  appName: string;
+  minutes: number;
+}
+
+/**
+ * The message carrying a step-up code on one channel, or null when the
+ * channel cannot carry it. Not WhatsApp: it needs a template of its own,
+ * registered with the provider.
+ */
+export const stepUpCodeMessage = (
+  input: StepUpCodeMessageInput,
+): OutgoingMessage | null => {
+  const wording = CODE_WORDING[languageOf(input.locale)];
+  const values = {
+    code: input.code,
+    app: input.appName,
+    minutes: String(input.minutes),
+    summary: input.summary,
+  };
+  const { kind, value } = input.identifier;
+  if (input.channel === 'email' && kind === 'email') {
+    return {
+      channel: 'email',
+      to: value,
+      subject: fill(wording.emailSubject, values),
+      text: fill(wording.emailText, values),
+      sensitive: true,
+    };
+  }
+  if (input.channel === 'sms' && kind === 'phone') {
+    return {
+      channel: 'sms',
+      to: value,
+      text: fill(wording.sms, values),
+      sensitive: true,
+    };
+  }
+  return null;
+};
+
+/** The request of an action, as the client said it will send it. */
+export interface StepUpRequest {
+  params: Readonly<Record<string, string>>;
+  query: Readonly<Record<string, unknown>>;
+  body: unknown;
+}
+
+/** Writes what an action will do, from its request, in the person's language. */
+export type StepUpSummarizer = (input: {
+  userId: string;
+  request: StepUpRequest;
+  locale: Locale;
+}) => Promise<string>;
+
+const nameIn = (body: unknown): string | null => {
+  if (typeof body !== 'object' || body === null) return null;
+  const name = (body as Record<string, unknown>)['name'];
+  return typeof name === 'string' && name.trim() !== ''
+    ? name.trim().slice(0, 60)
+    : null;
+};
+
+/**
+ * The summaries of core's own step-up actions, by action. Every action
+ * registered for core needs one; the assembly checks.
+ */
+export const coreStepUpSummaries = (options: {
+  passkeys: Pick<PasskeyRepository, 'listForUser'>;
+  unitOfWork: IdentityUnitOfWork;
+}): Readonly<Record<string, StepUpSummarizer>> => ({
+  'core.passkeys.add': async ({ request, locale }) => {
+    const name = nameIn(request.body);
+    if (languageOf(locale) === 'fr') {
+      return name
+        ? `Ajouter la clé d'accès « ${name} » à votre compte`
+        : "Ajouter une nouvelle clé d'accès à votre compte";
+    }
+    return name
+      ? `Add the passkey “${name}” to your account`
+      : 'Add a new passkey to your account';
+  },
+  'core.passkeys.remove': async ({ userId, request, locale }) => {
+    const own = await options.unitOfWork.run(() =>
+      options.passkeys.listForUser(userId),
+    );
+    // Only the person's own: another's name is never shown.
+    const name =
+      own.find((passkey) => passkey.id === request.params['passkeyId'])?.name ??
+      null;
+    if (languageOf(locale) === 'fr') {
+      return name
+        ? `Retirer la clé d'accès « ${name} » de votre compte`
+        : "Retirer une clé d'accès de votre compte";
+    }
+    return name
+      ? `Remove the passkey “${name}” from your account`
+      : 'Remove a passkey from your account';
+  },
+});
