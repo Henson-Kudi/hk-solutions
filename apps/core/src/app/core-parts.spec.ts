@@ -45,6 +45,7 @@ describe('what a deployment decides, handed to the parts', () => {
     BILLING_EXPIRY_MARGIN_HOURS: '36',
     INVITE_LINK_BASE: 'https://app.example.com/invite',
     RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
+    IDENTIFIER_CHANGE_LINK_BASE: 'https://app.example.com/identifier-change',
   };
   const config = readCoreConfig(environment);
 
@@ -82,6 +83,12 @@ describe('what a deployment decides, handed to the parts', () => {
   it("puts a recovery cancel token after a # in the page it was given, as an invite's (ADR 0091)", () => {
     expect(settings.recoveryLink('hkc_abc')).toBe(
       'https://app.example.com/recovery#hkc_abc',
+    );
+  });
+
+  it("puts a change's cancel token after a # in the page it was given (ADR 0092)", () => {
+    expect(settings.identifierChangeLink('hkx_abc')).toBe(
+      'https://app.example.com/identifier-change#hkx_abc',
     );
   });
 

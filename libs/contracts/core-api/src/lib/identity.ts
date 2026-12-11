@@ -46,6 +46,11 @@ export const CORE_AUTH_ROUTES = {
   completeRecovery: '/auth/recovery/complete',
   /** Cancels it with the token from a notice's link. */
   cancelRecovery: '/auth/recovery/cancel',
+  /**
+   * Cancels a change of phone number or email with the token from the
+   * notice's link (ADR 0092): the old one comes back, every session ends.
+   */
+  cancelIdentifierChange: '/auth/identifier-change/cancel',
 } as const;
 
 /** Where a code may be sent. */
@@ -242,6 +247,34 @@ export const cancelRecoveryRequest = z.strictObject({
   token: z.string().min(1).max(512),
 });
 export type CancelRecoveryRequest = z.infer<typeof cancelRecoveryRequest>;
+
+/** The token of an identifier change notice's cancel link, from after its "#". */
+export const cancelIdentifierChangeRequest = cancelRecoveryRequest;
+export type CancelIdentifierChangeRequest = z.infer<
+  typeof cancelIdentifierChangeRequest
+>;
+
+/** Sends a code to the phone number or email to add or change to (ADR 0092). */
+export const identifierCodeRequest = z.strictObject({ identifier, channel });
+export type IdentifierCodeRequest = z.infer<typeof identifierCodeRequest>;
+
+/**
+ * Adds or changes to that phone number or email, with its code. A step-up
+ * action, `core.identifier.change`.
+ */
+export const changeIdentifierRequest = z.strictObject({ identifier, code });
+export type ChangeIdentifierRequest = z.infer<typeof changeIdentifierRequest>;
+
+/** A change of phone number or email, made (ADR 0092). */
+export const identifierChangeView = z.object({
+  changeId: z.uuid(),
+  kind: z.enum(['phone', 'email']),
+  /** The person had none of this kind before. */
+  added: z.boolean(),
+  /** ISO 8601. Until then the old one can cancel it. */
+  settlesAt: z.string(),
+});
+export type IdentifierChangeView = z.infer<typeof identifierChangeView>;
 
 /** A recovery under way (ADR 0090). */
 export const recoveryView = z.object({

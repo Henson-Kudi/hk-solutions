@@ -293,6 +293,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
         recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
+        identifierChangeLink: (token) =>
+          `https://app.example.com/identifier-change#${token}`,
         // Not what these tests are about.
         warn: () => undefined,
         // Off: no domain is set for them here.

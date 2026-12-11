@@ -179,6 +179,17 @@ const schema = z
         'must not have a "#" or a "?" in it: the token goes after "#"',
       ),
     /**
+     * The page the cancel link of a phone number or email change opens (ADR
+     * 0092), such as "https://app.example.com/identifier-change". The
+     * secret token follows after "#". No default, for the same reason.
+     */
+    IDENTIFIER_CHANGE_LINK_BASE: env
+      .url(['https:', 'http:'])
+      .refine(
+        (text) => !text.includes('#') && !text.includes('?'),
+        'must not have a "#" or a "?" in it: the token goes after "#"',
+      ),
+    /**
      * The domain passkeys are bound to (ADR 0018, ADR 0085), such as
      * "hk.example": bare, lower case, the registrable domain so that every
      * subdomain shares the passkeys. ONE-WAY: changing it later means every

@@ -6,7 +6,7 @@ import {
 } from './step-up';
 
 describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () => {
-  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, and renewing backup codes', () => {
+  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, renewing backup codes, and adding or changing the phone number or email', () => {
     expect(
       CORE_STEP_UP_ACTIONS.map(({ action, method, route }) => ({
         action,
@@ -43,6 +43,11 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
         action: 'core.backup_codes.replace',
         method: 'POST',
         route: CORE_ME_ROUTES.backupCodes,
+      },
+      {
+        action: 'core.identifier.change',
+        method: 'PUT',
+        route: CORE_ME_ROUTES.identifier,
       },
     ]);
   });

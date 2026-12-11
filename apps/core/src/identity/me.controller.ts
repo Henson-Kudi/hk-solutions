@@ -1,6 +1,8 @@
 import {
   CORE_ME_ROUTES,
+  changeIdentifierRequest,
   changePasswordRequest,
+  identifierCodeRequest,
   checkAuthenticatorRequest,
   inviteTokenRequest,
   addPasskeyRequest,
@@ -8,7 +10,11 @@ import {
   startStepUpRequest,
   verifyStepUpRequest,
   type AuthenticatorStatus,
+  type ChangeIdentifierRequest,
   type ChangePasswordRequest,
+  type CodeSent,
+  type IdentifierChangeView,
+  type IdentifierCodeRequest,
   type CheckAuthenticatorRequest,
   type InviteAccepted,
   type AddPasskeyRequest,
@@ -75,6 +81,8 @@ const SHOWS_A_SECRET =
   'its answer is a secret shown once, which the idempotency store must never keep; a repeat makes new ones in place of those still waiting, and turns nothing on';
 const CANCELLED_ALREADY =
   'cancelling again changes nothing: a repeat finds no recovery open, and says so';
+const SENDS_A_CODE =
+  'a repeat sends at most another code, and core limits how often one is sent';
 const CODE_USED_UP =
   'a code from the app is taken once: a repeat is refused, and changes nothing more';
 
@@ -432,5 +440,45 @@ export class MeController {
     @CurrentPrincipal() person: PersonPrincipal,
   ): Promise<void> {
     await this.core.recovery.cancelRecovery({ userId: person.userId });
+  }
+
+  /**
+   * Sends a code to a phone number or email the person wants to add or
+   * change to (ADR 0092): they prove they hold it before anything changes.
+   */
+  @Post(CORE_ME_ROUTES.identifierCode)
+  @HttpCode(200)
+  @IdempotencyExempt(SENDS_A_CODE)
+  requestIdentifierCode(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(identifierCodeRequest))
+    input: IdentifierCodeRequest,
+  ): Promise<CodeSent> {
+    return this.core.identifierChanges.requestIdentifierCode({
+      userId: person.userId,
+      identifier: input.identifier,
+      channel: input.channel,
+    });
+  }
+
+  /**
+   * Adds or changes to it with its code, after a step-up (ADR 0087, ADR
+   * 0092). The old one and the other one are told, with a link that
+   * cancels for seven days.
+   */
+  @Put(CORE_ME_ROUTES.identifier)
+  @HttpCode(200)
+  @RequireStepUp('core.identifier.change')
+  @Idempotent({ transactions: 'own' })
+  changeIdentifier(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(changeIdentifierRequest))
+    input: ChangeIdentifierRequest,
+  ): Promise<IdentifierChangeView> {
+    return this.core.identifierChanges.changeIdentifier({
+      userId: person.userId,
+      identifier: input.identifier,
+      code: input.code,
+    });
   }
 }
