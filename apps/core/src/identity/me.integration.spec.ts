@@ -4,7 +4,8 @@ import {
   CORE_ME_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   GATEWAY_SCOPES,
-  codeSent,
+  STEP_UP_REFUSALS,
+  STEP_UP_TOKEN_HEADER,
   myBusinesses,
   mySessions,
   sessionTokens,
@@ -16,6 +17,7 @@ import { CM_BOOK } from '@hk/core/billing/domain';
 import { postgresTestUrl } from '@hk/platform/testing';
 import { createUuidV7Generator } from '@hk/platform/universal';
 import request from 'supertest';
+import { startStepUp, stepUpToken } from '../testing/step-up';
 import { startTestServer, type TestServer } from '../testing/test-server';
 
 /**
@@ -257,73 +259,102 @@ describeWithPostgres("a person's own account", () => {
     });
   });
 
-  describe('the password', () => {
-    it('changes with the current one; every other session ends, this one stays', async () => {
+  describe('the password (a step-up action, ADR 0088)', () => {
+    const CHANGE = 'core.password.change';
+    let keys = 0;
+    const newKey = (): string => `me-password-${(keys += 1)}`;
+
+    /** PUT /me/password with only the new password, as a client sends it. */
+    const changePassword = async (
+      tokens: SessionTokens,
+      key: string,
+      token: string | null,
+    ) => {
+      const sent = http()
+        .put(CORE_ME_ROUTES.password)
+        .set('Authorization', `Bearer ${await personTokenFor(tokens)}`)
+        .set('Idempotency-Key', key);
+      return (
+        token === null ? sent : sent.set(STEP_UP_TOKEN_HEADER, token)
+      ).send({ newPassword: NEW_PASSWORD });
+    };
+
+    const proved = async (tokens: SessionTokens, key: string) =>
+      stepUpToken(server, `Bearer ${await personTokenFor(tokens)}`, {
+        action: CHANGE,
+        body: { newPassword: NEW_PASSWORD },
+        idempotencyKey: key,
+        password: PASSWORD,
+      });
+
+    const signsInWith = async (phone: string, password: string) =>
+      (
+        await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+          identifier: phone,
+          password,
+        })
+      ).status === 200;
+
+    it('is not changed by a session alone: it asks for the step-up first', async () => {
+      const phone = await person();
+      const here = await signIn(phone, 'here');
+
+      const answer = await changePassword(here, newKey(), null);
+
+      expect(answer.status).toBe(403);
+      expect(answer.body).toMatchObject({
+        code: STEP_UP_REFUSALS.REQUIRED,
+        details: { action: CHANGE },
+      });
+      expect(await signsInWith(phone, PASSWORD)).toBe(true);
+      expect(await signsInWith(phone, NEW_PASSWORD)).toBe(false);
+    });
+
+    it('changes after a step-up with the current password and a code; every other session ends, this one stays', async () => {
       const phone = await person();
       const here = await signIn(phone, 'here');
       const other = await signIn(phone, 'other');
+      const key = newKey();
 
-      const answer = await asPerson(here, 'put', CORE_ME_ROUTES.password, {
-        currentPassword: PASSWORD,
-        newPassword: NEW_PASSWORD,
-      });
+      const answer = await changePassword(here, key, await proved(here, key));
 
       expect(answer.status).toBe(204);
       expect(await live(here.accessToken)).toBe(true);
       expect(await live(other.accessToken)).toBe(false);
-      const signedIn = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
-        identifier: phone,
-        password: NEW_PASSWORD,
-      });
-      expect(signedIn.status).toBe(200);
+      expect(await signsInWith(phone, NEW_PASSWORD)).toBe(true);
     });
 
-    it('does not change with a wrong current one', async () => {
-      const here = await signIn(await person(), 'here');
-
-      const answer = await asPerson(here, 'put', CORE_ME_ROUTES.password, {
-        currentPassword: NEW_PASSWORD,
-        newPassword: 'Meadow19-violet', // gitleaks:allow (made up for the tests)
-      });
-
-      expect(answer.status).toBe(401);
-      expect(answer.body.code).toBe('IDENTITY_CREDENTIALS_INVALID');
-    });
-
-    it('is set first, on an account with none, only with a code sent now', async () => {
+    it('is set first, on an account with none, after a step-up with a code', async () => {
       const phone = await person(null);
       // One sign-in code a minute per number, so one session here. That the
       // others end is shown above: the same step saves either password.
       const here = await signInWithCode(phone);
-
-      const bare = await asPerson(here, 'put', CORE_ME_ROUTES.password, {
-        newPassword: NEW_PASSWORD,
-      });
-      expect(bare.status).toBe(422);
-      expect(bare.body.code).toBe('IDENTITY_OTP_INVALID');
-
+      const key = newKey();
+      const auth = `Bearer ${await personTokenFor(here)}`;
       server.sms.reset();
-      const sent = await asPerson(
-        here,
-        'post',
-        CORE_ME_ROUTES.passwordCode,
-        {},
-      );
-      expect(sent.status).toBe(200);
-      expect(codeSent.parse(sent.body).kind).toBe('phone');
-      expect(server.sms.last()?.to).toBe(phone);
 
-      const set = await asPerson(here, 'put', CORE_ME_ROUTES.password, {
-        code: lastCode(),
-        newPassword: NEW_PASSWORD,
+      const started = await startStepUp(server, auth, {
+        action: CHANGE,
+        body: { newPassword: NEW_PASSWORD },
+        idempotencyKey: key,
       });
-      expect(set.status).toBe(204);
+      expect(started.factor).toBe('code');
+      expect(server.sms.last()?.to).toBe(phone);
+      const token = await stepUpToken(server, auth, {
+        action: CHANGE,
+        body: { newPassword: NEW_PASSWORD },
+        idempotencyKey: key,
+      });
+
+      expect((await changePassword(here, key, token)).status).toBe(204);
       expect(await live(here.accessToken)).toBe(true);
-      const signedIn = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
-        identifier: phone,
-        password: NEW_PASSWORD,
-      });
-      expect(signedIn.status).toBe(200);
+      expect(await signsInWith(phone, NEW_PASSWORD)).toBe(true);
+    });
+
+    it('has no route of its own for a code any more: the step-up sends one', async () => {
+      const here = await signIn(await person(), 'here');
+      const answer = await asPerson(here, 'post', '/me/password-code', {});
+      expect(answer.status).toBe(404);
     });
   });
 
@@ -479,15 +510,26 @@ describeWithPostgres("a person's own account", () => {
     server.memory.clear();
     const phone = await person(null);
     const here = await signInWithCode(phone);
-    await asPerson(here, 'post', CORE_ME_ROUTES.passwordCode, {});
+    // A first password, after a step-up with a code (ADR 0088).
+    const auth = `Bearer ${await personTokenFor(here)}`;
+    const passwordChange = {
+      action: 'core.password.change',
+      body: { newPassword: NEW_PASSWORD },
+      idempotencyKey: 'me-log-1',
+    };
+    await startStepUp(server, auth, passwordChange);
     const code = lastCode();
-    await asPerson(here, 'put', CORE_ME_ROUTES.password, {
-      code,
-      newPassword: NEW_PASSWORD,
-    });
+    const token = await stepUpToken(server, auth, passwordChange);
+    const changed = await http()
+      .put(CORE_ME_ROUTES.password)
+      .set('Authorization', auth)
+      .set('Idempotency-Key', 'me-log-1')
+      .set(STEP_UP_TOKEN_HEADER, token)
+      .send({ newPassword: NEW_PASSWORD });
+    expect(changed.status).toBe(204);
 
     const log = server.memory.text();
-    for (const secret of [phone, code, NEW_PASSWORD, here.accessToken]) {
+    for (const secret of [phone, code, NEW_PASSWORD, here.accessToken, token]) {
       expect(secret.length).toBeGreaterThan(0);
       expect(log).not.toContain(secret);
     }

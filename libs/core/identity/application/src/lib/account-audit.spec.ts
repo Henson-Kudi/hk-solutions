@@ -442,7 +442,6 @@ describe('the trail of an account', () => {
     await signIn(NEW_PASSWORD);
     await accounts.changePassword({
       userId,
-      currentPassword: NEW_PASSWORD,
       newPassword: PASSWORD,
       keepSessionId: session.sessionId,
     });
@@ -462,13 +461,10 @@ describe('the trail of an account', () => {
       identifier: '+237600000002',
       code: lastCode(),
     });
-    // A session alone is not enough: a code proves it (Henson, 2026-12-11).
-    await accounts.requestPasswordCode({ userId: other.userId });
+    // Its route's step-up proves the person first (ADR 0088).
     audit.events.length = 0;
     await accounts.changePassword({
       userId: other.userId,
-      currentPassword: null,
-      code: lastCode(),
       newPassword: NEW_PASSWORD,
     });
     expect(trail()).toEqual([
@@ -483,11 +479,10 @@ describe('the trail of an account', () => {
       await codeOf(() =>
         accounts.changePassword({
           userId,
-          currentPassword: WRONG,
-          newPassword: NEW_PASSWORD,
+          newPassword: 'adaexample1',
         }),
       ),
-    ).toBe(IDENTITY_ERRORS.CREDENTIALS_INVALID);
+    ).toBe(IDENTITY_ERRORS.PASSWORD_WEAK);
     expect(audit.events).toEqual([]);
   });
 
@@ -529,7 +524,6 @@ describe('the trail of an account', () => {
     tokensOf(await sessions.signInWithCode({ identifier: PHONE, code }));
     await accounts.changePassword({
       userId,
-      currentPassword: PASSWORD,
       newPassword: NEW_PASSWORD,
     });
     const written = JSON.stringify(audit.events);
@@ -578,7 +572,6 @@ describe('the trail of an account', () => {
       await expect(
         failing.accounts.changePassword({
           userId,
-          currentPassword: PASSWORD,
           newPassword: NEW_PASSWORD,
         }),
       ).rejects.toThrow('the audit log is down');

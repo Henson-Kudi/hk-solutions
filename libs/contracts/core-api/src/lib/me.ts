@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { codeChannel, passkeyResponse, secondStepMethod } from './identity';
+import { passkeyResponse, secondStepMethod } from './identity';
 
 /**
  * A person's own account, signed in, in no business (ADR 0079, ADR 0081,
@@ -20,10 +20,11 @@ export const CORE_ME_ROUTES = {
   signOut: '/me/sign-out',
   /** POST: ends every session but this one. */
   signOutOthers: '/me/sign-out-others',
-  /** PUT: changes the password, or sets a first one. */
+  /**
+   * PUT: changes the password, or sets a first one, after a step-up
+   * (`core.password.change`, ADR 0088).
+   */
   password: '/me/password',
-  /** POST: sends the code that lets an account with no password set one. */
-  passwordCode: '/me/password-code',
   /** GET: the businesses the person can enter now, by name. */
   businesses: '/me/businesses',
   /** POST: takes up an invite, with the token from its link (ADR 0084). */
@@ -150,13 +151,12 @@ export const sessionsEnded = z.object({ ended: z.number().int().min(0) });
 export type SessionsEnded = z.infer<typeof sessionsEnded>;
 
 /**
- * An account with a password gives the current one. An account with none
- * (codes only) gives the code from /me/password-code. Every other session
- * ends; this one stays.
+ * Only the new password (ADR 0088): the step-up `core.password.change`
+ * proves the person first, with a passkey, the authenticator app, the
+ * current password and a code, or a code for an account with none. Every
+ * other session ends; this one stays.
  */
 export const changePasswordRequest = z.strictObject({
-  currentPassword: z.string().min(1).max(1024).nullable().optional(),
-  code: z.string().min(1).max(16).nullable().optional(),
   newPassword: z.string().min(1).max(1024),
 });
 export type ChangePasswordRequest = z.infer<typeof changePasswordRequest>;
@@ -183,8 +183,3 @@ export type MyBusiness = z.infer<typeof myBusiness>;
 
 export const myBusinesses = z.object({ businesses: z.array(myBusiness) });
 export type MyBusinesses = z.infer<typeof myBusinesses>;
-
-export const passwordCodeRequest = z.strictObject({
-  channel: codeChannel.nullable().optional(),
-});
-export type PasswordCodeRequest = z.infer<typeof passwordCodeRequest>;

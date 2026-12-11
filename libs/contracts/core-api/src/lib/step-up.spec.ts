@@ -5,8 +5,8 @@ import {
   verifyStepUpRequest,
 } from './step-up';
 
-describe('core actions that need a step-up (ADR 0086, ADR 0087)', () => {
-  it('are adding and removing a passkey, and turning on, removing and renewing the authenticator', () => {
+describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () => {
+  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, and renewing backup codes', () => {
     expect(
       CORE_STEP_UP_ACTIONS.map(({ action, method, route }) => ({
         action,
@@ -33,6 +33,11 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087)', () => {
         action: 'core.authenticator.remove',
         method: 'DELETE',
         route: CORE_ME_ROUTES.authenticator,
+      },
+      {
+        action: 'core.password.change',
+        method: 'PUT',
+        route: CORE_ME_ROUTES.password,
       },
       {
         action: 'core.backup_codes.replace',
