@@ -108,6 +108,7 @@ export const startTestServer = async (
     migrations: built(schema.name),
     otpSecret: randomBytes(32),
     appName: 'HK',
+    inviteLink: (token) => `https://app.example.com/invite#${token}`,
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],

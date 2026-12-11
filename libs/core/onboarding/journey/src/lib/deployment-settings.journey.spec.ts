@@ -66,6 +66,7 @@ describeWithPostgres('what a deployment decides', () => {
         otpSecret: randomBytes(32),
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
+        inviteLink: (token) => `https://app.example.com/invite#${token}`,
         ...settings,
       },
       senders: { sms, email: createFakeEmailSender(clock) },

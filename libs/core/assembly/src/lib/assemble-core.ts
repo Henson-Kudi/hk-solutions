@@ -40,12 +40,16 @@ import {
   createAccessAudit,
   createAccountAudit,
   createAccounts,
+  createInvites,
   createSessions,
   type AccessService,
+  type InvitesService,
   type Accounts,
   type Sessions,
 } from '@hk/core/identity/application';
 import {
+  PgInviteRepository,
+  PgInviteTokenDirectory,
   PgMembershipDirectory,
   PgMembershipRepository,
   PgOtpRepository,
@@ -78,6 +82,7 @@ import type { CoreTables } from '@hk/core/schema';
 import { assembleBilling } from './assemble-billing';
 import {
   createBusinessGate,
+  createBusinessNames,
   createBusinessProfiles,
   createBusinessToday,
   createBusinesses,
@@ -128,6 +133,11 @@ export interface AssembleCoreOptions {
     passwordHashing?: Argon2idParameters;
     /** The name people see in a message: "Your HK code is …". */
     appName: string;
+    /**
+     * The address an invited person opens, built around the invite's
+     * secret token (ADR 0084). A deployment setting, never decided here.
+     */
+    inviteLink: (token: string) => string;
   };
   /** How messages leave: one sender per channel the deployment has. */
   senders: MessengerOptions;
@@ -142,6 +152,8 @@ export interface Core {
   sessions: Sessions;
   /** Identity: who may do what in which business. */
   access: AccessService;
+  /** Identity: inviting people into a business, and taking an invite up. */
+  invites: InvitesService;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -218,14 +230,12 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     appName: options.identity.appName,
   };
   const accounts = createAccounts(identityParts);
-  const sessions = createSessions({
-    ...identityParts,
-    tokenCodec: createNodeTokenCodec(),
-  });
+  const tokenCodec = createNodeTokenCodec();
+  const sessions = createSessions({ ...identityParts, tokenCodec });
   const memberships = new PgMembershipRepository(tables);
   const accessUnitOfWork = createPgAccessUnitOfWork(database);
-  const access = createAccess({
-    // Roles and memberships: the business's trail.
+  const accessParts = {
+    // Roles, memberships and invites: the business's trail.
     audit: createAccessAudit(businessTrail),
     users,
     roles: new PgRoleRepository(tables),
@@ -235,7 +245,8 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     entitlements,
     clock,
     newId,
-  });
+  };
+  const access = createAccess(accessParts);
 
   // Tenancy, and what it answers the others.
   const businessRows = new PgBusinessRepository(tables);
@@ -313,6 +324,20 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     entitlements,
   });
 
+  const invites = createInvites({
+    ...accessParts,
+    invites: new PgInviteRepository(tables),
+    inviteTokens: new PgInviteTokenDirectory(tables),
+    tokenCodec,
+    messenger: identityParts.messenger,
+    businesses: createBusinessNames({
+      businesses: businessRows,
+      unitOfWork: tenancyUnitOfWork,
+    }),
+    appName: options.identity.appName,
+    inviteLink: options.identity.inviteLink,
+  });
+
   const onboarding = createOnboarding({
     access,
     businesses,
@@ -326,6 +351,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     accounts,
     sessions,
     access,
+    invites,
     businesses,
     locations,
     chart,

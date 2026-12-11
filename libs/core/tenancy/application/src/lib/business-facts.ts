@@ -163,3 +163,26 @@ export const createLocationCounts = (
       ).length,
     })),
 });
+
+export interface BusinessNamesOptions {
+  businesses: Pick<BusinessRepository, 'find'>;
+  unitOfWork: Pick<TenancyUnitOfWork, 'tenant'>;
+}
+
+/**
+ * The name a business trades under, for a message or page that names it:
+ * an invite (ADR 0021). It has the shape of identity's `BusinessNames`.
+ * Asked outside any unit of work, as the invite preview is, before anyone
+ * has entered the business; asked inside one for the same business, it
+ * joins it. Null when there is no such business. The status does not
+ * matter: an owner may invite while still setting up.
+ */
+export const createBusinessNames = (
+  options: BusinessNamesOptions,
+): { nameOf(scope: BusinessScope): Promise<string | null> } => ({
+  nameOf: (scope) =>
+    options.unitOfWork.tenant(
+      scope,
+      async () => (await options.businesses.find())?.name ?? null,
+    ),
+});

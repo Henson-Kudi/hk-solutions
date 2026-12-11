@@ -17,6 +17,7 @@ import {
   createBusinessGate,
   createBusinessProfiles,
   createBusinessToday,
+  createBusinessNames,
   createLocationCounts,
   type BusinessGateAdapter,
   type BusinessProfilesAdapter,
@@ -303,6 +304,36 @@ describe('the business, as the other services of core need it', () => {
       );
     });
   });
+  describe('the name, for a message that names the business', () => {
+    const names = () =>
+      createBusinessNames({
+        businesses: store.businesses,
+        unitOfWork: store.unitOfWork,
+      });
+
+    it('is the name the business trades under, while it is still being set up too', async () => {
+      const { scope } = await create('Bea Market');
+      expect(await names().nameOf(scope)).toBe('Bea Market');
+
+      await finishSetup(scope);
+      expect(await names().nameOf(scope)).toBe('Bea Market');
+    });
+
+    it('is the business asked about, not another', async () => {
+      const ada = await create('Ada Shop');
+      const bea = await create('Bea Market');
+      expect(await names().nameOf(ada.scope)).toBe('Ada Shop');
+      expect(await names().nameOf(bea.scope)).toBe('Bea Market');
+    });
+
+    it('is null for a business there is none of', async () => {
+      const { scope } = await create();
+      expect(
+        await names().nameOf({ ...scope, businessId: 'no-such-business' }),
+      ).toBeNull();
+    });
+  });
+
   describe('how many places a business uses, as billing counts them', () => {
     const counter = () =>
       createLocationCounts({

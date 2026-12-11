@@ -46,3 +46,16 @@ gateway forwards them with a person token. Their requests and answers are here t
 
 Add what a service asks core here, with its scope, before the route. A request is a
 `z.strictObject`: a field the contract does not have is refused, not ignored.
+
+## Invites (ADR 0084)
+
+`CORE_INVITE_ROUTES` lists core's routes under `/invites`, which need a business: a member who
+may invite (`members:invite`) invites, resends and cancels, and one who may look
+(`members:view`) lists the waiting ones. Each write needs an `Idempotency-Key`: it sends a
+message. Two more routes go with them:
+
+- `POST /auth/invite` (`CORE_AUTH_ROUTES.previewInvite`): what a link offers, before signing in.
+- `POST /me/invites/accept` (`CORE_ME_ROUTES.acceptInvite`): the person takes it up.
+
+The link carries its secret token after `#`. A client reads it there and sends it in a body
+(`inviteTokenRequest`), never in an address.

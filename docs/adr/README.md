@@ -88,6 +88,7 @@ these before proposing a change to how the repo is structured.
 | [0081](./0081-a-persons-own-account-over-http.md)                           | A person's own account over HTTP                                         | Accepted                  |
 | [0082](./0082-a-persons-businesses.md)                                      | A person's list of businesses                                            | Accepted                  |
 | [0083](./0083-email-over-smtp-and-mailpit.md)                               | Email over SMTP, and Mailpit locally                                     | Accepted                  |
+| [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                  |
 
 ## Adding one
 

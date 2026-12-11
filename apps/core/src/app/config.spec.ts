@@ -22,6 +22,7 @@ const complete = {
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
   BILLING_EXPIRY_MARGIN_HOURS: '48',
+  INVITE_LINK_BASE: 'https://app.example.com/invite',
 };
 
 const issuesOf = (
@@ -115,7 +116,24 @@ describe("core's configuration", () => {
       'DATABASE_URL',
       'IDENTITY_OTP_SECRET',
       'INTERNAL_AUTH_TRUSTED_KEYS',
+      'INVITE_LINK_BASE',
     ]);
+  });
+
+  it('takes the page an invite link opens, to put the token after "#" (ADR 0084)', () => {
+    expect(readCoreConfig(complete).INVITE_LINK_BASE).toBe(
+      'https://app.example.com/invite',
+    );
+    for (const value of [
+      'https://app.example.com/invite#',
+      'https://app.example.com/invite?from=mail',
+      'ftp://app.example.com/invite',
+      'not a link',
+    ]) {
+      expect(keysOf({ ...complete, INVITE_LINK_BASE: value })).toEqual([
+        'INVITE_LINK_BASE',
+      ]);
+    }
   });
 
   it('has no default for what HK charges and when', () => {

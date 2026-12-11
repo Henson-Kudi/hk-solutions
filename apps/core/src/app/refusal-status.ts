@@ -34,6 +34,8 @@ export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
   [IDENTITY_ERRORS.OTP_RESEND_TOO_SOON]: 429,
   [IDENTITY_ERRORS.OTP_RESEND_LIMIT]: 429,
   [IDENTITY_ERRORS.ACCOUNT_LOCKED]: 429,
+  // An invite sent again too soon (ADR 0084).
+  [IDENTITY_ERRORS.INVITE_RESEND_TOO_SOON]: 429,
 };
 
 /** Retry-After, in whole seconds, when the refusal says how long to wait. */

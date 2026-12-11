@@ -1,6 +1,7 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import { z } from 'zod';
 import { AUTH_PREFIX } from './identity';
+import { INVITES_PREFIX } from './invites';
 import { ME_PREFIX } from './me';
 
 /**
@@ -112,6 +113,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: AUTH_PREFIX, kind: 'public' },
   // A person's own account: sessions, the password (ADR 0081).
   { prefix: ME_PREFIX, kind: 'account' },
+  // Inviting people into a business (ADR 0084).
+  { prefix: INVITES_PREFIX, kind: 'business' },
 ];
 
 /**

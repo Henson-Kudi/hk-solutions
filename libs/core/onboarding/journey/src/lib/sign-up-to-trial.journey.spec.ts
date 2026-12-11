@@ -287,6 +287,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         // Quick to hash: these tests are not about how hard a password is.
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
+        inviteLink: (token) => `https://app.example.com/invite#${token}`,
       },
       senders: { sms, email, whatsapp: createFakeWhatsAppSender(clock) },
       billingSettings: {

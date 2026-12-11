@@ -1,9 +1,12 @@
 import {
   CORE_ME_ROUTES,
   changePasswordRequest,
+  inviteTokenRequest,
   passwordCodeRequest,
   type ChangePasswordRequest,
   type CodeSent,
+  type InviteAccepted,
+  type InviteTokenRequest,
   type MyBusinesses,
   type MySessions,
   type PasswordCodeRequest,
@@ -37,6 +40,8 @@ const ENDING_AGAIN =
   'ending a session that has ended changes nothing; a repeat ends at most a session started since, as asked';
 const SENDS_A_CODE =
   'a repeat sends at most another code, and core limits how often one is sent';
+const INVITE_USED_UP =
+  'a repeat is refused: the invite is taken up, and its link no longer works';
 const PROOF_USED_UP =
   'a repeat is refused: the current password or the code it gave no longer works';
 
@@ -144,5 +149,29 @@ export class MeController {
       userId: person.userId,
       channel: input.channel ?? null,
     });
+  }
+
+  /**
+   * Takes up an invite (ADR 0084). The account must have verified the
+   * phone number or email the invite was sent to. The business then shows
+   * in /me/businesses.
+   */
+  @Post(CORE_ME_ROUTES.acceptInvite)
+  @HttpCode(200)
+  @IdempotencyExempt(INVITE_USED_UP)
+  async acceptInvite(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(inviteTokenRequest)) input: InviteTokenRequest,
+  ): Promise<InviteAccepted> {
+    const membership = await this.core.invites.acceptInvite({
+      token: input.token,
+      userId: person.userId,
+    });
+    return {
+      membershipId: membership.id,
+      roleId: membership.roleId,
+      branchIds: membership.branchIds ? [...membership.branchIds] : null,
+      joinedAt: membership.joinedAt,
+    };
   }
 }

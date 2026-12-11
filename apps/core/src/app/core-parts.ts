@@ -41,6 +41,8 @@ export interface CoreSettings {
   migrations: readonly Migration[];
   otpSecret: Uint8Array;
   appName: string;
+  /** The address an invited person opens, around the invite's token (ADR 0084). */
+  inviteLink: (token: string) => string;
   /** Whose tokens core accepts, by service name. Public keys only. */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
@@ -64,6 +66,9 @@ export const settingsFrom = (
   migrations,
   otpSecret: secretBytes(config.IDENTITY_OTP_SECRET),
   appName: config.APP_NAME,
+  // After "#": a browser never sends it to a server, so the token stays out
+  // of web servers' logs and of the Referer header.
+  inviteLink: (token) => `${config.INVITE_LINK_BASE}#${token}`,
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
   serviceScopes: {
@@ -114,7 +119,11 @@ export const createCoreParts = (
     packs: createPackRegistry([cmPack, aePack]),
     clock: systemClock,
     newId: createUuidV7Generator(),
-    identity: { otpSecret: settings.otpSecret, appName: settings.appName },
+    identity: {
+      otpSecret: settings.otpSecret,
+      appName: settings.appName,
+      inviteLink: settings.inviteLink,
+    },
     senders: settings.senders,
     billingSettings: settings.billingSettings,
   });

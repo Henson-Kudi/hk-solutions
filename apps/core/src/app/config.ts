@@ -91,6 +91,18 @@ const schema = z
     SMTP_REQUIRE_TLS: env.boolean().default(true),
     /** Who email is from: "HK <no-reply@example.com>". Needed with SMTP_URL. */
     EMAIL_FROM: env.text().optional(),
+    /**
+     * The page an invited person opens (ADR 0084), such as
+     * "https://app.example.com/invite". The invite's secret token follows
+     * it after "#", which a browser never sends to a server. No default: a
+     * link that goes nowhere would be sent to real people.
+     */
+    INVITE_LINK_BASE: env
+      .url(['https:', 'http:'])
+      .refine(
+        (text) => !text.includes('#') && !text.includes('?'),
+        'must not have a "#" or a "?" in it: the token goes after "#"',
+      ),
   })
   .refine(
     (config) =>
