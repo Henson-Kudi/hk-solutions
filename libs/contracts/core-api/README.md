@@ -59,3 +59,17 @@ message. Two more routes go with them:
 
 The link carries its secret token after `#`. A client reads it there and sends it in a body
 (`inviteTokenRequest`), never in an address.
+
+## Passkeys (ADR 0085)
+
+A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`
+gives `passkeyCeremony`, whose `options` go to `navigator.credentials.create()`; the device's
+answer goes back to `POST /me/passkeys` (`addPasskeyRequest`) with the `challengeId`. `GET`,
+`PATCH` and `DELETE` on `/me/passkeys` list, rename and remove them (`passkeySummary`, no key
+material).
+
+Signing in is two steps under `/auth`: `POST /auth/sign-in/passkey-options` names no account, and
+`POST /auth/sign-in/passkey` (`signInWithPasskeyRequest`) returns `sessionTokens`.
+
+A deployment that has not set a domain for passkeys answers every one of these routes with 404
+and the code `PASSKEYS_OFF` (`IDENTITY_PASSKEYS_OFF`): a client hides its passkey buttons.

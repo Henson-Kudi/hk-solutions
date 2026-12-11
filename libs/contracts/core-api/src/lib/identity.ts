@@ -26,6 +26,10 @@ export const CORE_AUTH_ROUTES = {
   resetPassword: '/auth/password-reset',
   /** What an invite link offers, before signing in (ADR 0084). */
   previewInvite: '/auth/invite',
+  /** Starts a passkey sign-in: the options for the device (ADR 0085). */
+  passkeySignInOptions: '/auth/sign-in/passkey-options',
+  /** Signs in with the device's answer to them. */
+  signInWithPasskey: '/auth/sign-in/passkey',
 } as const;
 
 /** Where a code may be sent. */
@@ -82,6 +86,44 @@ export const signInWithCodeRequest = z.strictObject({
   deviceName,
 });
 export type SignInWithCodeRequest = z.infer<typeof signInWithCodeRequest>;
+
+/**
+ * The start of a passkey ceremony (ADR 0018, ADR 0085). `options` goes as
+ * it is to navigator.credentials.create() or .get(), and the device's
+ * answer comes back with `challengeId` before `expiresAt`.
+ */
+export const passkeyCeremony = z.object({
+  challengeId: z.uuid(),
+  options: z.record(z.string(), z.unknown()),
+  /** ISO 8601. */
+  expiresAt: z.string(),
+});
+export type PasskeyCeremony = z.infer<typeof passkeyCeremony>;
+
+/**
+ * What a device answered, as the browser or app gives it. Core checks it
+ * all; here it need only be an object of a sensible size.
+ */
+export const passkeyResponse = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (value) => JSON.stringify(value).length <= 16_384,
+    'is too large to be a passkey response',
+  );
+
+/**
+ * The answer, 404, to every passkey route of a deployment that has passkeys
+ * off: no domain is set for them (ADR 0085). A client hides its passkey
+ * buttons.
+ */
+export const PASSKEYS_OFF = 'IDENTITY_PASSKEYS_OFF';
+
+export const signInWithPasskeyRequest = z.strictObject({
+  challengeId: z.uuid(),
+  response: passkeyResponse,
+  deviceName,
+});
+export type SignInWithPasskeyRequest = z.infer<typeof signInWithPasskeyRequest>;
 
 export const refreshRequest = z.strictObject({
   refreshToken: z.string().min(1).max(512),

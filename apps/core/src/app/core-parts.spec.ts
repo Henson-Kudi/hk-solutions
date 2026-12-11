@@ -74,6 +74,36 @@ describe('what a deployment decides, handed to the parts', () => {
     });
   });
 
+  it('has passkeys off when no domain is set for them (ADR 0085)', () => {
+    expect(settings.passkeyVerifier).toBeNull();
+  });
+
+  it('checks passkeys for the domain it was given', async () => {
+    const withPasskeys = settingsFrom(
+      readCoreConfig({
+        ...environment,
+        PASSKEY_RP_ID: 'example.com',
+        PASSKEY_ORIGINS: 'https://app.example.com',
+      }),
+      migrations,
+    );
+    const options = await withPasskeys.passkeyVerifier?.authenticationOptions();
+    expect(options?.options).toMatchObject({ rpId: 'example.com' });
+  });
+
+  it('refuses to start with a passkey origin outside its domain', () => {
+    expect(() =>
+      settingsFrom(
+        readCoreConfig({
+          ...environment,
+          PASSKEY_RP_ID: 'example.com',
+          PASSKEY_ORIGINS: 'https://app.example.org',
+        }),
+        migrations,
+      ),
+    ).toThrow(/rpId or one of its subdomains/);
+  });
+
   it('sends no message when no SMTP server is set: SMS and WhatsApp have no provider yet', () => {
     expect(settings.senders).toEqual({});
   });

@@ -4,6 +4,7 @@ import {
   createFakeEmailSender,
   createFakeSmsSender,
 } from '@hk/core/comms/application';
+import { createFakePasskeyVerifier } from '@hk/core/identity/application';
 import { coreTables, type CoreTables } from '@hk/core/schema';
 import { runMigrations, type Migration } from '@hk/platform/db';
 import {
@@ -109,6 +110,8 @@ export const startTestServer = async (
     otpSecret: randomBytes(32),
     appName: 'HK',
     inviteLink: (token) => `https://app.example.com/invite#${token}`,
+    // Stands in for WebAuthn: the real verifier is tested in its own lib.
+    passkeyVerifier: createFakePasskeyVerifier(),
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],

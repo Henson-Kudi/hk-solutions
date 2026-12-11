@@ -67,6 +67,8 @@ describeWithPostgres('what a deployment decides', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        // Off: no domain is set for them here.
+        passkeyVerifier: null,
         ...settings,
       },
       senders: { sms, email: createFakeEmailSender(clock) },

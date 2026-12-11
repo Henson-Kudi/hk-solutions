@@ -136,6 +136,25 @@ describe("core's configuration", () => {
     }
   });
 
+  it('takes the passkey domain and its origins together, or neither (ADR 0085)', () => {
+    expect(readCoreConfig(complete).PASSKEY_RP_ID).toBeUndefined();
+    const both = readCoreConfig({
+      ...complete,
+      PASSKEY_RP_ID: 'example.com',
+      PASSKEY_ORIGINS: 'https://app.example.com,https://example.com',
+    });
+    expect(both.PASSKEY_ORIGINS).toEqual([
+      'https://app.example.com',
+      'https://example.com',
+    ]);
+    expect(keysOf({ ...complete, PASSKEY_RP_ID: 'example.com' })).toEqual([
+      'PASSKEY_ORIGINS',
+    ]);
+    expect(
+      keysOf({ ...complete, PASSKEY_ORIGINS: 'https://app.example.com' }),
+    ).toEqual(['PASSKEY_ORIGINS']);
+  });
+
   it('has no default for what HK charges and when', () => {
     expect(
       keysOf({ ...complete, BILLING_RENEWAL_LEAD_DAYS: undefined }),

@@ -288,6 +288,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        // Off: no domain is set for them here.
+        passkeyVerifier: null,
       },
       senders: { sms, email, whatsapp: createFakeWhatsAppSender(clock) },
       billingSettings: {
