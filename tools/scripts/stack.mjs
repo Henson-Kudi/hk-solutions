@@ -105,6 +105,10 @@ const stepUpKeyLine = () => {
 const totpKeyLine = () =>
   `HK_CORE_TOTP_KEY=${literal(`local-1:${randomBytes(32).toString('base64')}`)}`;
 
+/** The key request fingerprints are made with (ADR 0089): shared by core and every service with step-up actions. */
+const fingerprintKeyLine = () =>
+  `HK_REQUEST_FINGERPRINT_KEY=${literal(randomBytes(32).toString('base64'))}`;
+
 /** Secrets added after the first file was written, with how each is made. */
 const LATER_SECRETS = [
   { name: 'HK_CORE_STEP_UP_KEY', what: 'the step-up key', line: stepUpKeyLine },
@@ -112,6 +116,11 @@ const LATER_SECRETS = [
     name: 'HK_CORE_TOTP_KEY',
     what: 'the authenticator key',
     line: totpKeyLine,
+  },
+  {
+    name: 'HK_REQUEST_FINGERPRINT_KEY',
+    what: 'the request fingerprint key',
+    line: fingerprintKeyLine,
   },
 ];
 

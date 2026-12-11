@@ -1,4 +1,7 @@
-import { hashRequest } from '@hk/platform/idempotency';
+import {
+  FINGERPRINT_KEY_MIN_BYTES,
+  createRequestFingerprint,
+} from '@hk/platform/idempotency';
 import { createMemoryLogger, type MemoryLogger } from '@hk/platform/logger';
 import { Idempotent, LoggerModule, setupHttpApp } from '@hk/platform/nest';
 import { FixedClock, createUuidV7Generator } from '@hk/platform/universal';
@@ -51,6 +54,11 @@ const SESSION = nextId();
 const MEMBER = nextId();
 const KEY = nextId();
 const NOW = new Date('2026-12-11T10:00:00.000Z');
+
+/** Made up for the tests (ADR 0089): no secret, only its length matters. */
+const fingerprint = createRequestFingerprint(
+  new Uint8Array(FINGERPRINT_KEY_MIN_BYTES).fill(7),
+);
 
 const ROLE_ROUTE = '/things/roles/:memberId';
 const KEY_ROUTE = '/me/keys/:keyId';
@@ -115,7 +123,7 @@ const roleGrant = (overrides: Partial<StepUpGrant> = {}): StepUpGrant => ({
   businessId: BUSINESS,
   action: 'test.members.change_role',
   service: 'core',
-  requestHash: hashRequest(`POST ${ROLE_ROUTE}`, {
+  requestHash: fingerprint(`POST ${ROLE_ROUTE}`, {
     params: { memberId: MEMBER },
     query: {},
     body: BODY,
@@ -309,6 +317,7 @@ describe('a route that needs a step-up', () => {
             clock,
           }),
           actions: ACTIONS,
+          fingerprint,
         },
       }),
     );
@@ -410,7 +419,7 @@ describe('a route that needs a step-up', () => {
     const grant = roleGrant({
       businessId: null,
       action: 'test.keys.remove',
-      requestHash: hashRequest(`DELETE ${KEY_ROUTE}`, {
+      requestHash: fingerprint(`DELETE ${KEY_ROUTE}`, {
         params: { keyId: KEY },
         query: {},
         body: null,

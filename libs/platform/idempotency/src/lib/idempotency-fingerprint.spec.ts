@@ -28,8 +28,8 @@ import {
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4, ADR 0089).
  *
  * Written and reviewed before the implementation, and merged while it did
- * not exist (each marked it.failing). They are the contract. If one looks
- * wrong, stop and raise it. Do not edit it to make the code pass.
+ * not exist (each was marked it.failing, PR 155). They are the contract. If
+ * one looks wrong, stop and raise it. Do not edit it to make the code pass.
  *
  * What the idempotency table keeps of a request is its keyed fingerprint,
  * never a plain hash of it. They need a real PostgreSQL.
@@ -140,53 +140,42 @@ describeWithPostgres('idempotency with a keyed fingerprint (ADR 0089)', () => {
     await schema.truncate('idempotency_keys', 'effects');
   });
 
-  it.failing(
-    'keeps the keyed fingerprint of the request, never a plain SHA-256 of it',
-    async () => {
-      const { handler } = change();
-      await serviceWith(KEY).execute(call(), handler);
-      const stored = await storedHashes();
-      expect(stored).toEqual([
-        createRequestFingerprint(KEY)(OPERATION, REQUEST),
-      ]);
-      expect(stored).not.toContain(PLAIN_SHA256);
-    },
-  );
+  it('keeps the keyed fingerprint of the request, never a plain SHA-256 of it', async () => {
+    const { handler } = change();
+    await serviceWith(KEY).execute(call(), handler);
+    const stored = await storedHashes();
+    expect(stored).toEqual([createRequestFingerprint(KEY)(OPERATION, REQUEST)]);
+    expect(stored).not.toContain(PLAIN_SHA256);
+  });
 
-  it.failing(
-    'replays the same request, and refuses another under the same key',
-    async () => {
-      const service = serviceWith(KEY);
-      const { state, handler } = change();
-      await service.execute(call(), handler);
-      const again = await service.execute(call(), handler);
-      expect(again.replayed).toBe(true);
-      expect(
-        await failureOf(
-          service.execute(
-            call({
-              ...REQUEST,
-              body: { newPassword: 'made-up-new-password-2' },
-            }),
-            handler,
-          ),
+  it('replays the same request, and refuses another under the same key', async () => {
+    const service = serviceWith(KEY);
+    const { state, handler } = change();
+    await service.execute(call(), handler);
+    const again = await service.execute(call(), handler);
+    expect(again.replayed).toBe(true);
+    expect(
+      await failureOf(
+        service.execute(
+          call({
+            ...REQUEST,
+            body: { newPassword: 'made-up-new-password-2' },
+          }),
+          handler,
         ),
-      ).toEqual({ code: IDEMPOTENCY_ERRORS.KEY_REUSED, status: 422 });
-      expect(state.runs).toBe(1);
-    },
-  );
+      ),
+    ).toEqual({ code: IDEMPOTENCY_ERRORS.KEY_REUSED, status: 422 });
+    expect(state.runs).toBe(1);
+  });
 
-  it.failing(
-    'refuses a retry under another fingerprint key, and never runs the handler twice',
-    async () => {
-      // After the key changes, or on a copy given another key: a completed
-      // request sent again is refused, not run again.
-      const { state, handler } = change();
-      await serviceWith(KEY).execute(call(), handler);
-      expect(
-        await failureOf(serviceWith(OTHER_KEY).execute(call(), handler)),
-      ).toEqual({ code: IDEMPOTENCY_ERRORS.KEY_REUSED, status: 422 });
-      expect(state.runs).toBe(1);
-    },
-  );
+  it('refuses a retry under another fingerprint key, and never runs the handler twice', async () => {
+    // After the key changes, or on a copy given another key: a completed
+    // request sent again is refused, not run again.
+    const { state, handler } = change();
+    await serviceWith(KEY).execute(call(), handler);
+    expect(
+      await failureOf(serviceWith(OTHER_KEY).execute(call(), handler)),
+    ).toEqual({ code: IDEMPOTENCY_ERRORS.KEY_REUSED, status: 422 });
+    expect(state.runs).toBe(1);
+  });
 });

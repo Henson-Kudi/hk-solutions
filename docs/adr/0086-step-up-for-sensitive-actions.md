@@ -1,6 +1,6 @@
 # ADR 0086: Step-up for sensitive actions
 
-- **Status:** Accepted
+- **Status:** Accepted; partly superseded by 0089 (the request fingerprint is keyed)
 - **Date:** 2026-12-11
 - **Decided by:** Henson (the design, and every hardening point below, on 2026-12-11)
 - **Relates to:** ADR 0017 (sessions and the password lockout), ADR 0018 and ADR 0085 (passkeys),
