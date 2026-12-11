@@ -13,6 +13,7 @@ import {
   type Clock,
 } from '@hk/platform/universal';
 import { and, eq, lte } from 'drizzle-orm';
+import type { RequestFingerprint } from './request-fingerprint';
 import {
   index,
   integer,
@@ -145,6 +146,12 @@ export interface IdempotencyOptions {
   leaseMs?: number;
   /** How long a completed key is kept for replays. Defaults to 24 hours. */
   retentionMs?: number;
+  /**
+   * Tells "the same request" from another (ADR 0089): createRequestFingerprint
+   * under the service's key. Only it is stored. NOT USED YET: until ADR 0089's
+   * code lands, a plain SHA-256 is stored; then it becomes required.
+   */
+  fingerprint?: RequestFingerprint;
 }
 
 export interface Idempotency {
