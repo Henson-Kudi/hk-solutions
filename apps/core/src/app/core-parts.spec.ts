@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createSecretBox } from '@hk/core/identity/infra-totp';
 import type { Migration } from '@hk/platform/db';
+import { createRequestFingerprint } from '@hk/platform/idempotency';
 import { readCoreConfig } from './config';
 import { SERVICE_NAME, settingsFrom } from './core-parts';
 
@@ -27,6 +28,7 @@ describe('what a deployment decides, handed to the parts', () => {
   };
   const totpKey = randomBytes(32);
   const oldTotpKey = randomBytes(32);
+  const fingerprintKey = randomBytes(32);
   const migrations: Migration[] = [{ name: '0001_first', sql: 'select 1' }];
   const environment = {
     // Invented.
@@ -36,6 +38,7 @@ describe('what a deployment decides, handed to the parts', () => {
     INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
     IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKey),
     IDENTITY_TOTP_KEY: `totp-2:${totpKey.toString('base64')},totp-1:${oldTotpKey.toString('base64')}`,
+    REQUEST_FINGERPRINT_KEY: fingerprintKey.toString('base64'),
     BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
@@ -53,6 +56,16 @@ describe('what a deployment decides, handed to the parts', () => {
 
   it('compares the schema with the migrations it was built with', () => {
     expect(settings.migrations).toBe(migrations);
+  });
+
+  it('fingerprints requests under the bytes of its key (ADR 0089)', () => {
+    const request = { params: {}, query: {}, body: { name: 'Till 1' } };
+    expect(settings.requestFingerprint('POST /things', request)).toBe(
+      createRequestFingerprint(fingerprintKey)('POST /things', request),
+    );
+    expect(settings.requestFingerprint('POST /things', request)).not.toBe(
+      createRequestFingerprint(randomBytes(32))('POST /things', request),
+    );
   });
 
   it('keys the one-time codes with the bytes of its secret', () => {

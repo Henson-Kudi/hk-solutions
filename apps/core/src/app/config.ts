@@ -5,6 +5,7 @@ import {
   type Environment,
 } from '@hk/platform/config';
 import { parseSecretBoxKeys } from '@hk/core/identity/infra-totp';
+import { FINGERPRINT_KEY_MIN_BYTES } from '@hk/platform/idempotency';
 import type { PublicJwk } from '@hk/platform/internal-auth';
 import { z } from 'zod';
 
@@ -125,6 +126,13 @@ const schema = z
      * new one first and keep the old one after it.
      */
     IDENTITY_TOTP_KEY: totpKeys(),
+    /**
+     * Keys the fingerprint of each request (ADR 0089): what the idempotency
+     * and step-up tables keep of it, and what a step-up token carries. At
+     * least 32 bytes, as base64. Every copy of core needs the same one, and
+     * so does every service that runs a step-up action.
+     */
+    REQUEST_FINGERPRINT_KEY: base64Secret(FINGERPRINT_KEY_MIN_BYTES),
     /**
      * HK's own billing settings, in whole days. They have no default: what a
      * customer is charged and when is decided, not assumed.

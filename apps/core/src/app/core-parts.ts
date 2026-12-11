@@ -21,7 +21,11 @@ import {
   createMigrationsCheck,
   type Migration,
 } from '@hk/platform/db';
-import { createIdempotency, hashRequest } from '@hk/platform/idempotency';
+import {
+  createIdempotency,
+  createRequestFingerprint,
+  type RequestFingerprint,
+} from '@hk/platform/idempotency';
 import {
   createServiceScopeRegistry,
   createStepUpSigner,
@@ -59,6 +63,12 @@ export interface CoreSettings {
   stepUpSigningKey: PrivateJwk;
   /** Seals the authenticator apps' secrets (ADR 0087). */
   authenticatorSecrets: SecretBox;
+  /**
+   * The keyed fingerprint of a request (ADR 0089). One function for the
+   * idempotency layer, the step-up guard and the start of a step-up, so that
+   * all three agree.
+   */
+  requestFingerprint: RequestFingerprint;
   /** Whose tokens core accepts, by service name. Public keys only. */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
@@ -98,6 +108,9 @@ export const settingsFrom = (
   stepUpSigningKey: config.IDENTITY_STEP_UP_SIGNING_KEY as PrivateJwk,
   authenticatorSecrets: createSecretBox(
     parseSecretBoxKeys(config.IDENTITY_TOTP_KEY),
+  ),
+  requestFingerprint: createRequestFingerprint(
+    secretBytes(config.REQUEST_FINGERPRINT_KEY),
   ),
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
@@ -175,8 +188,8 @@ export const createCoreParts = (
       passkeyVerifier: settings.passkeyVerifier,
       stepUp: {
         tokens: { issue: (grant) => stepUpSigner.sign(grant) },
-        // The idempotency layer's, so that a route takes the same one.
-        fingerprint: hashRequest,
+        // The one the guard and the idempotency layer take (ADR 0089).
+        fingerprint: settings.requestFingerprint,
       },
       authenticatorSecrets: settings.authenticatorSecrets,
     },
@@ -213,10 +226,15 @@ export const createCoreParts = (
       trustedIssuers: settings.trustedIssuers,
       scopes: createServiceScopeRegistry(settings.serviceScopes),
     }),
-    stepUp: { verifier: stepUpVerifier, actions: CORE_STEP_UP_ACTIONS },
+    stepUp: {
+      verifier: stepUpVerifier,
+      actions: CORE_STEP_UP_ACTIONS,
+      fingerprint: settings.requestFingerprint,
+    },
     idempotency: createIdempotency({
       database,
       table: tables.idempotencyKeys,
+      fingerprint: settings.requestFingerprint,
     }),
     core,
     close: () => database.close(),

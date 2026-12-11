@@ -26,12 +26,16 @@ const STEP_UP_KEY = JSON.stringify({
 const TOTP_KEY_MATERIAL = randomBytes(32).toString('base64');
 const TOTP_KEY = `totp-1:${TOTP_KEY_MATERIAL}`;
 
+/** The key request fingerprints are made with, for this run (ADR 0089). Never in an error. */
+const FINGERPRINT_KEY = randomBytes(32).toString('base64');
+
 const complete = {
   DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
   IDENTITY_OTP_SECRET: SECRET,
   INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
   IDENTITY_STEP_UP_SIGNING_KEY: STEP_UP_KEY,
   IDENTITY_TOTP_KEY: TOTP_KEY,
+  REQUEST_FINGERPRINT_KEY: FINGERPRINT_KEY,
   BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
@@ -135,7 +139,23 @@ describe("core's configuration", () => {
       'IDENTITY_TOTP_KEY',
       'INTERNAL_AUTH_TRUSTED_KEYS',
       'INVITE_LINK_BASE',
+      'REQUEST_FINGERPRINT_KEY',
     ]);
+  });
+
+  it('takes a key of at least 32 bytes for request fingerprints, and never shows it (ADR 0089)', () => {
+    expect(readCoreConfig(complete).REQUEST_FINGERPRINT_KEY).toBe(
+      FINGERPRINT_KEY,
+    );
+    const short = randomBytes(31).toString('base64');
+    for (const value of [short, 'not base64!']) {
+      const issues = issuesOf({ ...complete, REQUEST_FINGERPRINT_KEY: value });
+      expect(issues.map((issue) => issue.key)).toEqual([
+        'REQUEST_FINGERPRINT_KEY',
+      ]);
+      expect(JSON.stringify(issues)).toContain('at least 32 bytes');
+      expect(JSON.stringify(issues)).not.toContain(short);
+    }
   });
 
   it('takes a private P-256 key to sign step-up tokens with, and nothing less (ADR 0086)', () => {

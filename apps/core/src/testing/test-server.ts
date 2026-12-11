@@ -8,6 +8,7 @@ import { createFakePasskeyVerifier } from '@hk/core/identity/application';
 import { createSecretBox } from '@hk/core/identity/infra-totp';
 import { coreTables, type CoreTables } from '@hk/core/schema';
 import { runMigrations, type Migration } from '@hk/platform/db';
+import { createRequestFingerprint } from '@hk/platform/idempotency';
 import {
   createTokenSigner,
   generateEs256KeyPair,
@@ -118,6 +119,9 @@ export const startTestServer = async (
     authenticatorSecrets: createSecretBox([
       { id: 'test', key: new Uint8Array(randomBytes(32)) },
     ]),
+    requestFingerprint: createRequestFingerprint(
+      new Uint8Array(randomBytes(32)),
+    ),
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],

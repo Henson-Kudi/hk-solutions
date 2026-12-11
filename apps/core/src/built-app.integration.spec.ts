@@ -192,6 +192,7 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [publicJwk] }),
       IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKeys.privateJwk),
       IDENTITY_TOTP_KEY: `totp-1:${randomBytes(32).toString('base64')}`,
+      REQUEST_FINGERPRINT_KEY: randomBytes(32).toString('base64'),
       BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
       BILLING_RENEWAL_LEAD_DAYS: '7',
       BILLING_CHARGE_VALID_DAYS: '7',

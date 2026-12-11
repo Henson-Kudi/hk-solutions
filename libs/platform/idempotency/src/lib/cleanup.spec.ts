@@ -9,11 +9,20 @@ import { FixedClock } from '@hk/platform/universal';
 import type { PgSchema } from 'drizzle-orm/pg-core';
 import { createIdempotencyCleanup } from './cleanup';
 import {
+  FINGERPRINT_KEY_MIN_BYTES,
+  createRequestFingerprint,
+} from './request-fingerprint';
+import {
   IDEMPOTENCY_ERRORS,
   createIdempotency,
   idempotencyKeysTable,
   type Idempotency,
 } from './idempotency';
+
+/** Made up for the tests (ADR 0089): no secret, only its length matters. */
+const FINGERPRINT = createRequestFingerprint(
+  new Uint8Array(FINGERPRINT_KEY_MIN_BYTES).fill(7),
+);
 
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4).
@@ -91,6 +100,7 @@ describeWithPostgres('idempotency cleanup', () => {
     idempotency = createIdempotency({
       database,
       table: schema.tables.keys,
+      fingerprint: FINGERPRINT,
       clock,
       leaseMs: LEASE_MS,
       retentionMs: RETENTION_MS,
@@ -179,6 +189,7 @@ describeWithPostgres('idempotency cleanup', () => {
     const shortRetention = createIdempotency({
       database,
       table: schema.tables.keys,
+      fingerprint: FINGERPRINT,
       clock,
       leaseMs: LEASE_MS,
       retentionMs: 1_000,

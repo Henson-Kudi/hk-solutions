@@ -70,7 +70,10 @@ export interface StepUpGrant {
   readonly action: string;
   /** The service that runs the action. */
   readonly service: string;
-  /** The fingerprint of the request: hashRequest of @hk/platform/idempotency. */
+  /**
+   * The keyed fingerprint of the request (ADR 0089): createRequestFingerprint
+   * of @hk/platform/idempotency, under the key core and the service share.
+   */
   readonly requestHash: string;
   readonly idempotencyKey: string;
 }

@@ -13,7 +13,6 @@ import {
 import { Reflector } from '@nestjs/core';
 import {
   IDEMPOTENCY_KEY_HEADER,
-  hashRequest,
   type RequestFingerprint,
 } from '@hk/platform/idempotency';
 import type { Principal } from './principal';
@@ -38,11 +37,10 @@ export interface StepUpChecking {
   /** The registered actions; those of other services are ignored. */
   actions: readonly StepUpAction[];
   /**
-   * The service's keyed request fingerprint (ADR 0089), the same core takes
-   * when it gives the token. NOT USED YET: until ADR 0089's code lands, the
-   * guard takes a plain SHA-256; then it becomes required.
+   * The service's keyed request fingerprint (ADR 0089), under the same key
+   * core takes it with when it gives the token.
    */
-  fingerprint?: RequestFingerprint;
+  fingerprint: RequestFingerprint;
 }
 
 interface AuthenticatedRequest extends IncomingMessage {
@@ -265,7 +263,7 @@ const checkStepUp = async (
   }
   try {
     const grant = await checking.verifier.verify(token);
-    const requestHash = hashRequest(`${method} ${route}`, {
+    const requestHash = checking.fingerprint(`${method} ${route}`, {
       params: request.params ?? {},
       query: request.query ?? {},
       body: request.body ?? null,

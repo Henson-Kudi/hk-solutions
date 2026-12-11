@@ -25,6 +25,15 @@ import {
   type IdempotentCall,
   type IdempotentResponse,
 } from './idempotency';
+import {
+  FINGERPRINT_KEY_MIN_BYTES,
+  createRequestFingerprint,
+} from './request-fingerprint';
+
+/** Made up for the tests (ADR 0089): no secret, only its length matters. */
+const FINGERPRINT = createRequestFingerprint(
+  new Uint8Array(FINGERPRINT_KEY_MIN_BYTES).fill(7),
+);
 
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4).
@@ -144,6 +153,7 @@ describeWithPostgres('idempotency', () => {
     idempotency = createIdempotency({
       database,
       table: schema.tables.keys,
+      fingerprint: FINGERPRINT,
       clock,
       leaseMs: LEASE_MS,
     });
@@ -512,6 +522,7 @@ describeWithPostgres('idempotency', () => {
       const dying = createIdempotency({
         database: dyingAfterCommit(database),
         table: schema.tables.keys,
+        fingerprint: FINGERPRINT,
         clock,
         leaseMs: LEASE_MS,
       });

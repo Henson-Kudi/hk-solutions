@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   getTenantContext,
   withSystemTransaction,
@@ -69,7 +68,7 @@ export const idempotencyKeysTable = (schema: PgSchema) =>
       key: text('key').notNull(),
       /** What the key was first used for, for example "POST /sales/invoices". */
       operation: text('operation').notNull(),
-      /** Hash of the operation and the request. Never the request itself. */
+      /** Keyed fingerprint of the operation and the request (ADR 0089). Never the request itself. */
       requestHash: text('request_hash').notNull(),
       /** IN_PROGRESS or COMPLETED. */
       status: text('status').notNull(),
@@ -148,10 +147,9 @@ export interface IdempotencyOptions {
   retentionMs?: number;
   /**
    * Tells "the same request" from another (ADR 0089): createRequestFingerprint
-   * under the service's key. Only it is stored. NOT USED YET: until ADR 0089's
-   * code lands, a plain SHA-256 is stored; then it becomes required.
+   * under the service's key. Only the fingerprint is stored, never the request.
    */
-  fingerprint?: RequestFingerprint;
+  fingerprint: RequestFingerprint;
 }
 
 export interface Idempotency {
@@ -226,32 +224,9 @@ const MAX_CLAIM_ATTEMPTS = 3;
 
 const nextId = createUuidV7Generator();
 
-/** JSON text that is the same for equal values, whatever the order of object keys. */
-const canonicalJson = (value: unknown): string => {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(',')}]`;
-  }
-  if (typeof value === 'object' && value !== null) {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`);
-    return `{${entries.join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-};
-
 /** A value as it is after a round trip through JSON, which is how it is stored and replayed. */
 const asJson = (value: unknown): unknown =>
   value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
-
-/**
- * The fingerprint of a call: SHA-256 over the operation and the request in
- * canonical JSON. Two calls are "the same request" exactly when this matches.
- */
-export const hashRequest = (operation: string, request: unknown): string =>
-  createHash('sha256')
-    .update(canonicalJson({ operation, request: asJson(request) }))
-    .digest('hex');
 
 export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
   const { database, table } = options;
@@ -288,7 +263,7 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     const scope = tenant
       ? `${tenant.tenantId}:${tenant.businessId}`
       : PUBLIC_SCOPE;
-    const requestHash = hashRequest(call.operation, call.request);
+    const requestHash = options.fingerprint(call.operation, call.request);
     const leaseToken = nextId();
     const thisKey = and(eq(table.scope, scope), eq(table.key, key));
     const heldByThisAttempt = and(

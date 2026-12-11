@@ -374,7 +374,7 @@ export const identityTables = (schema: PgSchema) => {
       /** The registered action, such as "core.passkeys.remove". */
       action: text('action').notNull(),
       service: text('service').notNull(),
-      /** The fingerprint of the action's request: SHA-256, in hex. */
+      /** The keyed fingerprint of the action's request (ADR 0089): HMAC-SHA-256, in hex. */
       requestHash: text('request_hash').notNull(),
       idempotencyKey: text('idempotency_key').notNull(),
       /** "passkey", "authenticator", "password_and_code" or "code". */

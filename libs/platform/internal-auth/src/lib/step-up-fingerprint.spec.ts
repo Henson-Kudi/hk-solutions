@@ -7,7 +7,12 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { createHash } from 'node:crypto';
 import request from 'supertest';
-import { InternalAuthGuard, RequireStepUp, internalAuth } from './nest';
+import {
+  InternalAuthGuard,
+  RequirePerson,
+  RequireStepUp,
+  internalAuth,
+} from './nest';
 import {
   createStepUpSigner,
   createStepUpVerifier,
@@ -27,7 +32,7 @@ import {
  * fingerprint of the request (ADR 0089), the one core took when it gave the
  * token, and never against a plain hash.
  *
- * Written before the code, each marked it.failing.
+ * Written before the code, each marked it.failing then (PR 155).
  */
 const nextId = createUuidV7Generator();
 const USER = nextId();
@@ -47,6 +52,8 @@ const ACTIONS: readonly StepUpAction[] = [
 @Controller()
 class PasswordController {
   @Put('me/password')
+  // A route on the person's own account, as /me/password is (ADR 0079).
+  @RequirePerson()
   @RequireStepUp('test.password.change')
   change() {
     return { changed: true };
@@ -145,21 +152,15 @@ describe('a step-up token, checked with the service fingerprint (ADR 0089)', () 
     await app?.close();
   });
 
-  it.failing(
-    'runs with a token whose fingerprint the service function made',
-    async () => {
-      const answer = await send(serviceFingerprint(`PUT ${ROUTE}`, REQUEST));
-      expect(answer.status).toBe(200);
-      expect(answer.body).toEqual({ changed: true });
-    },
-  );
+  it('runs with a token whose fingerprint the service function made', async () => {
+    const answer = await send(serviceFingerprint(`PUT ${ROUTE}`, REQUEST));
+    expect(answer.status).toBe(200);
+    expect(answer.body).toEqual({ changed: true });
+  });
 
-  it.failing(
-    'refuses a token that carries a plain SHA-256 of the request',
-    async () => {
-      const answer = await send(plainSha256);
-      expect(answer.status).toBe(403);
-      expect(answer.body).toMatchObject({ code: 'STEP_UP_INVALID' });
-    },
-  );
+  it('refuses a token that carries a plain SHA-256 of the request', async () => {
+    const answer = await send(plainSha256);
+    expect(answer.status).toBe(403);
+    expect(answer.body).toMatchObject({ code: 'STEP_UP_INVALID' });
+  });
 });

@@ -11,6 +11,7 @@ import {
 } from '@hk/contracts/core-api';
 import { FakePasskeyDevice } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import { lastCodeOf, startStepUp, stepUpToken } from '../testing/step-up';
 import { startTestServer, type TestServer } from '../testing/test-server';
@@ -214,6 +215,55 @@ describeWithPostgres('step-up for sensitive actions', () => {
     const logged = server.memory.text();
     expect(logged).toContain('step-up token refused');
     expect(logged).not.toContain(token);
+  });
+
+  it('keeps only the keyed fingerprint of the request, in its step-up and its idempotency key (ADR 0089)', async () => {
+    const tokens = await signedIn();
+    const { device, first } = await withTwoPasskeys(tokens);
+    const auth = await personAuth(tokens);
+    const key = newKey();
+    const operation = `DELETE ${CORE_ME_ROUTES.passkey}`;
+    const keyed = server.parts.stepUp.fingerprint(operation, {
+      params: { passkeyId: first },
+      query: {},
+      body: null,
+    });
+    // What was kept before ADR 0089: a plain SHA-256 of the same text.
+    const plain = createHash('sha256')
+      .update(
+        `{"operation":"${operation}","request":{"body":null,"params":{"passkeyId":"${first}"},"query":{}}}`,
+      )
+      .digest('hex');
+    const kept = async (sql: string): Promise<string[]> =>
+      (
+        await server.schema.admin.query<{ request_hash: string }>(sql, [key])
+      ).rows.map((row) => row.request_hash);
+
+    // A step-up waiting for its proof: the row goes once it is proved.
+    await startStepUp(server, auth, {
+      action: REMOVE,
+      params: { passkeyId: first },
+      idempotencyKey: key,
+    });
+    expect(
+      await kept(
+        `select request_hash from ${server.schema.name}.step_up_starts where idempotency_key = $1`,
+      ),
+    ).toEqual([keyed]);
+
+    const token = await stepUpToken(server, auth, {
+      action: REMOVE,
+      params: { passkeyId: first },
+      idempotencyKey: key,
+      device,
+    });
+    expect((await remove(auth, first, key, token)).status).toBe(204);
+    expect(
+      await kept(
+        `select request_hash from ${server.schema.name}.idempotency_keys where key = $1`,
+      ),
+    ).toEqual([keyed]);
+    expect(keyed).not.toBe(plain);
   });
 
   it('does not let a person with a passkey answer with a code instead', async () => {

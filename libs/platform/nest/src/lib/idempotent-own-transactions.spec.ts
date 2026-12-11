@@ -7,7 +7,9 @@ import {
   type Database,
 } from '@hk/platform/db';
 import {
+  FINGERPRINT_KEY_MIN_BYTES,
   createIdempotency,
+  createRequestFingerprint,
   idempotencyKeysTable,
 } from '@hk/platform/idempotency';
 import { createMemoryLogger, type MemoryLogger } from '@hk/platform/logger';
@@ -37,6 +39,11 @@ import {
 import { LoggerModule } from './logger.module';
 import { setupHttpApp } from './setup-http-app';
 import { IDEMPOTENCY } from './tokens';
+
+/** Made up for the tests (ADR 0089): no secret, only its length matters. */
+const FINGERPRINT = createRequestFingerprint(
+  new Uint8Array(FINGERPRINT_KEY_MIN_BYTES).fill(7),
+);
 
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH: `@Idempotent({ transactions: 'own' })`
@@ -197,7 +204,11 @@ describeWithPostgres("@Idempotent({ transactions: 'own' }) over HTTP", () => {
       providers: [
         {
           provide: IDEMPOTENCY,
-          useValue: createIdempotency({ database, table: schema.tables.keys }),
+          useValue: createIdempotency({
+            database,
+            table: schema.tables.keys,
+            fingerprint: FINGERPRINT,
+          }),
         },
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
       ],
