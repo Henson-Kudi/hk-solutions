@@ -8,8 +8,10 @@ import { CORE_ME_ROUTES, addPasskeyRequest } from './me';
  * 1. `POST /me/step-up` (`startStepUpRequest`): the action, and its request
  *    exactly as it will be sent, with its Idempotency-Key. Core answers what
  *    it will do, in words to show (`summary`), and how the person proves it
- *    is them (`factor`): a passkey when they have one, otherwise their
- *    password and a code, or a code alone when they have no password.
+ *    is them (`factor`): a passkey when they have one, otherwise a code from
+ *    their authenticator app or a backup code when it is on (ADR 0087),
+ *    otherwise their password and a code, or a code alone when they have no
+ *    password.
  * 2. `POST /me/step-up/:stepUpId/verify` (`verifyStepUpRequest`): the proof.
  *    Core answers a token (`stepUpGranted`) that lives two minutes.
  * 3. The action's own request, unchanged, with the token in the
@@ -88,6 +90,35 @@ export const CORE_STEP_UP_ACTIONS = [
       body: null,
     },
   },
+  {
+    // Turning the authenticator on: a stolen session must not get to
+    // choose the second factor (ADR 0087).
+    action: 'core.authenticator.turn_on',
+    service: 'core',
+    method: 'POST',
+    route: CORE_ME_ROUTES.authenticator,
+    scope: 'account',
+    permission: null,
+    request: { params: z.strictObject({}), body: null },
+  },
+  {
+    action: 'core.authenticator.remove',
+    service: 'core',
+    method: 'DELETE',
+    route: CORE_ME_ROUTES.authenticator,
+    scope: 'account',
+    permission: null,
+    request: { params: z.strictObject({}), body: null },
+  },
+  {
+    action: 'core.backup_codes.replace',
+    service: 'core',
+    method: 'POST',
+    route: CORE_ME_ROUTES.backupCodes,
+    scope: 'account',
+    permission: null,
+    request: { params: z.strictObject({}), body: null },
+  },
 ] as const satisfies readonly StepUpActionDefinition[];
 
 export type CoreStepUpAction = (typeof CORE_STEP_UP_ACTIONS)[number]['action'];
@@ -114,8 +145,13 @@ export const startStepUpRequest = z
   );
 export type StartStepUpRequest = z.infer<typeof startStepUpRequest>;
 
-/** How the person proves it is them, strongest first (ADR 0086). */
-export const stepUpFactor = z.enum(['passkey', 'password_and_code', 'code']);
+/** How the person proves it is them, strongest first (ADR 0086, ADR 0087). */
+export const stepUpFactor = z.enum([
+  'passkey',
+  'authenticator',
+  'password_and_code',
+  'code',
+]);
 export type StepUpFactor = z.infer<typeof stepUpFactor>;
 
 export const stepUpStarted = z.object({
@@ -137,6 +173,8 @@ const code = z.string().min(1).max(16);
 
 export const verifyStepUpRequest = z.discriminatedUnion('factor', [
   z.strictObject({ factor: z.literal('passkey'), response: passkeyResponse }),
+  /** A code from the authenticator app, or a backup code. */
+  z.strictObject({ factor: z.literal('authenticator'), code }),
   z.strictObject({
     factor: z.literal('password_and_code'),
     password: z.string().min(1).max(1024),

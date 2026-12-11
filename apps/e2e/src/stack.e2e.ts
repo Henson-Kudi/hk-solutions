@@ -1,4 +1,7 @@
-import { testStepUpSigning } from '@hk/core/identity/application';
+import {
+  testSecretBox,
+  testStepUpSigning,
+} from '@hk/core/identity/application';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
@@ -77,6 +80,7 @@ describe('the Compose stack (plan row 3.11)', () => {
         passkeyVerifier: null,
         // Not what these tests are about (ADR 0086).
         stepUp: testStepUpSigning,
+        authenticatorSecrets: testSecretBox,
       },
       senders: { sms, email: createFakeEmailSender() },
       billingSettings: {

@@ -24,6 +24,7 @@ import {
   type StepUpSummarizer,
 } from './action-step-up-messages';
 import { identityFailure, type CodeSent } from './otp-flow';
+import type { Authenticators } from './authenticators';
 import type { Passkeys } from './passkeys';
 import type {
   AccountAudit,
@@ -78,6 +79,8 @@ export interface ActionStepUpOptions {
   unitOfWork: IdentityUnitOfWork;
   /** Null when passkeys are off (ADR 0085): nobody can have one then. */
   passkeys: Passkeys | null;
+  /** The authenticator app (ADR 0087); null where it is not built in. */
+  authenticators: Pick<Authenticators, 'hasAuthenticator' | 'prove'> | null;
   passwordHasher: PasswordHasher;
   otpCodec: OtpCodec;
   messenger: Messenger;
@@ -106,6 +109,8 @@ export interface StepUpBegun {
 
 export type StepUpProof =
   | { factor: 'passkey'; response: unknown }
+  /** A code from the authenticator app, or a backup code (ADR 0087). */
+  | { factor: 'authenticator'; code: string }
   | { factor: 'password_and_code'; password: string; code: string }
   | { factor: 'code'; code: string };
 
@@ -263,8 +268,12 @@ export const createActionStepUp = (
     const hasPasskey =
       options.passkeys !== null &&
       (await options.passkeys.hasPasskey({ userId: user.id }));
+    const hasAuthenticator =
+      options.authenticators !== null &&
+      (await options.authenticators.hasAuthenticator({ userId: user.id }));
     const factor = strongestFactor({
       hasPasskey,
+      hasAuthenticator,
       hasPassword: user.hasPassword,
     });
 
@@ -275,7 +284,11 @@ export const createActionStepUp = (
       factor === 'passkey' && options.passkeys
         ? await options.passkeys.beginProof({ userId: user.id })
         : null;
-    const code = factor === 'passkey' ? null : options.otpCodec.generate();
+    // A code is sent only for the factors that take one.
+    const code =
+      factor === 'password_and_code' || factor === 'code'
+        ? options.otpCodec.generate()
+        : null;
     const begun: StepUpStart = {
       id,
       userId: user.id,
@@ -364,6 +377,15 @@ export const createActionStepUp = (
       } catch {
         return false;
       }
+    }
+    if (proof.factor === 'authenticator') {
+      return (
+        options.authenticators !== null &&
+        (await options.authenticators.prove({
+          userId: begun.userId,
+          code: proof.code,
+        }))
+      );
     }
     const codeRight =
       begun.codeHash !== null &&

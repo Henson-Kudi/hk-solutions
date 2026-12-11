@@ -1,13 +1,16 @@
 import {
   CORE_ME_ROUTES,
   changePasswordRequest,
+  checkAuthenticatorRequest,
   inviteTokenRequest,
   addPasskeyRequest,
   renamePasskeyRequest,
   passwordCodeRequest,
   startStepUpRequest,
   verifyStepUpRequest,
+  type AuthenticatorStatus,
   type ChangePasswordRequest,
+  type CheckAuthenticatorRequest,
   type CodeSent,
   type InviteAccepted,
   type AddPasskeyRequest,
@@ -19,6 +22,8 @@ import {
   type MyBusinesses,
   type MySessions,
   type PasswordCodeRequest,
+  type PreparedAuthenticator,
+  type PreparedBackupCodes,
   type SessionsEnded,
   type StartStepUpRequest,
   type StepUpGranted,
@@ -72,6 +77,10 @@ const STARTS_A_STEP_UP =
   'a repeat starts another step-up, which expires unused in five minutes; at most five stay open, and codes sent are limited';
 const STEP_UP_USED_UP =
   'a right answer uses the step-up up: a repeat is refused and signs nothing';
+const SHOWS_A_SECRET =
+  'its answer is a secret shown once, which the idempotency store must never keep; a repeat makes new ones in place of those still waiting, and turns nothing on';
+const CODE_USED_UP =
+  'a code from the app is taken once: a repeat is refused, and changes nothing more';
 
 const sessionIdParam = new ZodValidationPipe(z.uuid());
 const passkeyIdParam = new ZodValidationPipe(z.uuid());
@@ -322,6 +331,92 @@ export class MeController {
     await passkeysOf(this.core).removePasskey({
       userId: person.userId,
       passkeyId,
+    });
+  }
+
+  /** Whether the authenticator app is on, and backup codes left (ADR 0087). */
+  @Get(CORE_ME_ROUTES.authenticator)
+  authenticator(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<AuthenticatorStatus> {
+    return this.core.authenticators.status({ userId: person.userId });
+  }
+
+  /**
+   * A new secret and ten backup codes to set the app up with, shown once.
+   * Nothing is on until a code from the app is checked and it is turned on.
+   */
+  @Post(CORE_ME_ROUTES.authenticatorSetup)
+  @HttpCode(200)
+  @IdempotencyExempt(SHOWS_A_SECRET)
+  setUpAuthenticator(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<PreparedAuthenticator> {
+    return this.core.authenticators.prepare({ userId: person.userId });
+  }
+
+  /** A code from the app, proving it holds the secret. */
+  @Post(CORE_ME_ROUTES.authenticatorCheck)
+  @HttpCode(204)
+  @IdempotencyExempt(CODE_USED_UP)
+  async checkAuthenticator(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(checkAuthenticatorRequest))
+    input: CheckAuthenticatorRequest,
+  ): Promise<void> {
+    await this.core.authenticators.check({
+      userId: person.userId,
+      code: input.code,
+    });
+  }
+
+  /**
+   * Turns the checked authenticator and its backup codes on, after a
+   * step-up: a stolen session must not choose the second factor.
+   */
+  @Post(CORE_ME_ROUTES.authenticator)
+  @HttpCode(200)
+  @RequireStepUp('core.authenticator.turn_on')
+  @Idempotent({ transactions: 'own' })
+  turnOnAuthenticator(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<AuthenticatorStatus> {
+    return this.core.authenticators.turnOn({ userId: person.userId });
+  }
+
+  /** Removes the authenticator and every backup code, after a step-up. */
+  @Delete(CORE_ME_ROUTES.authenticator)
+  @HttpCode(204)
+  @RequireStepUp('core.authenticator.remove')
+  @Idempotent({ transactions: 'own' })
+  async removeAuthenticator(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<void> {
+    await this.core.authenticators.remove({ userId: person.userId });
+  }
+
+  /** New backup codes, shown once. The old ones work until replaced. */
+  @Post(CORE_ME_ROUTES.newBackupCodes)
+  @HttpCode(200)
+  @IdempotencyExempt(SHOWS_A_SECRET)
+  newBackupCodes(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<PreparedBackupCodes> {
+    return this.core.authenticators.prepareBackupCodes({
+      userId: person.userId,
+    });
+  }
+
+  /** The new backup codes replace the old ones, after a step-up. */
+  @Post(CORE_ME_ROUTES.backupCodes)
+  @HttpCode(200)
+  @RequireStepUp('core.backup_codes.replace')
+  @Idempotent({ transactions: 'own' })
+  replaceBackupCodes(
+    @CurrentPrincipal() person: PersonPrincipal,
+  ): Promise<AuthenticatorStatus> {
+    return this.core.authenticators.replaceBackupCodes({
+      userId: person.userId,
     });
   }
 }

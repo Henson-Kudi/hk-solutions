@@ -1,4 +1,7 @@
-import { testStepUpSigning } from '@hk/core/identity/application';
+import {
+  testSecretBox,
+  testStepUpSigning,
+} from '@hk/core/identity/application';
 import { randomBytes } from 'node:crypto';
 import { accountWithRole, type Account } from '@hk/core/accounts/domain';
 import { assembleCore, type Core } from '@hk/core/assembly';
@@ -293,6 +296,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         passkeyVerifier: null,
         // Not what these tests are about (ADR 0086).
         stepUp: testStepUpSigning,
+        authenticatorSecrets: testSecretBox,
       },
       senders: { sms, email, whatsapp: createFakeWhatsAppSender(clock) },
       billingSettings: {

@@ -23,6 +23,11 @@ export const IDENTITY_RETENTION = {
    */
   stepUpStartSecondsAfterExpiry: DAY_SECONDS,
   /**
+   * An authenticator, or new backup codes, set up and never turned on,
+   * after the setup expires (ADR 0087). Nothing counts them.
+   */
+  abandonedSetupSecondsAfterExpiry: DAY_SECONDS,
+  /**
    * A replaced token pair, after its refresh token's lifetime ends. Until
    * then, its refresh token coming back ends the session as stolen; after,
    * it is refused as unknown and the session goes on.

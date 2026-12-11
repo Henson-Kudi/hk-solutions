@@ -1626,11 +1626,11 @@
       "checkConstraints": {
         "step_up_starts_factor": {
           "name": "step_up_starts_factor",
-          "value": "\"core\".\"step_up_starts\".\"factor\" in ('passkey', 'password_and_code', 'code')"
+          "value": "\"core\".\"step_up_starts\".\"factor\" in ('passkey', 'authenticator', 'password_and_code', 'code')"
         },
         "step_up_starts_proof": {
           "name": "step_up_starts_proof",
-          "value": "(\"core\".\"step_up_starts\".\"factor\" = 'passkey') = (\"core\".\"step_up_starts\".\"passkey_challenge\" is not null) and (\"core\".\"step_up_starts\".\"factor\" = 'passkey') = (\"core\".\"step_up_starts\".\"code_hash\" is null)"
+          "value": "(\"core\".\"step_up_starts\".\"factor\" = 'passkey') = (\"core\".\"step_up_starts\".\"passkey_challenge\" is not null) and (\"core\".\"step_up_starts\".\"factor\" in ('password_and_code', 'code')) = (\"core\".\"step_up_starts\".\"code_hash\" is not null)"
         },
         "step_up_starts_answers": {
           "name": "step_up_starts_answers",
@@ -1688,6 +1688,204 @@
         "step_up_lockouts_count": {
           "name": "step_up_lockouts_count",
           "value": "\"core\".\"step_up_lockouts\".\"count\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.authenticators": {
+      "name": "authenticators",
+      "schema": "core",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_ciphertext": {
+          "name": "secret_ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_key_id": {
+          "name": "secret_key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checks": {
+          "name": "checks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_step": {
+          "name": "last_step",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "authenticators_expiry_idx": {
+          "name": "authenticators_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "authenticators_user_id_users_id_fk": {
+          "name": "authenticators_user_id_users_id_fk",
+          "tableFrom": "authenticators",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "authenticators_status": {
+          "name": "authenticators_status",
+          "value": "\"core\".\"authenticators\".\"status\" in ('pending', 'active')"
+        },
+        "authenticators_state": {
+          "name": "authenticators_state",
+          "value": "(\"core\".\"authenticators\".\"status\" = 'pending') = (\"core\".\"authenticators\".\"expires_at\" is not null) and (\"core\".\"authenticators\".\"status\" = 'active') = (\"core\".\"authenticators\".\"confirmed_at\" is not null)"
+        },
+        "authenticators_checks": {
+          "name": "authenticators_checks",
+          "value": "\"core\".\"authenticators\".\"checks\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.backup_codes": {
+      "name": "backup_codes",
+      "schema": "core",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_set": {
+          "name": "code_set",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "backup_codes_pending_idx": {
+          "name": "backup_codes_pending_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"core\".\"backup_codes\".\"code_set\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "backup_codes_user_id_users_id_fk": {
+          "name": "backup_codes_user_id_users_id_fk",
+          "tableFrom": "backup_codes",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "backup_codes_user_id_code_set_code_hash_pk": {
+          "name": "backup_codes_user_id_code_set_code_hash_pk",
+          "columns": ["user_id", "code_set", "code_hash"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "backup_codes_set": {
+          "name": "backup_codes_set",
+          "value": "\"core\".\"backup_codes\".\"code_set\" in ('pending', 'active')"
+        },
+        "backup_codes_used": {
+          "name": "backup_codes_used",
+          "value": "\"core\".\"backup_codes\".\"used_at\" is null or \"core\".\"backup_codes\".\"code_set\" = 'active'"
         }
       },
       "isRLSEnabled": false

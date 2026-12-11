@@ -368,7 +368,7 @@ export const identityTables = (schema: PgSchema) => {
       /** The fingerprint of the action's request: SHA-256, in hex. */
       requestHash: text('request_hash').notNull(),
       idempotencyKey: text('idempotency_key').notNull(),
-      /** "passkey", "password_and_code" or "code". */
+      /** "passkey", "authenticator", "password_and_code" or "code". */
       factor: text('factor').notNull(),
       /** For a passkey: the challenge it must sign. Not a secret. */
       passkeyChallenge: text('passkey_challenge'),
@@ -392,12 +392,13 @@ export const identityTables = (schema: PgSchema) => {
       index('step_up_starts_expiry_idx').on(table.expiresAt),
       check(
         'step_up_starts_factor',
-        sql`${table.factor} in ('passkey', 'password_and_code', 'code')`,
+        sql`${table.factor} in ('passkey', 'authenticator', 'password_and_code', 'code')`,
       ),
-      // A passkey start holds a challenge and no code; any other, a code.
+      // A passkey start holds a challenge; a start that sends a code holds
+      // its hash; an authenticator start holds neither (ADR 0087).
       check(
         'step_up_starts_proof',
-        sql`(${table.factor} = 'passkey') = (${table.passkeyChallenge} is not null) and (${table.factor} = 'passkey') = (${table.codeHash} is null)`,
+        sql`(${table.factor} = 'passkey') = (${table.passkeyChallenge} is not null) and (${table.factor} in ('password_and_code', 'code')) = (${table.codeHash} is not null)`,
       ),
       check('step_up_starts_answers', sql`${table.answers} >= 0`),
     ],
@@ -424,6 +425,88 @@ export const identityTables = (schema: PgSchema) => {
     (table) => [check('step_up_lockouts_count', sql`${table.count} >= 0`)],
   );
 
+  /**
+   * People's authenticator apps (ADR 0087), one each: pending while being
+   * set up, then active. The secret is sealed with a key kept outside the
+   * database (IDENTITY_TOTP_KEY); the row says which key.
+   */
+  const authenticators = schema.table(
+    'authenticators',
+    {
+      userId: uuid('user_id')
+        .primaryKey()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      /** "pending" or "active". */
+      status: text('status').notNull(),
+      secretCiphertext: text('secret_ciphertext').notNull(),
+      secretKeyId: text('secret_key_id').notNull(),
+      /** When a right code from the app proved it holds the secret. */
+      checkedAt: timestamp('checked_at', { withTimezone: true, precision: 3 }),
+      /** Wrong codes while pending. */
+      checks: integer('checks').notNull(),
+      /** The last time step a code was taken for: each code works once. */
+      lastStep: bigint('last_step', { mode: 'number' }),
+      createdAt: timestamp('created_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      confirmedAt: timestamp('confirmed_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+      /** When a pending one is dropped. Null once active. */
+      expiresAt: timestamp('expires_at', { withTimezone: true, precision: 3 }),
+    },
+    (table) => [
+      // For the job that clears setups nobody finished.
+      index('authenticators_expiry_idx').on(table.expiresAt),
+      check(
+        'authenticators_status',
+        sql`${table.status} in ('pending', 'active')`,
+      ),
+      // Pending: waits until a set time. Active: has been turned on.
+      check(
+        'authenticators_state',
+        sql`(${table.status} = 'pending') = (${table.expiresAt} is not null) and (${table.status} = 'active') = (${table.confirmedAt} is not null)`,
+      ),
+      check('authenticators_checks', sql`${table.checks} >= 0`),
+    ],
+  );
+
+  /**
+   * Backup codes (ADR 0087), as keyed hashes, never the codes. A set is
+   * "pending" while shown and not yet turned on, then "active".
+   */
+  const backupCodes = schema.table(
+    'backup_codes',
+    {
+      userId: uuid('user_id')
+        .notNull()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      /** "pending" or "active". */
+      codeSet: text('code_set').notNull(),
+      codeHash: text('code_hash').notNull(),
+      createdAt: timestamp('created_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      usedAt: timestamp('used_at', { withTimezone: true, precision: 3 }),
+    },
+    (table) => [
+      primaryKey({ columns: [table.userId, table.codeSet, table.codeHash] }),
+      // For the job that clears sets nobody turned on.
+      index('backup_codes_pending_idx')
+        .on(table.createdAt)
+        .where(sql`${table.codeSet} = 'pending'`),
+      check('backup_codes_set', sql`${table.codeSet} in ('pending', 'active')`),
+      // A code is used only once it works.
+      check(
+        'backup_codes_used',
+        sql`${table.usedAt} is null or ${table.codeSet} = 'active'`,
+      ),
+    ],
+  );
+
   return {
     users,
     userIdentifiers,
@@ -435,6 +518,8 @@ export const identityTables = (schema: PgSchema) => {
     passkeyChallenges,
     stepUpStarts,
     stepUpLockouts,
+    authenticators,
+    backupCodes,
   };
 };
 
@@ -457,4 +542,6 @@ export const IDENTITY_GLOBAL_TABLES = [
   'passkey_challenges',
   'step_up_starts',
   'step_up_lockouts',
+  'authenticators',
+  'backup_codes',
 ] as const;

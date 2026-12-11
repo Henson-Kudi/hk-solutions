@@ -5,7 +5,11 @@ import {
 } from '@hk/contracts/core-api';
 import { assembleCore } from '@hk/core/assembly';
 import type { MessengerOptions } from '@hk/core/comms/application';
-import type { PasskeyVerifier } from '@hk/core/identity/application';
+import type { PasskeyVerifier, SecretBox } from '@hk/core/identity/application';
+import {
+  createSecretBox,
+  parseSecretBoxKeys,
+} from '@hk/core/identity/infra-totp';
 import { createWebAuthnVerifier } from '@hk/core/identity/infra-webauthn';
 import { createSmtpEmailSender } from '@hk/core/comms/infra-smtp';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
@@ -53,6 +57,8 @@ export interface CoreSettings {
   passkeyVerifier: PasskeyVerifier | null;
   /** The key core signs step-up tokens with (ADR 0086). A secret. */
   stepUpSigningKey: PrivateJwk;
+  /** Seals the authenticator apps' secrets (ADR 0087). */
+  authenticatorSecrets: SecretBox;
   /** Whose tokens core accepts, by service name. Public keys only. */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
@@ -90,6 +96,9 @@ export const settingsFrom = (
         })
       : null,
   stepUpSigningKey: config.IDENTITY_STEP_UP_SIGNING_KEY as PrivateJwk,
+  authenticatorSecrets: createSecretBox(
+    parseSecretBoxKeys(config.IDENTITY_TOTP_KEY),
+  ),
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
   serviceScopes: {
@@ -169,6 +178,7 @@ export const createCoreParts = (
         // The idempotency layer's, so that a route takes the same one.
         fingerprint: hashRequest,
       },
+      authenticatorSecrets: settings.authenticatorSecrets,
     },
     senders: settings.senders,
     billingSettings: settings.billingSettings,

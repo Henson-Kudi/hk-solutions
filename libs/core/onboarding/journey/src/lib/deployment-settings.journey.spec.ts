@@ -1,4 +1,7 @@
-import { testStepUpSigning } from '@hk/core/identity/application';
+import {
+  testSecretBox,
+  testStepUpSigning,
+} from '@hk/core/identity/application';
 import { randomBytes } from 'node:crypto';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import {
@@ -72,6 +75,7 @@ describeWithPostgres('what a deployment decides', () => {
         passkeyVerifier: null,
         // Not what these tests are about (ADR 0086).
         stepUp: testStepUpSigning,
+        authenticatorSecrets: testSecretBox,
         ...settings,
       },
       senders: { sms, email: createFakeEmailSender(clock) },

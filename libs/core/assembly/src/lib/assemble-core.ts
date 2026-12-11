@@ -41,13 +41,16 @@ import {
   createAccountAudit,
   createAccounts,
   createActionStepUp,
+  createAuthenticators,
   createInvites,
   createPasskeys,
   createSessions,
   coreStepUpSummaries,
   type AccessService,
   type ActionStepUp,
+  type Authenticators,
   type RequestFingerprint,
+  type SecretBox,
   type StepUpTokenIssuer,
   type InvitesService,
   type PasskeyVerifier,
@@ -56,6 +59,8 @@ import {
   type Sessions,
 } from '@hk/core/identity/application';
 import {
+  PgAuthenticatorRepository,
+  PgBackupCodeRepository,
   PgInviteRepository,
   PgPasskeyChallengeRepository,
   PgPasskeyRepository,
@@ -76,6 +81,10 @@ import {
   createPgIdentityUnitOfWork,
   type Argon2idParameters,
 } from '@hk/core/identity/infra-pg';
+import {
+  createTotpEngine,
+  secureBackupCodeMaker,
+} from '@hk/core/identity/infra-totp';
 import {
   createAccountLedger,
   createLedger,
@@ -167,6 +176,11 @@ export interface AssembleCoreOptions {
        */
       fingerprint: RequestFingerprint;
     };
+    /**
+     * Seals the authenticator apps' secrets (ADR 0087), with keys from the
+     * secret store, never the database.
+     */
+    authenticatorSecrets: SecretBox;
   };
   /** How messages leave: one sender per channel the deployment has. */
   senders: MessengerOptions;
@@ -187,6 +201,8 @@ export interface Core {
   passkeys: Passkeys | null;
   /** Identity: proving it is you before a sensitive action (ADR 0086). */
   stepUp: ActionStepUp;
+  /** Identity: the authenticator app and backup codes (ADR 0087). */
+  authenticators: Authenticators;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -292,8 +308,18 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   };
   const access = createAccess(accessParts);
 
+  const authenticators = createAuthenticators({
+    ...identityParts,
+    authenticators: new PgAuthenticatorRepository(tables),
+    backupCodes: new PgBackupCodeRepository(tables),
+    totp: createTotpEngine(),
+    secretBox: options.identity.authenticatorSecrets,
+    makeBackupCode: secureBackupCodeMaker,
+  });
+
   const stepUp = createActionStepUp({
     ...identityParts,
+    authenticators,
     starts: new PgStepUpStartRepository(tables),
     lockouts: new PgStepUpLockoutRepository(tables),
     passkeys,
@@ -422,6 +448,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     invites,
     passkeys,
     stepUp,
+    authenticators,
     businesses,
     locations,
     chart,

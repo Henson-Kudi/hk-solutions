@@ -121,6 +121,18 @@ describeWithPostgres('step-ups on PostgreSQL (ADR 0086)', () => {
         'hash',
       ],
       ['a factor nobody knows', 'sms_only', null, 'hash'],
+      [
+        'an authenticator start that holds a code',
+        'authenticator',
+        null,
+        'hash',
+      ],
+      [
+        'an authenticator start that holds a challenge',
+        'authenticator',
+        'Y2hhbGxlbmdl',
+        null,
+      ],
     ])('refuses %s', async (_label, factor, challenge, code) => {
       await ensureUser(USER);
       expect(await refusal(() => insert(factor, challenge, code))).toMatch(
@@ -133,6 +145,7 @@ describeWithPostgres('step-ups on PostgreSQL (ADR 0086)', () => {
       await insert('passkey', 'Y2hhbGxlbmdl', null);
       await insert('code', null, 'hash');
       await insert('password_and_code', null, 'hash');
+      await insert('authenticator', null, null);
     });
   });
 

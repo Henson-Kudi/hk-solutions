@@ -1,6 +1,9 @@
 # ADR 0087: The authenticator app, and getting an account back
 
-- **Status:** Proposed
+- **Status:** Accepted. Built in parts: the authenticator app, its backup codes and its step-up
+  actions first (PR #153); then the two-step sign-in and password reset with the password as a
+  step-up action; then tier 2 recovery and the phone or email change notice; then the owners'
+  requirement. Tier 3 waits for HK's staff console.
 - **Date:** 2026-12-11
 - **Decided by:** Henson (the recovery tiers and the factor order; then the three open points and
   clearing lost passkeys in recovery, all on 2026-12-11)
@@ -48,14 +51,19 @@ passkey. Passwords are not removed:
   replace the setting later, behind the same port.
 - **A library does the arithmetic,** behind a port, as for WebAuthn (ADR 0018): `otpauth` (MIT),
   pinned, in a new `core/identity/infra-totp` lib, tested against RFC 6238's own test vectors.
-- **Setting it up** takes two steps: start (the secret and QR code), then confirm with a code from
-  the app. It is not on until confirmed. One authenticator per person.
-- **Ten backup codes** are made when it is confirmed: ten characters each from an alphabet with no
-  look-alike letters, shown once, stored as an HMAC under a server key so a copied table is
-  useless. Each works once; a person can make a new set, which ends the old one. The person is
-  told when three or fewer remain.
-- **Wrong codes** are counted with the lockout of ADR 0017: five in fifteen minutes lock the
-  authenticator for fifteen.
+- **Setting it up** is prepare, then commit. Preparing shows the secret, the QR code and the ten
+  backup codes, once, and turns nothing on; it waits ten minutes. A code from the app then proves
+  the app holds the secret (five wrong ones end the setup). Turning it on is the step-up action:
+  its answer is kept by the idempotency layer (ADR 0086), so it shows no secret, which is why the
+  secret and the codes are shown when preparing. One authenticator per person.
+- **Ten backup codes** are shown with the secret and work once it is on: ten characters each from
+  an alphabet with no look-alike letters, stored as an HMAC under the server's code key, bound to
+  the person, so a copied table is useless. Each works once. New ones are made the same way,
+  prepare then commit: they replace the old set only when turned on, after a step-up. The person
+  is told when three or fewer remain.
+- **Wrong codes** are counted where they are used: in a step-up, with its lockout (ADR 0086: five
+  in fifteen minutes lock step-up for fifteen); in a sign-in's second step, with the lockout of
+  ADR 0017.
 
 ### Once it is on, signing in takes two steps
 
@@ -76,7 +84,7 @@ Someone holding a stolen session should not be able to lock the person out or ke
 these are step-up actions (ADR 0086), **adding to ADR 0086's first list**:
 
 - adding or removing a passkey;
-- setting up or removing the authenticator, and making new backup codes;
+- turning the authenticator on or removing it, and replacing the backup codes;
 - setting or changing the password;
 - changing the phone number or email (already in ADR 0086's list).
 

@@ -5,6 +5,7 @@ import {
   createFakeSmsSender,
 } from '@hk/core/comms/application';
 import { createFakePasskeyVerifier } from '@hk/core/identity/application';
+import { createSecretBox } from '@hk/core/identity/infra-totp';
 import { coreTables, type CoreTables } from '@hk/core/schema';
 import { runMigrations, type Migration } from '@hk/platform/db';
 import {
@@ -114,6 +115,9 @@ export const startTestServer = async (
     // Stands in for WebAuthn: the real verifier is tested in its own lib.
     passkeyVerifier: createFakePasskeyVerifier(),
     stepUpSigningKey: stepUpKeys.privateJwk,
+    authenticatorSecrets: createSecretBox([
+      { id: 'test', key: new Uint8Array(randomBytes(32)) },
+    ]),
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],

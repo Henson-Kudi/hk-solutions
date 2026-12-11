@@ -5,8 +5,8 @@ import {
   verifyStepUpRequest,
 } from './step-up';
 
-describe('core actions that need a step-up (ADR 0086)', () => {
-  it('are adding and removing a passkey, for now', () => {
+describe('core actions that need a step-up (ADR 0086, ADR 0087)', () => {
+  it('are adding and removing a passkey, and turning on, removing and renewing the authenticator', () => {
     expect(
       CORE_STEP_UP_ACTIONS.map(({ action, method, route }) => ({
         action,
@@ -24,10 +24,25 @@ describe('core actions that need a step-up (ADR 0086)', () => {
         method: 'DELETE',
         route: CORE_ME_ROUTES.passkey,
       },
+      {
+        action: 'core.authenticator.turn_on',
+        method: 'POST',
+        route: CORE_ME_ROUTES.authenticator,
+      },
+      {
+        action: 'core.authenticator.remove',
+        method: 'DELETE',
+        route: CORE_ME_ROUTES.authenticator,
+      },
+      {
+        action: 'core.backup_codes.replace',
+        method: 'POST',
+        route: CORE_ME_ROUTES.backupCodes,
+      },
     ]);
   });
 
-  it('are both on the account: they name no business and need no permission', () => {
+  it('are all on the account: they name no business and need no permission', () => {
     for (const entry of CORE_STEP_UP_ACTIONS) {
       expect({ scope: entry.scope, permission: entry.permission }).toEqual({
         scope: 'account',
@@ -83,6 +98,19 @@ describe('a proof', () => {
     ).toBe(false);
     expect(
       verifyStepUpRequest.safeParse({ factor: 'pin', pin: '1' }).success,
+    ).toBe(false);
+    // A code from the app, or a backup code as written down.
+    for (const code of ['123456', 'ABCDE-FGHJK']) {
+      expect(
+        verifyStepUpRequest.safeParse({ factor: 'authenticator', code })
+          .success,
+      ).toBe(true);
+    }
+    expect(
+      verifyStepUpRequest.safeParse({
+        factor: 'authenticator',
+        response: {},
+      }).success,
     ).toBe(false);
   });
 });

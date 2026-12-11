@@ -4,6 +4,7 @@ import {
   sameIdentifier,
   statusAfterVerification,
   type Attempts,
+  type Authenticator,
   type Identifier,
   type OtpChallenge,
   type OtpPurpose,
@@ -21,6 +22,10 @@ import { DomainError } from '@hk/platform/universal';
 import type {
   AccountAudit,
   AccountAuditEvent,
+  AuthenticatorRepository,
+  BackupCodeMaker,
+  BackupCodeRepository,
+  BackupCodeSet,
   FoundSession,
   IdentityUnitOfWork,
   NewUser,
@@ -32,11 +37,13 @@ import type {
   PasswordAttemptsRepository,
   PasswordHasher,
   RequestFingerprint,
+  SecretBox,
   SessionRepository,
   StepUpLockoutRepository,
   StepUpStartRepository,
   StepUpTokenIssuer,
   TokenCodec,
+  TotpEngine,
   UserRepository,
 } from './ports';
 
@@ -632,6 +639,114 @@ export class InMemoryStepUpLockoutRepository implements StepUpLockoutRepository 
   }
 }
 
+export class InMemoryAuthenticatorRepository implements AuthenticatorRepository {
+  private rows = new Map<string, Authenticator>();
+
+  async find(userId: string): Promise<Authenticator | null> {
+    const row = this.rows.get(userId);
+    return row ? { ...row } : null;
+  }
+
+  async save(authenticator: Authenticator): Promise<void> {
+    this.rows.set(authenticator.userId, { ...authenticator });
+  }
+
+  async remove(userId: string): Promise<boolean> {
+    return this.rows.delete(userId);
+  }
+
+  snapshot(): Map<string, Authenticator> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, Authenticator>): void {
+    this.rows = new Map(snapshot);
+  }
+}
+
+interface StoredBackupCode {
+  userId: string;
+  hash: string;
+  set: BackupCodeSet;
+  createdAt: string;
+  usedAt: string | null;
+}
+
+export class InMemoryBackupCodeRepository implements BackupCodeRepository {
+  private rows: StoredBackupCode[] = [];
+
+  async prepare(
+    userId: string,
+    hashes: readonly string[],
+    at: string,
+  ): Promise<void> {
+    this.rows = this.rows.filter(
+      (row) => !(row.userId === userId && row.set === 'pending'),
+    );
+    for (const hash of hashes) {
+      this.rows.push({
+        userId,
+        hash,
+        set: 'pending',
+        createdAt: at,
+        usedAt: null,
+      });
+    }
+  }
+
+  async pendingSince(userId: string): Promise<string | null> {
+    return (
+      this.rows.find((row) => row.userId === userId && row.set === 'pending')
+        ?.createdAt ?? null
+    );
+  }
+
+  async activate(userId: string): Promise<void> {
+    this.rows = this.rows
+      .filter((row) => !(row.userId === userId && row.set === 'active'))
+      .map((row) =>
+        row.userId === userId ? { ...row, set: 'active' as const } : row,
+      );
+  }
+
+  async use(userId: string, hash: string, at: string): Promise<boolean> {
+    const row = this.rows.find(
+      (candidate) =>
+        candidate.userId === userId &&
+        candidate.set === 'active' &&
+        candidate.hash === hash &&
+        candidate.usedAt === null,
+    );
+    if (!row) return false;
+    row.usedAt = at;
+    return true;
+  }
+
+  async left(userId: string): Promise<number> {
+    return this.rows.filter(
+      (row) =>
+        row.userId === userId && row.set === 'active' && row.usedAt === null,
+    ).length;
+  }
+
+  async removeAll(userId: string): Promise<void> {
+    this.rows = this.rows.filter((row) => row.userId !== userId);
+  }
+
+  snapshot(): StoredBackupCode[] {
+    return this.rows.map((row) => ({ ...row }));
+  }
+
+  restore(snapshot: StoredBackupCode[]): void {
+    this.rows = snapshot.map((row) => ({ ...row }));
+  }
+
+  /** FOR TESTS: every hash held, with its set. */
+  all(): StoredBackupCode[] {
+    return this.snapshot();
+  }
+}
+
 export interface InMemoryIdentityStore {
   users: InMemoryUserRepository;
   otps: InMemoryOtpRepository;
@@ -641,6 +756,8 @@ export interface InMemoryIdentityStore {
   passkeyChallenges: InMemoryPasskeyChallengeRepository;
   stepUpStarts: InMemoryStepUpStartRepository;
   stepUpLockouts: InMemoryStepUpLockoutRepository;
+  authenticators: InMemoryAuthenticatorRepository;
+  backupCodes: InMemoryBackupCodeRepository;
   unitOfWork: IdentityUnitOfWork;
 }
 
@@ -662,6 +779,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
   const passkeyChallenges = new InMemoryPasskeyChallengeRepository();
   const stepUpStarts = new InMemoryStepUpStartRepository();
   const stepUpLockouts = new InMemoryStepUpLockoutRepository();
+  const authenticators = new InMemoryAuthenticatorRepository();
+  const backupCodes = new InMemoryBackupCodeRepository();
   let depth = 0;
   const unitOfWork: IdentityUnitOfWork = {
     run: async (action) => {
@@ -676,6 +795,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         passkeyChallenges: passkeyChallenges.snapshot(),
         stepUpStarts: stepUpStarts.snapshot(),
         stepUpLockouts: stepUpLockouts.snapshot(),
+        authenticators: authenticators.snapshot(),
+        backupCodes: backupCodes.snapshot(),
       };
       depth += 1;
       try {
@@ -689,6 +810,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         passkeyChallenges.restore(before.passkeyChallenges);
         stepUpStarts.restore(before.stepUpStarts);
         stepUpLockouts.restore(before.stepUpLockouts);
+        authenticators.restore(before.authenticators);
+        backupCodes.restore(before.backupCodes);
         throw error;
       } finally {
         depth -= 1;
@@ -704,6 +827,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
     passkeyChallenges,
     stepUpStarts,
     stepUpLockouts,
+    authenticators,
+    backupCodes,
     unitOfWork,
   };
 };
@@ -997,4 +1122,72 @@ export const testStepUpSigning = {
   } satisfies StepUpTokenIssuer,
   fingerprint: ((operation, request) =>
     JSON.stringify([operation, request])) satisfies RequestFingerprint,
+};
+
+/**
+ * A stand-in for the TOTP arithmetic, FOR TESTS ONLY: codes follow from the
+ * secret and the time step by a rule anyone can work out, so a test can
+ * "read the app" with `codeAt`. The real engine, and RFC 6238's own test
+ * vectors, are in core/identity/infra-totp.
+ */
+export const createTestTotpEngine = (): TotpEngine & {
+  codeAt(secret: string, at: Date): string;
+} => {
+  let made = 0;
+  const stepOf = (at: Date): number => Math.floor(at.getTime() / 30_000);
+  const seedOf = (secret: string): number =>
+    [...secret].reduce(
+      (sum, char) => (sum * 31 + char.charCodeAt(0)) % 999_983,
+      7,
+    );
+  const codeFor = (secret: string, step: number): string =>
+    String((seedOf(secret) * 7_919 + step * 104_729) % 1_000_000).padStart(
+      6,
+      '0',
+    );
+  return {
+    newSecret: () => `TESTSECRET${String((made += 1)).padStart(22, 'A')}`,
+    uri: ({ secret, issuer, label }) =>
+      `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`,
+    matchStep: ({ secret, code, at }) => {
+      for (const step of [stepOf(at) - 1, stepOf(at), stepOf(at) + 1]) {
+        if (codeFor(secret, step) === code) return step;
+      }
+      return null;
+    },
+    codeAt: (secret, at) => codeFor(secret, stepOf(at)),
+  };
+};
+
+/**
+ * A stand-in for the secret box, FOR TESTS ONLY: it hides nothing. The real
+ * one, AES-256-GCM, is in core/identity/infra-totp.
+ */
+export const testSecretBox: SecretBox = {
+  seal: (plaintext) => ({ ciphertext: `sealed:${plaintext}`, keyId: 'test' }),
+  open: (sealed) => {
+    if (sealed.keyId !== 'test' || !sealed.ciphertext.startsWith('sealed:')) {
+      throw new Error('This test secret box did not seal that.');
+    }
+    return sealed.ciphertext.slice('sealed:'.length);
+  },
+};
+
+/** Backup codes in a known order, FOR TESTS ONLY. */
+export const createTestBackupCodeMaker = (): BackupCodeMaker & {
+  made: string[];
+} => {
+  const made: string[] = [];
+  const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const maker = (() => {
+    const n = made.length;
+    const code = Array.from(
+      { length: 10 },
+      (_, i) => alphabet[(n * 7 + i * 3) % alphabet.length],
+    ).join('');
+    made.push(code);
+    return code;
+  }) as BackupCodeMaker & { made: string[] };
+  maker.made = made;
+  return maker;
 };
