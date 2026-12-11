@@ -156,6 +156,20 @@ export const IDENTITY_ERRORS = {
   STEP_UP_PROOF_INVALID: 'IDENTITY_STEP_UP_PROOF_INVALID',
   /** Too many wrong answers: step-up is locked a while. 429. */
   STEP_UP_LOCKED: 'IDENTITY_STEP_UP_LOCKED',
+
+  // The authenticator app and backup codes (ADR 0087).
+  /** The person has an authenticator on already: remove it first. */
+  AUTHENTICATOR_EXISTS: 'IDENTITY_AUTHENTICATOR_EXISTS',
+  /** Nothing prepared to check or turn on: expired, or never started. */
+  AUTHENTICATOR_NOT_PREPARED: 'IDENTITY_AUTHENTICATOR_NOT_PREPARED',
+  /** The code from the app is wrong. Details carry how many tries are left. */
+  AUTHENTICATOR_CODE_INVALID: 'IDENTITY_AUTHENTICATOR_CODE_INVALID',
+  /** Turned on before a code from the app proved it has the secret. */
+  AUTHENTICATOR_NOT_CHECKED: 'IDENTITY_AUTHENTICATOR_NOT_CHECKED',
+  /** The person has no authenticator to remove or make codes for. */
+  AUTHENTICATOR_NOT_SET_UP: 'IDENTITY_AUTHENTICATOR_NOT_SET_UP',
+  /** No new backup codes were prepared to turn on, or they expired. */
+  BACKUP_CODES_NOT_PREPARED: 'IDENTITY_BACKUP_CODES_NOT_PREPARED',
 } as const;
 
 export type IdentityErrorCode =

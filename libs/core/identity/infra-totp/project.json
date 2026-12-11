@@ -1,0 +1,19 @@
+{
+  "name": "core-identity-infra-totp",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/core/identity/infra-totp/src",
+  "projectType": "library",
+  "tags": ["scope:core", "layer:infra-node"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/libs/core/identity/infra-totp",
+        "main": "libs/core/identity/infra-totp/src/index.ts",
+        "tsConfig": "libs/core/identity/infra-totp/tsconfig.lib.json",
+        "assets": ["libs/core/identity/infra-totp/*.md"]
+      }
+    }
+  }
+}

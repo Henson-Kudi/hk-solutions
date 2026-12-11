@@ -1,4 +1,8 @@
-import { IDENTITY_RETENTION, SESSION_RULES } from '@hk/core/identity/domain';
+import {
+  AUTHENTICATOR_RULES,
+  IDENTITY_RETENTION,
+  SESSION_RULES,
+} from '@hk/core/identity/domain';
 import type { Database } from '@hk/platform/db';
 import { systemClock, type Clock } from '@hk/platform/universal';
 import {
@@ -35,6 +39,8 @@ export interface IdentityCleanupOptions {
     | 'sessions'
     | 'sessionTokenPairs'
     | 'stepUpStarts'
+    | 'authenticators'
+    | 'backupCodes'
   >;
   /** Defaults to the system clock. */
   clock?: Clock;
@@ -69,6 +75,8 @@ export const createPgIdentityCleanup = (
     sessions,
     sessionTokenPairs,
     stepUpStarts,
+    authenticators,
+    backupCodes,
   } = options.tables;
   const clock = options.clock ?? systemClock;
   const batchSize = options.batchSize ?? 1_000;
@@ -141,6 +149,59 @@ export const createPgIdentityCleanup = (
         .where(inArray(stepUpStarts.id, batch))
         .returning({ id: stepUpStarts.id });
       return deleted.length;
+    },
+  };
+
+  // An authenticator, or new backup codes, never turned on (ADR 0087). A
+  // set of backup codes is pending for as long as an authenticator is.
+  const abandonedSetups: IdentityCleanupJob = {
+    name: 'abandoned authenticator setups',
+    batchSize,
+    purge: async () => {
+      const cutoff = before(
+        clock.now(),
+        IDENTITY_RETENTION.abandonedSetupSecondsAfterExpiry,
+      );
+      const setups = db
+        .select({ userId: authenticators.userId })
+        .from(authenticators)
+        .where(
+          and(
+            eq(authenticators.status, 'pending'),
+            lte(authenticators.expiresAt, cutoff),
+          ),
+        )
+        .orderBy(asc(authenticators.expiresAt), asc(authenticators.userId))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deletedSetups = await db
+        .delete(authenticators)
+        .where(inArray(authenticators.userId, setups))
+        .returning({ userId: authenticators.userId });
+
+      const createdBy = before(cutoff, AUTHENTICATOR_RULES.pendingTtlSeconds);
+      const codes = db
+        .select({ userId: backupCodes.userId, codeHash: backupCodes.codeHash })
+        .from(backupCodes)
+        .where(
+          and(
+            eq(backupCodes.codeSet, 'pending'),
+            lte(backupCodes.createdAt, createdBy),
+          ),
+        )
+        .orderBy(asc(backupCodes.createdAt))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deletedCodes = await db
+        .delete(backupCodes)
+        .where(
+          and(
+            eq(backupCodes.codeSet, 'pending'),
+            sql`(${backupCodes.userId}, ${backupCodes.codeHash}) in ${codes}`,
+          ),
+        )
+        .returning({ userId: backupCodes.userId });
+      return deletedSetups.length + deletedCodes.length;
     },
   };
 
@@ -252,6 +313,7 @@ export const createPgIdentityCleanup = (
     expiredCodes,
     expiredPasskeyChallenges,
     expiredStepUps,
+    abandonedSetups,
     replacedPairs,
     signedOutSessions,
     unusedSessions,

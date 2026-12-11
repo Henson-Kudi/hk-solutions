@@ -13,6 +13,7 @@ import {
   createActionStepUp,
   type ActionStepUp,
   type ActionStepUpOptions,
+  type StepUpProof,
   type StepUpActionRule,
 } from './action-step-up';
 import {
@@ -20,11 +21,15 @@ import {
   createFakePasskeyVerifier,
   createInMemoryIdentityStore,
   createRecordingAccountAudit,
+  createTestBackupCodeMaker,
   createTestOtpCodec,
   createTestTokenCodec,
+  createTestTotpEngine,
+  testSecretBox,
   insecureTestPasswordHasher,
   type InMemoryIdentityStore,
 } from './in-memory';
+import { createAuthenticators } from './authenticators';
 import { createPasskeys, type Passkeys } from './passkeys';
 import type { StepUpTokenGrant } from './ports';
 
@@ -121,6 +126,7 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
       rules: [REMOVE, CHANGE_ROLE],
       permissionsIn: async ({ userId }) => held[userId] ?? null,
       audit,
+      authenticators: null,
       ...overrides,
     });
 
@@ -622,6 +628,130 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
       expect(written).not.toContain(PASSWORD);
       expect(written).not.toContain('token-');
     });
+  });
+});
+
+describe('step-up with the authenticator app (ADR 0087)', () => {
+  const PHONE: Identifier = { kind: 'phone', value: '+237600000299' };
+  const SESSION_A = '018f0000-0000-7000-8000-00000000e0a1';
+
+  const setUp = async () => {
+    const store = createInMemoryIdentityStore();
+    const clock = new FixedClock(START);
+    const totp = createTestTotpEngine();
+    const otpCodec = createTestOtpCodec();
+    const sms = createFakeSmsSender(clock);
+    const authenticators = createAuthenticators({
+      users: store.users,
+      authenticators: store.authenticators,
+      backupCodes: store.backupCodes,
+      unitOfWork: store.unitOfWork,
+      totp,
+      secretBox: testSecretBox,
+      makeBackupCode: createTestBackupCodeMaker(),
+      otpCodec,
+      clock,
+      appName: 'HK',
+    });
+    const grants: StepUpTokenGrant[] = [];
+    const stepUp = createActionStepUp({
+      users: store.users,
+      starts: store.stepUpStarts,
+      lockouts: store.stepUpLockouts,
+      unitOfWork: store.unitOfWork,
+      passkeys: null,
+      authenticators,
+      passwordHasher: insecureTestPasswordHasher,
+      otpCodec,
+      messenger: createMessenger({
+        sms,
+        whatsapp: createFakeWhatsAppSender(clock),
+        email: createFakeEmailSender(clock),
+      }),
+      clock,
+      newId: sequentialIds(8),
+      appName: 'HK',
+      fingerprint: (operation, request) => JSON.stringify([operation, request]),
+      tokens: {
+        issue: async (grant) => {
+          grants.push(grant);
+          return { token: 'token', expiresAt: START };
+        },
+      },
+      rules: [REMOVE],
+    });
+    const user = await store.users.create({
+      id: '018f0000-0000-7000-8000-00000000c0a1',
+      name: 'Femi Example',
+      locale: 'en',
+      identifiers: [PHONE],
+      passwordHash: `test-hash:${PASSWORD}`,
+      createdAt: START,
+    });
+    await store.users.markIdentifierVerified(user.id, PHONE, START);
+    const prepared = await authenticators.prepare({ userId: user.id });
+    await authenticators.check({
+      userId: user.id,
+      code: totp.codeAt(prepared.secret, clock.now()),
+    });
+    await authenticators.turnOn({ userId: user.id });
+    clock.advance(30_000);
+    const start = (key: string) =>
+      stepUp.start({
+        userId: user.id,
+        sessionId: SESSION_A,
+        action: REMOVE.action,
+        businessId: null,
+        idempotencyKey: key,
+        request: {
+          params: { passkeyId: '018f0000-0000-7000-8000-00000000f0a1' },
+          query: {},
+          body: null,
+        },
+      });
+    const verify = (stepUpId: string, proof: StepUpProof) =>
+      stepUp.verify({ userId: user.id, sessionId: SESSION_A, stepUpId, proof });
+    return { store, clock, totp, sms, grants, prepared, start, verify };
+  };
+
+  it('asks a person with the app for a code from it, and sends no code', async () => {
+    const { sms, start } = await setUp();
+    const begun = await start('k-1');
+    expect(begun.factor).toBe('authenticator');
+    expect(begun.codeSent).toBeNull();
+    expect(sms.sent).toEqual([]);
+  });
+
+  it('takes a code from the app, or a backup code, once each', async () => {
+    const { clock, totp, grants, prepared, start, verify } = await setUp();
+    const first = await start('k-1');
+    const code = totp.codeAt(prepared.secret, clock.now());
+    await verify(first.stepUpId, { factor: 'authenticator', code });
+    const second = await start('k-2');
+    expect(
+      await codeOf(() =>
+        verify(second.stepUpId, { factor: 'authenticator', code }),
+      ),
+    ).toBe(IDENTITY_ERRORS.STEP_UP_PROOF_INVALID);
+    await verify(second.stepUpId, {
+      factor: 'authenticator',
+      code: prepared.backupCodes[0] as string,
+    });
+    expect(grants).toHaveLength(2);
+  });
+
+  it('does not let a person with the app answer with their password and a code', async () => {
+    const { start, verify } = await setUp();
+    const begun = await start('k-1');
+    expect(
+      await codeOf(() =>
+        verify(begun.stepUpId, {
+          factor: 'password_and_code',
+          password: PASSWORD,
+          code: '123456',
+        }),
+      ),
+    ).toBe(IDENTITY_ERRORS.STEP_UP_FACTOR_MISMATCH);
   });
 });
 

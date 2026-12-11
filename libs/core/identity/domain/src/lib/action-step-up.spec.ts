@@ -23,24 +23,25 @@ const start: StepUpStart = {
   expiresAt: '2026-12-11T10:05:00.000Z',
 };
 
-describe('the strongest way a person can prove it (ADR 0086)', () => {
-  it('is a passkey whenever they have one, password or not', () => {
-    expect(strongestFactor({ hasPasskey: true, hasPassword: true })).toBe(
-      'passkey',
-    );
-    expect(strongestFactor({ hasPasskey: true, hasPassword: false })).toBe(
-      'passkey',
-    );
-  });
-
-  it('is the password and a code without a passkey, and a code alone without either', () => {
-    expect(strongestFactor({ hasPasskey: false, hasPassword: true })).toBe(
-      'password_and_code',
-    );
-    expect(strongestFactor({ hasPasskey: false, hasPassword: false })).toBe(
-      'code',
-    );
-  });
+describe('the strongest way a person can prove it (ADR 0086, ADR 0087)', () => {
+  // Every combination: the strongest factor held always wins.
+  it.each([
+    [true, true, true, 'passkey'],
+    [true, true, false, 'passkey'],
+    [true, false, true, 'passkey'],
+    [true, false, false, 'passkey'],
+    [false, true, true, 'authenticator'],
+    [false, true, false, 'authenticator'],
+    [false, false, true, 'password_and_code'],
+    [false, false, false, 'code'],
+  ] as const)(
+    'with a passkey %s, an authenticator %s and a password %s, is %s',
+    (hasPasskey, hasAuthenticator, hasPassword, factor) => {
+      expect(
+        strongestFactor({ hasPasskey, hasAuthenticator, hasPassword }),
+      ).toBe(factor);
+    },
+  );
 });
 
 describe('a step-up start', () => {

@@ -124,6 +124,8 @@ services:
       INTERNAL_AUTH_TRUSTED_KEYS: ${HK_CORE_TRUSTED_KEYS:-}
       # Core's own key for step-up tokens (ADR 0086).
       IDENTITY_STEP_UP_SIGNING_KEY: ${HK_CORE_STEP_UP_KEY:-}
+      # The keys core seals authenticator secrets with (ADR 0087).
+      IDENTITY_TOTP_KEY: ${HK_CORE_TOTP_KEY:-}
       # HK's billing settings, as a local stack has them (ADR 0077).
       BILLING_PRICE_MOVE_NOTICE_DAYS: 30
       BILLING_RENEWAL_LEAD_DAYS: 7

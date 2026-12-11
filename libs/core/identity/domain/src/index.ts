@@ -1,5 +1,6 @@
 export * from './lib/access';
 export * from './lib/action-step-up';
+export * from './lib/authenticator';
 export * from './lib/errors';
 export * from './lib/identifier';
 export * from './lib/invite';

@@ -11,6 +11,7 @@ describe('how long identity keeps what can no longer be used', () => {
       codeSecondsAfterExpiry: DAY,
       passkeyChallengeSecondsAfterExpiry: DAY,
       stepUpStartSecondsAfterExpiry: DAY,
+      abandonedSetupSecondsAfterExpiry: DAY,
       replacedPairSecondsAfterExpiry: 30 * DAY,
       endedSessionSeconds: 90 * DAY,
     });

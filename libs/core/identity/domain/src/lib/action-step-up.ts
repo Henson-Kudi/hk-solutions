@@ -32,6 +32,8 @@ export const STEP_UP_LOCKOUT_RULES: AttemptRules = {
 /** How a person proves it, strongest first. Never their choice: the server's. */
 export const STEP_UP_FACTORS = [
   'passkey',
+  /** A code from the authenticator app, or a backup code (ADR 0087). */
+  'authenticator',
   'password_and_code',
   'code',
 ] as const;
@@ -87,16 +89,20 @@ export const isStepUpStartUsable = (
   start.answers < ACTION_STEP_UP_RULES.maxAnswers;
 
 /**
- * The strongest way this person can prove it (ADR 0086). A person who has a
- * passkey must use it: an attacker holding their session does not get to
- * choose the password instead.
+ * The strongest way this person can prove it (ADR 0086, ADR 0087). A person
+ * who has a passkey must use it, and one with an authenticator must use that:
+ * an attacker holding their session does not get to choose the password
+ * instead.
  */
 export const strongestFactor = (person: {
   hasPasskey: boolean;
+  hasAuthenticator: boolean;
   hasPassword: boolean;
 }): StepUpFactor =>
   person.hasPasskey
     ? 'passkey'
-    : person.hasPassword
-      ? 'password_and_code'
-      : 'code';
+    : person.hasAuthenticator
+      ? 'authenticator'
+      : person.hasPassword
+        ? 'password_and_code'
+        : 'code';

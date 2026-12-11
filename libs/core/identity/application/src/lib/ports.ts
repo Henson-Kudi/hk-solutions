@@ -2,6 +2,7 @@ import type { SystemRoleKey } from '@hk/contracts/permissions';
 import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
   Attempts,
+  Authenticator,
   Identifier,
   Invite,
   MemberPin,
@@ -12,6 +13,7 @@ import type {
   PasskeyChallenge,
   PasswordAttempts,
   Role,
+  SealedSecret,
   Session,
   SessionRevokeReason,
   SessionTokenPair,
@@ -679,3 +681,65 @@ export interface StepUpTokenGrant {
 export interface StepUpTokenIssuer {
   issue(grant: StepUpTokenGrant): Promise<{ token: string; expiresAt: string }>;
 }
+
+/**
+ * People's authenticators (ADR 0087), at most one each. Global, like the
+ * rest of a person's sign-in.
+ */
+export interface AuthenticatorRepository {
+  /**
+   * The person's authenticator, pending or on, or null. On PostgreSQL its
+   * row stays locked until the unit of work ends, so two codes sent
+   * together are judged one after the other, and one is refused as used.
+   */
+  find(userId: string): Promise<Authenticator | null>;
+  /** Writes it, in place of any the person had. */
+  save(authenticator: Authenticator): Promise<void>;
+  /** False when there was none. */
+  remove(userId: string): Promise<boolean>;
+}
+
+/** Which set a backup code belongs to: shown and waiting, or working. */
+export type BackupCodeSet = 'pending' | 'active';
+
+/** Backup codes, as keyed hashes, never the codes. */
+export interface BackupCodeRepository {
+  /** Puts a new pending set in place of any pending one. */
+  prepare(userId: string, hashes: readonly string[], at: string): Promise<void>;
+  /** When the pending set was made, or null when there is none. */
+  pendingSince(userId: string): Promise<string | null>;
+  /** The pending set becomes the working one; the old working set ends. */
+  activate(userId: string): Promise<void>;
+  /** Uses a working code once. False when it is not one, or was used. */
+  use(userId: string, hash: string, at: string): Promise<boolean>;
+  /** Working codes not yet used. */
+  left(userId: string): Promise<number>;
+  removeAll(userId: string): Promise<void>;
+}
+
+/** The arithmetic of RFC 6238, as a library does it (ADR 0087). */
+export interface TotpEngine {
+  /** A new random secret, in base32 as apps take it. */
+  newSecret(): string;
+  /** The otpauth:// address a QR code carries. */
+  uri(input: { secret: string; issuer: string; label: string }): string;
+  /**
+   * The time step the code is right for, within the drift allowed, or null.
+   * The caller refuses a step already used.
+   */
+  matchStep(input: { secret: string; code: string; at: Date }): number | null;
+}
+
+/**
+ * Encrypts what must be read back, unlike a password: the authenticator's
+ * secret. Keys are kept outside the database, and each sealed value says
+ * which key sealed it.
+ */
+export interface SecretBox {
+  seal(plaintext: string): SealedSecret;
+  /** Throws when the key is unknown or the value was changed. */
+  open(sealed: SealedSecret): string;
+}
+
+/** Makes one random backup code, canonical: upper case, no dash. */
+export type BackupCodeMaker = () => string;

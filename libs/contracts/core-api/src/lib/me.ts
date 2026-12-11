@@ -38,7 +38,62 @@ export const CORE_ME_ROUTES = {
   stepUp: '/me/step-up',
   /** POST: proves it, and receives the step-up token. */
   verifyStepUp: '/me/step-up/:stepUpId/verify',
+  /**
+   * The authenticator app (ADR 0087). GET: whether it is on. POST: turns
+   * on the one set up and checked, after a step-up. DELETE: removes it and
+   * every backup code, after a step-up.
+   */
+  authenticator: '/me/authenticator',
+  /** POST: a new secret and backup codes to set it up with, shown once. */
+  authenticatorSetup: '/me/authenticator/setup',
+  /** POST: a code from the app, proving it holds the secret. */
+  authenticatorCheck: '/me/authenticator/check',
+  /** POST: new backup codes, shown once, not yet working. */
+  newBackupCodes: '/me/authenticator/backup-codes/new',
+  /** POST: the new backup codes replace the old ones, after a step-up. */
+  backupCodes: '/me/authenticator/backup-codes',
 } as const;
+
+/** Whether the authenticator app is on, and how many backup codes are left. */
+export const authenticatorStatus = z.object({
+  on: z.boolean(),
+  /** ISO 8601, or null when it is off. */
+  since: z.string().nullable(),
+  backupCodesLeft: z.number().int().nonnegative(),
+  /** Three or fewer left: ask the person to make new ones. */
+  fewBackupCodesLeft: z.boolean(),
+});
+export type AuthenticatorStatus = z.infer<typeof authenticatorStatus>;
+
+/**
+ * Shown once and never again: the secret, for typing into the app or as a
+ * QR code of `uri`, and ten backup codes to write down. Nothing is on until
+ * a code from the app is checked and the authenticator is turned on.
+ */
+export const preparedAuthenticator = z.object({
+  secret: z.string(),
+  /** The otpauth:// address to show as a QR code. */
+  uri: z.string(),
+  backupCodes: z.array(z.string()),
+  /** ISO 8601. Check and turn on before this, or set up again. */
+  expiresAt: z.string(),
+});
+export type PreparedAuthenticator = z.infer<typeof preparedAuthenticator>;
+
+export const checkAuthenticatorRequest = z.strictObject({
+  code: z.string().regex(/^[0-9]{6}$/),
+});
+export type CheckAuthenticatorRequest = z.infer<
+  typeof checkAuthenticatorRequest
+>;
+
+/** New backup codes, shown once. The old ones work until these replace them. */
+export const preparedBackupCodes = z.object({
+  backupCodes: z.array(z.string()),
+  /** ISO 8601. Replace the old ones before this, or make new ones again. */
+  expiresAt: z.string(),
+});
+export type PreparedBackupCodes = z.infer<typeof preparedBackupCodes>;
 
 /** Adds the passkey the device made, answering the registration options. */
 export const addPasskeyRequest = z.strictObject({

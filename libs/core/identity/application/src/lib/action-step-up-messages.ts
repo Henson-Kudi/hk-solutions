@@ -143,4 +143,16 @@ export const coreStepUpSummaries = (options: {
       ? `Remove the passkey “${name}” from your account`
       : 'Remove a passkey from your account';
   },
+  'core.authenticator.turn_on': async ({ locale }) =>
+    languageOf(locale) === 'fr'
+      ? "Activer l'application d'authentification sur votre compte"
+      : 'Turn on the authenticator app for your account',
+  'core.authenticator.remove': async ({ locale }) =>
+    languageOf(locale) === 'fr'
+      ? "Retirer l'application d'authentification et tous les codes de secours de votre compte"
+      : 'Remove the authenticator app and every backup code from your account',
+  'core.backup_codes.replace': async ({ locale }) =>
+    languageOf(locale) === 'fr'
+      ? 'Remplacer vos codes de secours : les anciens ne fonctionneront plus'
+      : 'Replace your backup codes: the old ones will stop working',
 });

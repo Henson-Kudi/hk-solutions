@@ -101,18 +101,30 @@ const stepUpKeyLine = () => {
   return `HK_CORE_STEP_UP_KEY=${literal(JSON.stringify(key))}`;
 };
 
+/** The key core seals authenticator secrets with (ADR 0087). */
+const totpKeyLine = () =>
+  `HK_CORE_TOTP_KEY=${literal(`local-1:${randomBytes(32).toString('base64')}`)}`;
+
+/** Secrets added after the first file was written, with how each is made. */
+const LATER_SECRETS = [
+  { name: 'HK_CORE_STEP_UP_KEY', what: 'the step-up key', line: stepUpKeyLine },
+  {
+    name: 'HK_CORE_TOTP_KEY',
+    what: 'the authenticator key',
+    line: totpKeyLine,
+  },
+];
+
 const ensureSecrets = () => {
   if (existsSync(envFile)) {
     // A file made before a secret was added gets the new one, and keeps
     // everything it has: nobody is signed out.
-    const text = readFileSync(envFile, 'utf8');
-    if (!/^HK_CORE_STEP_UP_KEY=/m.test(text)) {
-      writeFileSync(
-        envFile,
-        `${text.endsWith('\n') ? text : `${text}\n`}${stepUpKeyLine()}\n`,
-        { mode: 0o600 },
-      );
-      console.log(`stack: the step-up key added to ${envFile}`);
+    let text = readFileSync(envFile, 'utf8');
+    for (const secret of LATER_SECRETS) {
+      if (new RegExp(`^${secret.name}=`, 'm').test(text)) continue;
+      text = `${text.endsWith('\n') ? text : `${text}\n`}${secret.line()}\n`;
+      writeFileSync(envFile, text, { mode: 0o600 });
+      console.log(`stack: ${secret.what} added to ${envFile}`);
     }
     return;
   }
@@ -136,7 +148,7 @@ const ensureSecrets = () => {
       `HK_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(signing))}`,
       `HK_CORE_TRUSTED_KEYS=${literal(JSON.stringify(trusted))}`,
       `HK_OTP_SECRET=${literal(randomBytes(32).toString('base64'))}`,
-      stepUpKeyLine(),
+      ...LATER_SECRETS.map((secret) => secret.line()),
       '',
     ].join('\n'),
     { mode: 0o600 },

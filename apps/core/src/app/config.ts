@@ -4,6 +4,7 @@ import {
   serviceEnv,
   type Environment,
 } from '@hk/platform/config';
+import { parseSecretBoxKeys } from '@hk/core/identity/infra-totp';
 import type { PublicJwk } from '@hk/platform/internal-auth';
 import { z } from 'zod';
 
@@ -85,6 +86,20 @@ const signingKey = (): z.ZodType<Record<string, unknown>, string> =>
       ),
     ) as unknown as z.ZodType<Record<string, unknown>, string>;
 
+/**
+ * The keys that seal the authenticator apps' secrets (ADR 0087), as
+ * `id:base64` of 32 bytes, separated by commas: the first seals, every one
+ * opens. Never logged: an error names the setting and, at most, a key's id.
+ */
+const totpKeys = (): z.ZodType<string, string> =>
+  z.string().superRefine((text, context) => {
+    try {
+      parseSecretBoxKeys(text);
+    } catch (error) {
+      context.addIssue({ code: 'custom', message: (error as Error).message });
+    }
+  });
+
 const days = (): z.ZodType<number, string> => env.integer({ min: 0, max: 366 });
 
 const schema = z
@@ -104,6 +119,12 @@ const schema = z
      * service that runs a step-up action is given that half.
      */
     IDENTITY_STEP_UP_SIGNING_KEY: signingKey(),
+    /**
+     * The keys the authenticator apps' secrets are sealed with (ADR 0087).
+     * Every copy of the server needs the same ones. To change key, put the
+     * new one first and keep the old one after it.
+     */
+    IDENTITY_TOTP_KEY: totpKeys(),
     /**
      * HK's own billing settings, in whole days. They have no default: what a
      * customer is charged and when is decided, not assumed.

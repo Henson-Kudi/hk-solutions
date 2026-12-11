@@ -44,6 +44,7 @@
     "libphonenumber-js": "1.13.17",
     "next": "~16.4.1",
     "nodemailer": "^10.6.6",
+    "otpauth": "9.6.0",
     "papaparse": "^5.7.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",

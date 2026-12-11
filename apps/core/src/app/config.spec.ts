@@ -22,11 +22,16 @@ const STEP_UP_KEY = JSON.stringify({
   kid: 'step-up-1',
 });
 
+/** Keys to seal authenticator secrets with, made for this run (ADR 0087). Never in an error. */
+const TOTP_KEY_MATERIAL = randomBytes(32).toString('base64');
+const TOTP_KEY = `totp-1:${TOTP_KEY_MATERIAL}`;
+
 const complete = {
   DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
   IDENTITY_OTP_SECRET: SECRET,
   INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
   IDENTITY_STEP_UP_SIGNING_KEY: STEP_UP_KEY,
+  IDENTITY_TOTP_KEY: TOTP_KEY,
   BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
@@ -45,6 +50,7 @@ const issuesOf = (
     expect(text).not.toContain(PASSWORD);
     expect(text).not.toContain(SECRET);
     expect(text).not.toContain(JSON.parse(STEP_UP_KEY).d);
+    expect(text).not.toContain(TOTP_KEY_MATERIAL);
     return (error as ConfigError).issues;
   }
   throw new Error('The configuration was accepted.');
@@ -126,6 +132,7 @@ describe("core's configuration", () => {
       'DATABASE_URL',
       'IDENTITY_OTP_SECRET',
       'IDENTITY_STEP_UP_SIGNING_KEY',
+      'IDENTITY_TOTP_KEY',
       'INTERNAL_AUTH_TRUSTED_KEYS',
       'INVITE_LINK_BASE',
     ]);
@@ -148,6 +155,27 @@ describe("core's configuration", () => {
           (key) => key.split('.')[0],
         ),
       ).toEqual(['IDENTITY_STEP_UP_SIGNING_KEY']);
+    }
+  });
+
+  it('takes keys of 32 bytes to seal authenticator secrets with, and says what is wrong without showing them (ADR 0087)', () => {
+    const second = `totp-0:${randomBytes(32).toString('base64')}`;
+    expect(
+      readCoreConfig({
+        ...complete,
+        IDENTITY_TOTP_KEY: `${TOTP_KEY},${second}`,
+      }).IDENTITY_TOTP_KEY,
+    ).toBe(`${TOTP_KEY},${second}`);
+    const short = randomBytes(16).toString('base64');
+    for (const [value, said] of [
+      [TOTP_KEY_MATERIAL, 'id:base64'],
+      [`totp-1:${short}`, 'must be 32 bytes'],
+      [`${TOTP_KEY},${TOTP_KEY}`, 'same id'],
+    ] as const) {
+      const issues = issuesOf({ ...complete, IDENTITY_TOTP_KEY: value });
+      expect(issues.map((issue) => issue.key)).toEqual(['IDENTITY_TOTP_KEY']);
+      expect(JSON.stringify(issues)).toContain(said);
+      expect(JSON.stringify(issues)).not.toContain(short);
     }
   });
 

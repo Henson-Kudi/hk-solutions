@@ -19,6 +19,7 @@
     "@hk/core/entitlements/infra-pg": "0.0.1",
     "@hk/core/identity/application": "0.0.1",
     "@hk/core/identity/infra-pg": "0.0.1",
+    "@hk/core/identity/infra-totp": "0.0.1",
     "@hk/core/ledger/application": "0.0.1",
     "@hk/core/ledger/infra-pg": "0.0.1",
     "@hk/core/onboarding/application": "0.0.1",

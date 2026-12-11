@@ -24,6 +24,11 @@ export interface StepUpFor {
   password?: string;
   /** The person's passkey, once they have one: core then asks for it. */
   device?: FakePasskeyDevice;
+  /**
+   * A code from the person's authenticator app, or a backup code, once it
+   * is on and they have no passkey: core then asks for it (ADR 0087).
+   */
+  authenticatorCode?: string;
 }
 
 /** The last six-digit code texted by the test server. */
@@ -34,7 +39,7 @@ export const lastCodeOf = (server: TestServer): string =>
 export const proofFor = (
   server: TestServer,
   started: StepUpStarted,
-  input: Pick<StepUpFor, 'password' | 'device'>,
+  input: Pick<StepUpFor, 'password' | 'device' | 'authenticatorCode'>,
 ): object => {
   switch (started.factor) {
     case 'passkey':
@@ -43,6 +48,11 @@ export const proofFor = (
         factor: 'passkey',
         response: input.device.authenticate(started.passkey ?? {}),
       };
+    case 'authenticator':
+      if (!input.authenticatorCode) {
+        throw new Error('core asked for a code from the authenticator');
+      }
+      return { factor: 'authenticator', code: input.authenticatorCode };
     case 'password_and_code':
       if (!input.password) throw new Error('core asked for a password');
       return {

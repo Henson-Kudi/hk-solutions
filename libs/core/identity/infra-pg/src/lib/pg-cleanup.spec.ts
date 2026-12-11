@@ -185,12 +185,13 @@ describeWithPostgres("clearing identity's tables", () => {
       'expired one-time codes',
       'expired passkey challenges',
       'expired step-ups',
+      'abandoned authenticator setups',
       'replaced token pairs',
       'signed-out sessions',
       'unused sessions',
     ]);
     expect(Object.values(jobsOf()).map((job) => job.batchSize)).toEqual([
-      1000, 1000, 1000, 1000, 100, 100,
+      1000, 1000, 1000, 1000, 1000, 100, 100,
     ]);
   });
 
@@ -235,6 +236,74 @@ describeWithPostgres("clearing identity's tables", () => {
 
       expect(deleted).toBe(2);
       expect(await idsIn('step_up_starts')).toEqual([recent, live].sort());
+    });
+  });
+
+  describe('authenticator setups (ADR 0087)', () => {
+    const TEN_MINUTES = 10 * MINUTE;
+
+    const addPerson = async (): Promise<string> => {
+      const id = randomUUID();
+      await schema.admin.query(
+        `insert into ${at('users')} (id, name, locale, status, created_at)
+         values ($1, 'Ada Example', 'en', 'active', now())`,
+        [id],
+      );
+      return id;
+    };
+    const addSetup = async (expiresAt: Date | null): Promise<string> => {
+      const person = await addPerson();
+      await schema.admin.query(
+        `insert into ${at('authenticators')}
+           (user_id, status, secret_ciphertext, secret_key_id, checks,
+            created_at, confirmed_at, expires_at)
+         values ($1, $2, 'c2VhbGVk', 'k1', 0, now(), $3, $4)`,
+        [
+          person,
+          expiresAt ? 'pending' : 'active',
+          expiresAt ? null : ago(3 * DAY),
+          expiresAt,
+        ],
+      );
+      return person;
+    };
+    const addCodes = async (set: string, createdAt: Date): Promise<string> => {
+      const person = await addPerson();
+      await schema.admin.query(
+        `insert into ${at('backup_codes')}
+           (user_id, code_set, code_hash, created_at)
+         values ($1, $2, 'hash-1', $3), ($1, $2, 'hash-2', $3)`,
+        [person, set, createdAt],
+      );
+      return person;
+    };
+    const peopleIn = async (name: string): Promise<string[]> => {
+      const rows = await schema.admin.query<{ user_id: string }>(
+        `select distinct user_id from ${at(name)} order by user_id`,
+      );
+      return rows.rows.map((row) => row.user_id);
+    };
+
+    it('deletes a setup and new codes nobody turned on, a day after they expired, and keeps the rest', async () => {
+      await addSetup(ago(DAY + SECOND));
+      await addSetup(ago(DAY));
+      const recent = await addSetup(ago(DAY - SECOND));
+      const on = await addSetup(null);
+      // Codes expire ten minutes after they were made.
+      await addCodes('pending', ago(DAY + TEN_MINUTES + SECOND));
+      const recentCodes = await addCodes(
+        'pending',
+        ago(DAY + TEN_MINUTES - SECOND),
+      );
+      const working = await addCodes('active', ago(30 * DAY));
+
+      const deleted = await jobsOf()['abandoned authenticator setups']?.purge();
+
+      expect(deleted).toBe(4);
+      expect(await peopleIn('authenticators')).toEqual([recent, on].sort());
+      expect(await peopleIn('backup_codes')).toEqual(
+        [recentCodes, working].sort(),
+      );
     });
   });
 

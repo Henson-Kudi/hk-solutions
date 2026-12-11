@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createSecretBox } from '@hk/core/identity/infra-totp';
 import type { Migration } from '@hk/platform/db';
 import { readCoreConfig } from './config';
 import { SERVICE_NAME, settingsFrom } from './core-parts';
@@ -24,6 +25,8 @@ describe('what a deployment decides, handed to the parts', () => {
     }),
     kid: 'step-up-1',
   };
+  const totpKey = randomBytes(32);
+  const oldTotpKey = randomBytes(32);
   const migrations: Migration[] = [{ name: '0001_first', sql: 'select 1' }];
   const environment = {
     // Invented.
@@ -32,6 +35,7 @@ describe('what a deployment decides, handed to the parts', () => {
     APP_NAME: 'Zebra Books',
     INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
     IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKey),
+    IDENTITY_TOTP_KEY: `totp-2:${totpKey.toString('base64')},totp-1:${oldTotpKey.toString('base64')}`,
     BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
@@ -63,6 +67,20 @@ describe('what a deployment decides, handed to the parts', () => {
 
   it('signs step-up tokens with its own key, not one it trusts (ADR 0086)', () => {
     expect(settings.stepUpSigningKey).toEqual(stepUpKey);
+  });
+
+  it('seals authenticator secrets with the first key it is given, and opens with any (ADR 0087)', () => {
+    const sealed = settings.authenticatorSecrets.seal('JBSWY3DPEHPK3PXP');
+    expect(sealed.keyId).toBe('totp-2');
+    expect(
+      createSecretBox([{ id: 'totp-2', key: new Uint8Array(totpKey) }]).open(
+        sealed,
+      ),
+    ).toBe('JBSWY3DPEHPK3PXP');
+    const old = createSecretBox([
+      { id: 'totp-1', key: new Uint8Array(oldTotpKey) },
+    ]).seal('JBSWY3DPEHPK3PXP');
+    expect(settings.authenticatorSecrets.open(old)).toBe('JBSWY3DPEHPK3PXP');
   });
 
   it('signs messages with its name', () => {
