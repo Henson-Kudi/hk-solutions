@@ -198,6 +198,7 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       BILLING_CHARGE_VALID_DAYS: '7',
       BILLING_EXPIRY_MARGIN_HOURS: '48',
       INVITE_LINK_BASE: 'https://app.example.com/invite',
+      RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
     };
   }, 120_000);
 
