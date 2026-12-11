@@ -90,6 +90,7 @@ these before proposing a change to how the repo is structured.
 | [0083](./0083-email-over-smtp-and-mailpit.md)                               | Email over SMTP, and Mailpit locally                                     | Accepted                  |
 | [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                  |
 | [0085](./0085-passkeys-over-http.md)                                        | Passkeys over HTTP, off until a domain is set                            | Accepted                  |
+| [0086](./0086-step-up-for-sensitive-actions.md)                             | Step-up for sensitive actions                                            | Proposed                  |
 
 ## Adding one
 
