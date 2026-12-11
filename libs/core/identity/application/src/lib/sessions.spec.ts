@@ -21,6 +21,7 @@ import {
   createTestOtpCodec,
   createTestTokenCodec,
   insecureTestPasswordHasher,
+  tokensOf,
   type InMemoryIdentityStore,
 } from './in-memory';
 import type { PasswordHasher } from './ports';
@@ -93,11 +94,13 @@ describe('sessions', () => {
       deviceName?: string;
     } = {},
   ): Promise<SessionTokens> =>
-    sessions.signInWithPassword({
-      identifier: overrides.identifier ?? PHONE,
-      password: overrides.password ?? PASSWORD,
-      deviceName: overrides.deviceName,
-    });
+    sessions
+      .signInWithPassword({
+        identifier: overrides.identifier ?? PHONE,
+        password: overrides.password ?? PASSWORD,
+        deviceName: overrides.deviceName,
+      })
+      .then(tokensOf);
 
   const isLive = async (accessToken: string): Promise<boolean> => {
     try {
@@ -148,6 +151,8 @@ describe('sessions', () => {
       clock,
       newId: sequentialIds(7),
       appName: 'HK',
+      pendingSignIns: store.pendingSignIns,
+      authenticators: null,
     };
     accounts = createAccounts(shared);
     sessions = createSessions({ ...shared, tokenCodec });
@@ -158,7 +163,7 @@ describe('sessions', () => {
       expect(useCase.offline).toBe(false);
       expect(useCase.name).toMatch(/^core\.identity\.[a-z_]+$/);
     }
-    expect(Object.keys(SESSION_USE_CASES)).toHaveLength(8);
+    expect(Object.keys(SESSION_USE_CASES)).toHaveLength(9);
   });
 
   describe('signing in with a password', () => {
@@ -178,6 +183,7 @@ describe('sessions', () => {
         id: tokens.sessionId,
         userId,
         method: 'password',
+        secondStep: null,
         deviceName: 'Till 2',
         createdAt: START,
         lastUsedAt: START,
@@ -392,10 +398,12 @@ describe('sessions', () => {
       const userId = await account();
       await wrongTimes(10);
       await sessions.requestSignInCode({ identifier: PHONE });
-      const tokens = await sessions.signInWithCode({
-        identifier: PHONE,
-        code: lastCode(),
-      });
+      const tokens = tokensOf(
+        await sessions.signInWithCode({
+          identifier: PHONE,
+          code: lastCode(),
+        }),
+      );
       expect(tokens.userId).toBe(userId);
     });
 
@@ -446,11 +454,13 @@ describe('sessions', () => {
       expect(sms.last()?.text).toBe(
         `HK: your sign-in code is ${lastCode()}. Valid for 10 minutes. Do not share it.`,
       );
-      const tokens = await sessions.signInWithCode({
-        identifier: PHONE,
-        code: lastCode(),
-        deviceName: 'Samsung A14',
-      });
+      const tokens = tokensOf(
+        await sessions.signInWithCode({
+          identifier: PHONE,
+          code: lastCode(),
+          deviceName: 'Samsung A14',
+        }),
+      );
       expect(tokens.userId).toBe(userId);
       expect(await store.sessions.findById(tokens.sessionId)).toMatchObject({
         method: 'otp',
@@ -463,7 +473,7 @@ describe('sessions', () => {
       await account();
       await sessions.requestSignInCode({ identifier: PHONE });
       const code = lastCode();
-      await sessions.signInWithCode({ identifier: PHONE, code });
+      tokensOf(await sessions.signInWithCode({ identifier: PHONE, code }));
       expect(
         await codeOf(() =>
           sessions.signInWithCode({ identifier: PHONE, code }),
@@ -956,10 +966,12 @@ describe('sessions', () => {
       await signIn({ identifier: OTHER_PHONE });
       wait(60);
       await sessions.requestSignInCode({ identifier: PHONE });
-      const gone = await sessions.signInWithCode({
-        identifier: PHONE,
-        code: lastCode(),
-      });
+      const gone = tokensOf(
+        await sessions.signInWithCode({
+          identifier: PHONE,
+          code: lastCode(),
+        }),
+      );
       await sessions.signOut({ userId, sessionId: gone.sessionId });
 
       expect(

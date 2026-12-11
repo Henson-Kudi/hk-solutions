@@ -7,6 +7,7 @@ export * from './lib/invite';
 export * from './lib/otp';
 export * from './lib/passkey';
 export * from './lib/password-policy';
+export * from './lib/pending-sign-in';
 export * from './lib/pin';
 export * from './lib/retention';
 export * from './lib/session';

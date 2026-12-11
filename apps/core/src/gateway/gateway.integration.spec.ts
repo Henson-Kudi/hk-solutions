@@ -7,6 +7,7 @@ import {
 } from '@hk/contracts/core-api';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
+import { tokensOf } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
 import { createUuidV7Generator } from '@hk/platform/universal';
 import request from 'supertest';
@@ -80,10 +81,12 @@ describeWithPostgres('what the gateway asks core', () => {
     });
     const code = /\b(\d{6})\b/.exec(server.sms.last()?.text ?? '')?.[1] ?? '';
     await accounts.verifyCode({ identifier: phone, code });
-    const tokens = await sessions.signInWithPassword({
-      identifier: phone,
-      password: PASSWORD,
-    });
+    const tokens = tokensOf(
+      await sessions.signInWithPassword({
+        identifier: phone,
+        password: PASSWORD,
+      }),
+    );
     // The tokens name the same person.
     expect(tokens.userId).toBe(signedUp.userId);
     return { phone, ...tokens };

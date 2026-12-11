@@ -170,6 +170,17 @@ export const IDENTITY_ERRORS = {
   AUTHENTICATOR_NOT_SET_UP: 'IDENTITY_AUTHENTICATOR_NOT_SET_UP',
   /** No new backup codes were prepared to turn on, or they expired. */
   BACKUP_CODES_NOT_PREPARED: 'IDENTITY_BACKUP_CODES_NOT_PREPARED',
+
+  // Signing in in two steps (ADR 0087, ADR 0088).
+  /**
+   * A password reset for a person with an authenticator needs a code from
+   * the app or a backup code too. Answered only once the reset code is right.
+   */
+  SECOND_STEP_REQUIRED: 'IDENTITY_SECOND_STEP_REQUIRED',
+  /** The pending sign-in is unknown, used, expired or out of tries: sign in again. */
+  SECOND_STEP_EXPIRED: 'IDENTITY_SECOND_STEP_EXPIRED',
+  /** The code from the app or the backup code is wrong. Details carry tries left. */
+  SECOND_STEP_INVALID: 'IDENTITY_SECOND_STEP_INVALID',
 } as const;
 
 export type IdentityErrorCode =

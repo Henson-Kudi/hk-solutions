@@ -6,9 +6,11 @@ import {
   codeRequest,
   codeSent,
   codeVerified,
+  finishSignInRequest,
   refreshRequest,
   resetPasswordRequest,
   sessionTokens,
+  signInResult,
   signInWithCodeRequest,
   signInWithPasswordRequest,
   signUpRequest,
@@ -100,6 +102,21 @@ describe('the other requests', () => {
       resetPasswordRequest,
       { identifier: PHONE, code: '123456', newPassword: PASSWORD },
     ],
+    [
+      'reset a password past an authenticator',
+      resetPasswordRequest,
+      {
+        identifier: PHONE,
+        code: '123456',
+        newPassword: PASSWORD,
+        secondStepCode: 'ABCDE-FGHJK',
+      },
+    ],
+    [
+      "take a sign-in's second step",
+      finishSignInRequest,
+      { token: 'hks_abc', code: '654321' },
+    ],
   ])('to %s takes what it needs', (_case, schema, body) => {
     expect(schema.parse(body)).toEqual(body);
   });
@@ -109,6 +126,17 @@ describe('the other requests', () => {
     ['no code', signInWithCodeRequest, { identifier: PHONE }],
     ['no password', signInWithPasswordRequest, { identifier: PHONE }],
     ['an empty refresh token', refreshRequest, { refreshToken: '' }],
+    ['a second step with no token', finishSignInRequest, { code: '654321' }],
+    [
+      'a second-step code longer than any backup code',
+      finishSignInRequest,
+      { token: 'hks_abc', code: 'x'.repeat(41) },
+    ],
+    [
+      'a device name on the second step: the first step gave it',
+      finishSignInRequest,
+      { token: 'hks_abc', code: '654321', deviceName: 'Phone' },
+    ],
     [
       'a token where a code goes',
       verifyCodeRequest,
@@ -151,6 +179,37 @@ describe('the answers', () => {
     expect(sessionTokens.parse(tokens)).toEqual(tokens);
     expect(
       sessionTokens.safeParse({ ...tokens, refreshToken: undefined }).success,
+    ).toBe(false);
+  });
+
+  it('answer a sign-in with a session, or with the second step to take (ADR 0088)', () => {
+    const signedIn = {
+      outcome: 'signed_in',
+      userId: USER,
+      sessionId: SESSION,
+      accessToken: 'hka_x',
+      accessExpiresAt: '2026-12-10T09:15:00.000Z',
+      refreshToken: 'hkr_x',
+      refreshExpiresAt: '2027-01-09T09:00:00.000Z',
+    };
+    const secondStep = {
+      outcome: 'second_step',
+      secondStep: {
+        token: 'hks_x',
+        expiresAt: '2026-12-10T09:05:00.000Z',
+        methods: ['authenticator', 'backup_code'],
+      },
+    };
+    expect(signInResult.parse(signedIn)).toEqual(signedIn);
+    expect(signInResult.parse(secondStep)).toEqual(secondStep);
+    expect(
+      signInResult.safeParse({ ...signedIn, outcome: 'maybe' }).success,
+    ).toBe(false);
+    expect(
+      signInResult.safeParse({
+        outcome: 'second_step',
+        secondStep: { ...secondStep.secondStep, methods: ['sms'] },
+      }).success,
     ).toBe(false);
   });
 });

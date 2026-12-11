@@ -134,6 +134,8 @@ describe('passkeys', () => {
       clock,
       newId,
       appName: 'HK',
+      pendingSignIns: store.pendingSignIns,
+      authenticators: null,
     });
   });
 

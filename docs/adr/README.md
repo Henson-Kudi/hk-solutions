@@ -91,7 +91,8 @@ these before proposing a change to how the repo is structured.
 | [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                  |
 | [0085](./0085-passkeys-over-http.md)                                        | Passkeys over HTTP, off until a domain is set                            | Accepted                  |
 | [0086](./0086-step-up-for-sensitive-actions.md)                             | Step-up for sensitive actions                                            | Accepted                  |
-| [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Accepted                  |
+| [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Partly superseded by 0088 |
+| [0088](./0088-two-step-sign-in-and-the-password-as-a-step-up-action.md)     | Signing in in two steps, and the password as a step-up action            | Accepted                  |
 
 ## Adding one
 

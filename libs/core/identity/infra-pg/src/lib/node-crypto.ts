@@ -171,6 +171,8 @@ export const TOKEN_PREFIXES = {
   access: 'hka_',
   refresh: 'hkr_',
   invite: 'hki_',
+  /** A sign-in waiting for its second step (ADR 0088). */
+  sign_in: 'hks_',
 } as const;
 
 /**

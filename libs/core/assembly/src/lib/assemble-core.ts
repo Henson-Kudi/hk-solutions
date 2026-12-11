@@ -73,6 +73,7 @@ import {
   PgSessionRepository,
   PgStepUpLockoutRepository,
   PgStepUpStartRepository,
+  PgPendingSignInRepository,
   PgUserRepository,
   createArgon2idPasswordHasher,
   createHmacOtpCodec,
@@ -278,9 +279,24 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     appName: options.identity.appName,
   };
-  const accounts = createAccounts(identityParts);
+  // Before accounts and sessions: a person with one signs in, and resets
+  // their password, in two steps (ADR 0087, ADR 0088).
+  const authenticators = createAuthenticators({
+    ...identityParts,
+    authenticators: new PgAuthenticatorRepository(tables),
+    backupCodes: new PgBackupCodeRepository(tables),
+    totp: createTotpEngine(),
+    secretBox: options.identity.authenticatorSecrets,
+    makeBackupCode: secureBackupCodeMaker,
+  });
+  const accounts = createAccounts({ ...identityParts, authenticators });
   const tokenCodec = createNodeTokenCodec();
-  const sessions = createSessions({ ...identityParts, tokenCodec });
+  const sessions = createSessions({
+    ...identityParts,
+    tokenCodec,
+    pendingSignIns: new PgPendingSignInRepository(tables),
+    authenticators,
+  });
   const { passkeyVerifier } = options.identity;
   const passkeyRows = new PgPasskeyRepository(tables);
   const passkeys = passkeyVerifier
@@ -307,15 +323,6 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
   };
   const access = createAccess(accessParts);
-
-  const authenticators = createAuthenticators({
-    ...identityParts,
-    authenticators: new PgAuthenticatorRepository(tables),
-    backupCodes: new PgBackupCodeRepository(tables),
-    totp: createTotpEngine(),
-    secretBox: options.identity.authenticatorSecrets,
-    makeBackupCode: secureBackupCodeMaker,
-  });
 
   const stepUp = createActionStepUp({
     ...identityParts,

@@ -1,6 +1,7 @@
 import {
   parseDeviceName,
   tokenExpiries,
+  type SecondStepMethod,
   type Session,
   type SessionTokenPair,
   type SignInMethod,
@@ -54,6 +55,7 @@ export interface SessionStarter {
     userId: string,
     method: SignInMethod,
     deviceName: unknown,
+    secondStep?: SecondStepMethod | null,
   ): Promise<SessionTokens>;
 }
 
@@ -91,12 +93,14 @@ export const createSessionStarter = (
     userId,
     method,
     deviceName,
+    secondStep = null,
   ) => {
     const now = clock.now();
     const session: Session = {
       id: newId(),
       userId,
       method,
+      secondStep,
       deviceName: parseDeviceName(deviceName),
       createdAt: now.toISOString(),
       lastUsedAt: now.toISOString(),
@@ -111,7 +115,7 @@ export const createSessionStarter = (
       action: 'login',
       entityType: 'core.session',
       entityId: session.id,
-      details: { method },
+      details: secondStep === null ? { method } : { method, secondStep },
     });
     return tokens;
   };

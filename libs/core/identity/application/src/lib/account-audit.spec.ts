@@ -24,6 +24,7 @@ import {
   createTestOtpCodec,
   createTestTokenCodec,
   insecureTestPasswordHasher,
+  tokensOf,
   type InMemoryIdentityStore,
 } from './in-memory';
 import { createPasskeys, type Passkeys } from './passkeys';
@@ -129,6 +130,8 @@ describe('the trail of an account', () => {
       newId: sequentialIds(9),
       appName: 'HK',
       audit: sink,
+      pendingSignIns: store.pendingSignIns,
+      authenticators: null,
     };
     return {
       accounts: createAccounts(shared),
@@ -154,8 +157,10 @@ describe('the trail of an account', () => {
     return userId;
   };
 
-  const signIn = (password = PASSWORD) =>
-    sessions.signInWithPassword({ identifier: PHONE, password });
+  const signIn = async (password = PASSWORD) =>
+    tokensOf(
+      await sessions.signInWithPassword({ identifier: PHONE, password }),
+    );
 
   /** What was recorded, without the ids that vary. */
   const trail = () =>
@@ -226,10 +231,12 @@ describe('the trail of an account', () => {
     const byPassword = await signIn();
     clock.advance(120_000);
     await sessions.requestSignInCode({ identifier: PHONE });
-    const byCode = await sessions.signInWithCode({
-      identifier: PHONE,
-      code: lastCode(),
-    });
+    const byCode = tokensOf(
+      await sessions.signInWithCode({
+        identifier: PHONE,
+        code: lastCode(),
+      }),
+    );
     const device = new FakePasskeyDevice('credential-phone');
     const begun = await passkeys.beginRegistration({ userId });
     const passkey = await passkeys.finishRegistration({
@@ -519,7 +526,7 @@ describe('the trail of an account', () => {
     clock.advance(120_000);
     await sessions.requestSignInCode({ identifier: PHONE });
     const code = lastCode();
-    await sessions.signInWithCode({ identifier: PHONE, code });
+    tokensOf(await sessions.signInWithCode({ identifier: PHONE, code }));
     await accounts.changePassword({
       userId,
       currentPassword: PASSWORD,

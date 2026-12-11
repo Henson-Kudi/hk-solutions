@@ -41,6 +41,7 @@ export interface IdentityCleanupOptions {
     | 'stepUpStarts'
     | 'authenticators'
     | 'backupCodes'
+    | 'pendingSignIns'
   >;
   /** Defaults to the system clock. */
   clock?: Clock;
@@ -58,7 +59,8 @@ const before = (now: Date, seconds: number): Date =>
 
 /**
  * The jobs that clear identity's tables of what can no longer be used:
- * expired codes, passkey challenges and step-ups, replaced token pairs, and ended
+ * expired codes, passkey challenges, step-ups and pending sign-ins,
+ * authenticator setups never finished, replaced token pairs, and ended
  * sessions. How long each is kept is IDENTITY_RETENTION.
  *
  * Each call is one statement. Its inner query picks the batch and locks it,
@@ -77,6 +79,7 @@ export const createPgIdentityCleanup = (
     stepUpStarts,
     authenticators,
     backupCodes,
+    pendingSignIns,
   } = options.tables;
   const clock = options.clock ?? systemClock;
   const batchSize = options.batchSize ?? 1_000;
@@ -205,6 +208,30 @@ export const createPgIdentityCleanup = (
     },
   };
 
+  // Sign-ins left waiting for their second step (ADR 0088).
+  const expiredPendingSignIns: IdentityCleanupJob = {
+    name: 'expired pending sign-ins',
+    batchSize,
+    purge: async () => {
+      const cutoff = before(
+        clock.now(),
+        IDENTITY_RETENTION.pendingSignInSecondsAfterExpiry,
+      );
+      const batch = db
+        .select({ id: pendingSignIns.id })
+        .from(pendingSignIns)
+        .where(lte(pendingSignIns.expiresAt, cutoff))
+        .orderBy(asc(pendingSignIns.expiresAt), asc(pendingSignIns.id))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deleted = await db
+        .delete(pendingSignIns)
+        .where(inArray(pendingSignIns.id, batch))
+        .returning({ id: pendingSignIns.id });
+      return deleted.length;
+    },
+  };
+
   // Only pairs already replaced. A session's current pair goes with its
   // session, never before.
   const replacedPairs: IdentityCleanupJob = {
@@ -314,6 +341,7 @@ export const createPgIdentityCleanup = (
     expiredPasskeyChallenges,
     expiredStepUps,
     abandonedSetups,
+    expiredPendingSignIns,
     replacedPairs,
     signedOutSessions,
     unusedSessions,

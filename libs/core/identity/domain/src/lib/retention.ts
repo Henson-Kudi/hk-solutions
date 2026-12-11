@@ -28,6 +28,11 @@ export const IDENTITY_RETENTION = {
    */
   abandonedSetupSecondsAfterExpiry: DAY_SECONDS,
   /**
+   * A sign-in left waiting for its second step, after it expires (ADR
+   * 0088). Nothing counts them; kept as long as a code, like the rest.
+   */
+  pendingSignInSecondsAfterExpiry: DAY_SECONDS,
+  /**
    * A replaced token pair, after its refresh token's lifetime ends. Until
    * then, its refresh token coming back ends the session as stolen; after,
    * it is refused as unknown and the session goes on.

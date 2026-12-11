@@ -8,6 +8,7 @@ import {
   preparedAuthenticator,
   preparedBackupCodes,
   sessionTokens,
+  signInResult,
   type PreparedAuthenticator,
   type SessionTokens,
 } from '@hk/contracts/core-api';
@@ -66,7 +67,10 @@ describeWithPostgres('the authenticator app (ADR 0087)', () => {
       .send(body);
 
   /** A person with a verified phone and a password, signed in. */
-  const signedIn = async (): Promise<string> => {
+  const signedIn = async (): Promise<string> => (await person()).auth;
+
+  /** The same, with the phone number they sign in with. */
+  const person = async (): Promise<{ phone: string; auth: string }> => {
     people += 1;
     const phone = `+2376000009${String(people).padStart(2, '0')}`;
     await publicly(CORE_AUTH_ROUTES.signUp, {
@@ -84,12 +88,15 @@ describeWithPostgres('the authenticator app (ADR 0087)', () => {
     });
     expect(answer.status).toBe(200);
     const tokens: SessionTokens = sessionTokens.parse(answer.body);
-    return `Bearer ${await server.gateway.personToken({
-      audience: 'core',
-      userId: tokens.userId,
-      sessionId: tokens.sessionId,
-      signedInAt: new Date().toISOString(),
-    })}`;
+    return {
+      phone,
+      auth: `Bearer ${await server.gateway.personToken({
+        audience: 'core',
+        userId: tokens.userId,
+        sessionId: tokens.sessionId,
+        signedInAt: new Date().toISOString(),
+      })}`,
+    };
   };
 
   /** Runs a step-up action route: a step-up first, proved as given. */
@@ -314,5 +321,129 @@ describeWithPostgres('the authenticator app (ADR 0087)', () => {
       .set('Authorization', auth)
       .send({ code: '12345' });
     expect(answer.status).toBe(400);
+  });
+
+  describe('signing in in two steps (ADR 0088)', () => {
+    it('answers a right password with the second step, and starts the session with a code from the app', async () => {
+      const { phone, auth } = await person();
+      const prepared = await turnedOn(auth);
+
+      const first = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+        identifier: phone,
+        password: PASSWORD,
+        deviceName: 'Field phone',
+      });
+      expect(first.status).toBe(200);
+      const answer = signInResult.parse(first.body);
+      if (answer.outcome !== 'second_step') {
+        throw new Error('no second step was asked for');
+      }
+      expect(answer.secondStep.token).toMatch(/^hks_/);
+      expect(answer.secondStep.methods).toEqual([
+        'authenticator',
+        'backup_code',
+      ]);
+
+      // The code used to turn it on is spent: the app's next one.
+      const second = await publicly(CORE_AUTH_ROUTES.finishSignIn, {
+        token: answer.secondStep.token,
+        code: appCode(prepared.secret, 1),
+      });
+      expect(second.status).toBe(200);
+      const tokens = sessionTokens.parse(second.body);
+      const sessions = await server.schema.admin.query<{
+        method: string;
+        second_step: string;
+        device_name: string;
+      }>(
+        `select method, second_step, device_name
+           from ${server.schema.name}.sessions where id = $1`,
+        [tokens.sessionId],
+      );
+      expect(sessions.rows).toEqual([
+        {
+          method: 'password',
+          second_step: 'authenticator',
+          device_name: 'Field phone',
+        },
+      ]);
+    });
+
+    it('refuses a wrong code and an unknown token, and keeps no token in the clear', async () => {
+      const { phone, auth } = await person();
+      await turnedOn(auth);
+      const first = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+        identifier: phone,
+        password: PASSWORD,
+      });
+      const answer = signInResult.parse(first.body);
+      if (answer.outcome !== 'second_step') {
+        throw new Error('no second step was asked for');
+      }
+      const wrong = await publicly(CORE_AUTH_ROUTES.finishSignIn, {
+        token: answer.secondStep.token,
+        code: 'ZZZZZ-ZZZZZ',
+      });
+      expect(wrong.status).toBe(422);
+      expect(wrong.body).toMatchObject({
+        code: IDENTITY_ERRORS.SECOND_STEP_INVALID,
+        details: { attemptsLeft: 4 },
+      });
+      const unknown = await publicly(CORE_AUTH_ROUTES.finishSignIn, {
+        token: `hks_${'x'.repeat(43)}`,
+        code: '123456',
+      });
+      expect(unknown.status).toBe(422);
+      expect(unknown.body).toMatchObject({
+        code: IDENTITY_ERRORS.SECOND_STEP_EXPIRED,
+      });
+      const kept = await server.schema.admin.query<{ text: string }>(
+        `select coalesce(string_agg(token_hash, ' '), '') as text
+           from ${server.schema.name}.pending_sign_ins`,
+      );
+      expect(kept.rows[0]?.text).not.toContain(answer.secondStep.token);
+    });
+
+    it('answers someone without an authenticator with a session, as before, marked signed in', async () => {
+      const { phone } = await person();
+      const answer = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+        identifier: phone,
+        password: PASSWORD,
+      });
+      expect(signInResult.parse(answer.body).outcome).toBe('signed_in');
+    });
+
+    it('resets the password only with a code from the app or a backup code too', async () => {
+      const { phone, auth } = await person();
+      const { backupCodes } = await turnedOn(auth);
+      await publicly(CORE_AUTH_ROUTES.requestPasswordReset, {
+        identifier: phone,
+      });
+      const resetCode = lastCodeOf(server);
+      const NEW_PASSWORD = 'Meadow64-copper'; // gitleaks:allow (made up for the tests)
+
+      const without = await publicly(CORE_AUTH_ROUTES.resetPassword, {
+        identifier: phone,
+        code: resetCode,
+        newPassword: NEW_PASSWORD,
+      });
+      expect(without.status).toBe(422);
+      expect(without.body).toMatchObject({
+        code: IDENTITY_ERRORS.SECOND_STEP_REQUIRED,
+      });
+
+      const reset = await publicly(CORE_AUTH_ROUTES.resetPassword, {
+        identifier: phone,
+        code: resetCode,
+        newPassword: NEW_PASSWORD,
+        secondStepCode: backupCodes[0],
+      });
+      expect(reset.status).toBe(204);
+      const after = await publicly(CORE_AUTH_ROUTES.signInWithPassword, {
+        identifier: phone,
+        password: NEW_PASSWORD,
+      });
+      expect(signInResult.parse(after.body).outcome).toBe('second_step');
+    });
   });
 });

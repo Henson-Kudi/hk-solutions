@@ -3,6 +3,8 @@ import type { Channel } from '@hk/core/comms/domain';
 import {
   IDENTITY_ERRORS,
   checkPassword,
+  judgePasswordAttempt,
+  passwordAttemptsLeft,
   nextToVerify,
   parseEmailIdentifier,
   parseIdentifier,
@@ -12,8 +14,10 @@ import {
   type Identifier,
   type User,
 } from '@hk/core/identity/domain';
-import type { Clock } from '@hk/platform/universal';
+import type { Clock, DomainError } from '@hk/platform/universal';
+import type { Authenticators } from './authenticators';
 import {
+  KEEP_CODE,
   createOtpFlow,
   expiredCode as expired,
   identityFailure as fail,
@@ -95,6 +99,11 @@ export interface AccountsOptions {
   appName: string;
   /** Optional: where changes to an account are recorded. */
   audit?: AccountAudit;
+  /**
+   * Who has an authenticator, and checking its codes: a reset needs one of
+   * its codes too (ADR 0087). Null only where the authenticator is not built in.
+   */
+  authenticators: Pick<Authenticators, 'hasAuthenticator' | 'prove'> | null;
 }
 
 export interface Accounts {
@@ -129,11 +138,18 @@ export interface Accounts {
    * Sets a new password, given the reset code. Returns the user's id.
    * Every session of the user is ended: whoever knew the old password, or
    * held a session, is out.
+   *
+   * A person with an authenticator also gives a code from the app or a
+   * backup code (ADR 0087): a reset code alone does not get past it. Without
+   * one, the answer is IDENTITY_SECOND_STEP_REQUIRED, given only once the
+   * reset code is right. A wrong one is counted in the lockout of wrong
+   * passwords, and the reset code still works for another try.
    */
   resetPassword(input: {
     identifier: string;
     code: string;
     newPassword: string;
+    secondStepCode?: string | null;
   }): Promise<{ userId: string }>;
   /**
    * Changes the password of a signed-in user. Every other session of the
@@ -171,6 +187,7 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     clock,
     newId,
     audit,
+    authenticators,
   } = options;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
 
@@ -355,6 +372,7 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     identifier: string;
     code: string;
     newPassword: string;
+    secondStepCode?: string | null;
   }): Promise<{ userId: string }> => {
     const identifier = parseIdentifier(input.identifier);
     if (!identifier.ok) throw identifier.error;
@@ -370,13 +388,69 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     });
     if (!password.ok) throw password.error;
     const hash = await passwordHasher.hash(password.value);
+    const secondStepCode =
+      typeof input.secondStepCode === 'string' && input.secondStepCode !== ''
+        ? input.secondStepCode
+        : null;
 
+    // Set when the second step is wrong. The error is raised after the unit
+    // of work commits, so the wrong code stays counted.
+    let refusal = null as DomainError | null;
     await redeemCode(
       user,
       identifier.value,
       'password_reset',
       input.code,
       async () => {
+        // Asked only once the reset code is right: a stranger with a phone
+        // number learns nothing, and cannot run up the count.
+        if (
+          authenticators !== null &&
+          (await authenticators.hasAuthenticator({ userId: user.id }))
+        ) {
+          if (secondStepCode === null) {
+            throw fail(
+              IDENTITY_ERRORS.SECOND_STEP_REQUIRED,
+              'Give a code from the authenticator app, or a backup code.',
+            );
+          }
+          const place = judgePasswordAttempt(
+            await passwordAttempts.read(user.id),
+            clock.now(),
+          );
+          if (!place.allowed) {
+            throw fail(
+              IDENTITY_ERRORS.ACCOUNT_LOCKED,
+              'Too many wrong passwords or codes. Try again later.',
+              { retryAfterSeconds: place.retryAfterSeconds },
+              'forbidden',
+            );
+          }
+          await passwordAttempts.save(user.id, place.next);
+          if (
+            !(await authenticators.prove({
+              userId: user.id,
+              code: secondStepCode,
+            }))
+          ) {
+            await audit?.record(user.id, {
+              actorUserId: null,
+              action: 'login_failed',
+              entityType: 'core.user',
+              entityId: user.id,
+              details: {
+                method: 'password_reset',
+                locked: place.next.lockedUntil !== null,
+              },
+            });
+            refusal = fail(
+              IDENTITY_ERRORS.SECOND_STEP_INVALID,
+              'That code is not right.',
+              { attemptsLeft: passwordAttemptsLeft(place.next) },
+            );
+            return KEEP_CODE;
+          }
+        }
         const at = nowIso();
         await users.setPasswordHash(user.id, hash, at);
         const ended = await sessions.revokeAllForUser(
@@ -392,8 +466,10 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
           entityId: user.id,
           details: { change: 'password_reset', sessionsEnded: ended },
         });
+        return undefined;
       },
     );
+    if (refusal) throw refusal;
     return { userId: user.id };
   };
 

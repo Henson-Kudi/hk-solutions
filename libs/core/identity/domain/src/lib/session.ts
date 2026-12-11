@@ -30,6 +30,15 @@ export const SIGN_IN_METHODS = ['password', 'otp', 'passkey'] as const;
 
 export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
+/**
+ * The second factor a sign-in finished with, for a person with an
+ * authenticator (ADR 0087, ADR 0088). Kept beside the method, so both
+ * factors of the sign-in stay on record.
+ */
+export const SECOND_STEP_METHODS = ['authenticator', 'backup_code'] as const;
+
+export type SecondStepMethod = (typeof SECOND_STEP_METHODS)[number];
+
 export const SESSION_REVOKE_REASONS = [
   /** The person signed out of this session. */
   'signed_out',
@@ -47,6 +56,8 @@ export interface Session {
   id: string;
   userId: string;
   method: SignInMethod;
+  /** The second step the sign-in finished with, or null when there was none. */
+  secondStep: SecondStepMethod | null;
   /** What the person's device calls itself, for the list of sessions. Not trusted. */
   deviceName: string | null;
   /** ISO 8601 instant of sign-in. */

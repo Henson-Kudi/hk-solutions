@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { codeChannel, passkeyResponse } from './identity';
+import { codeChannel, passkeyResponse, secondStepMethod } from './identity';
 
 /**
  * A person's own account, signed in, in no business (ADR 0079, ADR 0081,
@@ -130,6 +130,8 @@ export const sessionSummary = z.object({
   id: z.uuid(),
   /** How the session was signed in: "password", "otp" or "passkey". */
   method: z.enum(['password', 'otp', 'passkey']),
+  /** The second step the sign-in finished with, or null (ADR 0088). */
+  secondStep: secondStepMethod.nullable(),
   deviceName: z.string().nullable(),
   /** ISO 8601. */
   createdAt: z.string(),

@@ -27,6 +27,7 @@ import {
   type InvitesService,
   type Sessions,
   type StepUpService,
+  tokensOf,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -66,6 +67,7 @@ import {
   createPgIdentityUnitOfWork,
 } from './pg-repositories';
 import { PgPinRepository, PgStepUpAttemptsRepository } from './pg-step-up';
+import { PgPendingSignInRepository } from './pg-pending-sign-ins';
 import { identityTables, type IdentityTables } from './schema';
 
 /**
@@ -211,6 +213,8 @@ describeWithPostgres('identity, end to end', () => {
       clock,
       newId,
       appName: 'HK',
+      pendingSignIns: new PgPendingSignInRepository(schema.tables),
+      authenticators: null,
     };
     const tokenCodec = createNodeTokenCodec();
     const business = {
@@ -287,11 +291,13 @@ describeWithPostgres('identity, end to end', () => {
     });
     expect(verified).toMatchObject({ userId: ids.ada, complete: true });
 
-    const signedIn = await sessions.signInWithPassword({
-      identifier: ADA_PHONE,
-      password: ADA_PASSWORD,
-      deviceName: 'Ada’s phone',
-    });
+    const signedIn = tokensOf(
+      await sessions.signInWithPassword({
+        identifier: ADA_PHONE,
+        password: ADA_PASSWORD,
+        deviceName: 'Ada’s phone',
+      }),
+    );
     tokens.ada = signedIn.accessToken;
     tokens.adaRefresh = signedIn.refreshToken;
     expect(await whoIs(tokens.ada)).toMatchObject({
@@ -341,10 +347,12 @@ describeWithPostgres('identity, end to end', () => {
     await accounts.verifyCode({ identifier: CY_PHONE, code: smsCode() });
     clock.advance(2 * MINUTE);
     await sessions.requestSignInCode({ identifier: CY_PHONE });
-    const signedIn = await sessions.signInWithCode({
-      identifier: CY_PHONE,
-      code: smsCode(),
-    });
+    const signedIn = tokensOf(
+      await sessions.signInWithCode({
+        identifier: CY_PHONE,
+        code: smsCode(),
+      }),
+    );
     tokens.cy = signedIn.accessToken;
     expect(await whoIs(tokens.cy)).toMatchObject({
       userId: ids.cy,
@@ -402,10 +410,12 @@ describeWithPostgres('identity, end to end', () => {
       ),
     ).toBe(IDENTITY_ERRORS.INVITE_NOT_FOR_YOU);
 
-    const signedIn = await sessions.signInWithPassword({
-      identifier: MINA_EMAIL,
-      password: MINA_PASSWORD,
-    });
+    const signedIn = tokensOf(
+      await sessions.signInWithPassword({
+        identifier: MINA_EMAIL,
+        password: MINA_PASSWORD,
+      }),
+    );
     tokens.mina = signedIn.accessToken;
     await invites.acceptInvite({ token: link, userId: ids.mina });
     const who = await access.authorize({
@@ -521,10 +531,12 @@ describeWithPostgres('identity, end to end', () => {
 
   it('8. she resets a forgotten password, and every session she had is ended', async () => {
     clock.advance(5 * MINUTE);
-    const before = await sessions.signInWithPassword({
-      identifier: ADA_PHONE,
-      password: ADA_PASSWORD,
-    });
+    const before = tokensOf(
+      await sessions.signInWithPassword({
+        identifier: ADA_PHONE,
+        password: ADA_PASSWORD,
+      }),
+    );
     clock.advance(2 * MINUTE);
     await accounts.requestPasswordReset({ identifier: ADA_PHONE });
     await accounts.resetPassword({
@@ -543,10 +555,12 @@ describeWithPostgres('identity, end to end', () => {
         }),
       ),
     ).toBe(IDENTITY_ERRORS.CREDENTIALS_INVALID);
-    const after = await sessions.signInWithPassword({
-      identifier: ADA_PHONE,
-      password: ADA_NEW_PASSWORD,
-    });
+    const after = tokensOf(
+      await sessions.signInWithPassword({
+        identifier: ADA_PHONE,
+        password: ADA_NEW_PASSWORD,
+      }),
+    );
     tokens.ada = after.accessToken;
     // Her place in her businesses is untouched by any of it.
     expect(await access.listBusinesses({ userId: ids.ada })).toHaveLength(2);
