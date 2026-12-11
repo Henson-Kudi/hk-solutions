@@ -90,6 +90,7 @@ these before proposing a change to how the repo is structured.
 | [0083](./0083-email-over-smtp-and-mailpit.md)                               | Email over SMTP, and Mailpit locally                                     | Accepted                  |
 | [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                  |
 | [0085](./0085-passkeys-over-http.md)                                        | Passkeys over HTTP, off until a domain is set                            | Accepted                  |
+| [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Proposed                  |
 
 ## Adding one
 

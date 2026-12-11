@@ -1,0 +1,169 @@
+# ADR 0087: The authenticator app, and getting an account back
+
+- **Status:** Proposed
+- **Date:** 2026-12-11
+- **Decided by:** Henson (the recovery tiers and the factor order, on 2026-12-11; the rest is
+  proposed here)
+- **Relates to:** ADR 0016 (accounts, codes, password reset), ADR 0017 (sessions and the lockout),
+  ADR 0018 and ADR 0085 (passkeys), ADR 0023 (the account's audit trail), ADR 0081 (a person's own
+  account, codes-only accounts), ADR 0086 (step-up)
+
+## Context
+
+Today a person signs in with a password, a code sent to a verified phone number or email, or a
+passkey. Anyone who controls the mailbox or the SIM can sign in by code. That is fine for most
+people, and it is how a codes-only account (ADR 0081) works, but it means the mailbox or SIM is
+the whole account.
+
+ADR 0086 orders the ways of proving it is you: a passkey, then **an authenticator app**, then a
+password and a code. The authenticator app does not exist yet. Adding a second factor also raises
+the question every second factor raises: what happens when it is lost?
+
+Henson compared the recovery of a crypto exchange's admins, where two other admins restore an
+account after checking the person out of band. Most of HK's people are cashiers and shop owners,
+who lose a phone far more often than they are targeted; that process for everyone would bury
+support. Henson chose three tiers (2026-12-11), below.
+
+## Decision
+
+### Passwords stay, and stay optional
+
+A person may have a password, or sign in by codes only (ADR 0081), and is encouraged to add a
+passkey. Passwords are not removed:
+
+- **Code-only makes the mailbox or SIM the whole account**, with no second thing to know.
+- **Every sign-in would cost a message.** SMS is paid per message, and email is less common than
+  a phone among HK's merchants.
+- **Codes are phished as easily as passwords.** Only a passkey stops phishing.
+
+### The authenticator app (TOTP)
+
+- **The standard:** RFC 6238 as every authenticator app uses it: SHA-1, six digits, thirty
+  seconds, the step before and after accepted for clock drift. A code is accepted once: the last
+  step used is stored, and an earlier or equal step is refused.
+- **The secret** is 160 random bits, shown once while setting up (a QR code of an `otpauth://`
+  address, and the text for typing in). It is stored **encrypted**, unlike a password or a passkey,
+  because checking a code needs the secret itself: AES-256-GCM, with a key from the setting
+  `IDENTITY_TOTP_KEY` and its id stored beside it so keys can be rotated. A key in AWS KMS can
+  replace the setting later, behind the same port.
+- **A library does the arithmetic,** behind a port, as for WebAuthn (ADR 0018): `otpauth` (MIT),
+  pinned, in a new `core/identity/infra-totp` lib, tested against RFC 6238's own test vectors.
+- **Setting it up** takes two steps: start (the secret and QR code), then confirm with a code from
+  the app. It is not on until confirmed. One authenticator per person.
+- **Ten backup codes** are made when it is confirmed: ten characters each from an alphabet with no
+  look-alike letters, shown once, stored as an HMAC under a server key so a copied table is
+  useless. Each works once; a person can make a new set, which ends the old one. The person is
+  told when three or fewer remain.
+- **Wrong codes** are counted with the lockout of ADR 0017: five in fifteen minutes lock the
+  authenticator for fifteen.
+
+### Once it is on, signing in takes two steps
+
+A person with an authenticator signs in with a password or a code, and then a code from the app
+or a backup code. The first step answers "the second step is needed" with an id that lives five
+minutes; the session starts only after the second. A passkey alone is enough: it is already two
+factors, the device and the person's fingerprint or PIN.
+
+The same applies to a password reset: a reset code alone does not get past an authenticator. The
+person also gives an app code or a backup code, or goes to recovery. Otherwise the reset would be
+a way around the stronger factor.
+
+A person without an authenticator signs in as today.
+
+### Changing how an account is secured is a step-up action
+
+Someone holding a stolen session should not be able to lock the person out or keep a way in. So
+these are step-up actions (ADR 0086), **adding to ADR 0086's first list**:
+
+- adding or removing a passkey;
+- setting up or removing the authenticator, and making new backup codes;
+- setting or changing the password;
+- changing the phone number or email (already in ADR 0086's list).
+
+A person setting up their first strong factor proves it with what they have, the password and a
+code, as ADR 0086's order allows.
+
+**Changing the phone number or email** also tells the old one, and for seven days the new one
+cannot be used to start a recovery, while the old one can still cancel the change. A SIM swap's
+usual first move is to change where codes go.
+
+### Tier 1: lost part of it — the person helps themselves
+
+They sign in with what they still have: another passkey, the app, or a backup code. Then they
+replace what was lost, with step-up.
+
+### Tier 2: lost every second factor — wait, and everyone is told
+
+For a person who has an authenticator, has lost it and their backup codes, and has no passkey,
+but still has a verified phone number or email:
+
+1. They start a recovery at `/auth/recovery` with a code sent to that phone number or email.
+2. A **waiting period** starts: 72 hours, or seven days when they own a business that is open.
+3. Every verified phone number and email, and every live session, is told at once, and can cancel
+   it with one tap. Signing in with a passkey, the app or a backup code also cancels it: the person
+   evidently has their factors.
+4. After the wait, a fresh code to the same phone number or email completes it. The authenticator
+   and backup codes are removed, every session ends, sign-in lockouts are lifted, and the person
+   signs in and sets up again. Their passkeys are kept, and listed for them to check.
+
+The delay is the protection: an attacker with the mailbox still has to get past the real person
+noticing. One recovery can be open per person; a cancelled one cannot be restarted for 24 hours.
+The new phone number or email of a change in its first seven days cannot start one.
+
+A person who has lost every phone number and email as well cannot use tier 2. If they work in a
+business, the business removes them and invites their new account. If they own one, tier 3.
+
+### Tier 3: an owner who lost everything — two people at HK
+
+For the owner of a business who cannot use tier 2, Henson's four-eyes design is kept:
+
+1. **Start:** an HK support person checks the owner out of band (a video call, the business's
+   registration documents from onboarding, the legal representative's ID), records how and why,
+   and starts the recovery with step-up. The owner is told at every phone number and email at once.
+2. **Approve:** a different HK support person, with step-up, approves or rejects. Approval, in
+   one transaction, removes the authenticator, backup codes and passkeys, clears the password,
+   lifts the lockouts and ends every session.
+3. **Complete:** the owner gets a single-use link at a phone number or email they can now use
+   (checked by the first person, and recorded), and the approver reads them a one-time code.
+   Both are needed. Five wrong tries end the recovery. Each step must follow within 24 hours.
+
+HK's own support staff are recovered this way too, and HK's top administrator by a break-glass
+command on the server, run by two operators and audited as such. These need HK's staff console,
+which does not exist yet: tier 3 is built with it. Until then, the break-glass command is the
+only tier-3 path, and is used for owners too.
+
+### What never happens
+
+- **A business never recovers a person's account.** An account belongs to the person and may work
+  in several businesses; an owner who could reset a cashier's account could take their access to
+  every other one. The business removes the member and invites the new account.
+- **Nothing is recovered by answering questions** (a mother's maiden name, a first school).
+- **HK support never sees or sets a password,** and never reads a code to anyone but in tier 3's
+  step 3.
+
+### Audit and alerts
+
+Setting up, removing and using the authenticator, each backup code used, and every step of every
+recovery go to the account's audit trail (ADR 0023). A recovery started, cancelled or completed
+is also an alert to HK's security channel; a second recovery of the same person within 90 days
+raises an extra one.
+
+## Consequences
+
+- New global identity tables, each needing Henson's line-by-line review: `authenticators`,
+  `backup_codes`, `recovery_requests`, and the pending second step of a sign-in.
+- A new setting, `IDENTITY_TOTP_KEY`, required once the authenticator is built. Losing it makes
+  every authenticator unusable; it is kept as carefully as the database.
+- A new runtime dependency, `otpauth` (9.6 at the time of writing), pinned. Its one dependency
+  is `@noble/hashes`, an audited hashing library.
+- The session's sign-in method gains `totp`, as the second step.
+- ADR 0086's first list of step-up actions grows by the account-security actions above.
+- Tier 3 waits for HK's staff console; the break-glass command comes first.
+
+## Open for Henson
+
+1. **Should the authenticator be required** for business owners, and for anyone holding sensitive
+   permissions? Proposed: encouraged at first; required for owners of a business that is open,
+   thirty days after this ships, with a reminder at each sign-in until then.
+2. **The waiting periods:** 72 hours, and seven days for owners — or other values?
+3. **The seven days** in which a new phone number or email cannot start a recovery.
