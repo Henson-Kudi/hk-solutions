@@ -4,6 +4,8 @@ import type {
   Attempts,
   Authenticator,
   Identifier,
+  IdentifierChange,
+  IdentifierKind,
   Invite,
   MemberPin,
   Membership,
@@ -63,6 +65,19 @@ export interface UserRepository {
   ): Promise<void>;
   /** Removes a user that is still pending, with its identifiers. Does nothing otherwise. */
   discardPending(userId: string): Promise<void>;
+  /**
+   * Gives the user this phone number or email, verified at `at`, in place of
+   * whichever of its kind they held (ADR 0092). Rejects with
+   * IDENTITY_IDENTIFIER_TAKEN when another user holds it, and with
+   * IDENTITY_USER_NOT_FOUND when the user is unknown.
+   */
+  putIdentifier(
+    userId: string,
+    identifier: Identifier,
+    at: string,
+  ): Promise<void>;
+  /** Takes away the user's phone number or email of this kind, if any. */
+  removeIdentifier(userId: string, kind: IdentifierKind): Promise<void>;
   /** The stored password hash, or null when none is set or the user is unknown. */
   passwordHashOf(userId: string): Promise<string | null>;
   setPasswordHash(userId: string, hash: string, at: string): Promise<void>;
@@ -238,7 +253,9 @@ export type TokenKind =
   | 'invite'
   | 'sign_in'
   /** The token in a recovery notice's cancel link (ADR 0090). */
-  | 'recovery_cancel';
+  | 'recovery_cancel'
+  /** The token in the cancel link of a phone number or email change (ADR 0092). */
+  | 'identifier_change_cancel';
 
 /** Makes session and invite tokens and their stored form. */
 export interface TokenCodec {
@@ -840,7 +857,77 @@ export interface RecoveryNotices {
   ): Promise<void>;
 }
 
-/** What HK's security team is alerted to (ADR 0087, ADR 0090). */
+/**
+ * Where changes of phone number or email are kept (ADR 0092). Every
+ * implementation passes identifierChangeRepositoryConformance. Calls run
+ * inside IdentityUnitOfWork.run. `now` is an ISO 8601 instant: a change
+ * "unsettled" at `now` is made and settles after `now`.
+ */
+export interface IdentifierChangeRepository {
+  create(change: IdentifierChange): Promise<void>;
+  /**
+   * The person's unsettled change of this kind, or null. On PostgreSQL it
+   * locks the person first, so two changes made at once are taken one after
+   * the other and the second sees the first.
+   */
+  findUnsettledFor(
+    userId: string,
+    kind: IdentifierKind,
+    now: string,
+  ): Promise<IdentifierChange | null>;
+  /** The unsettled change that put this phone number or email in place, or null. */
+  findUnsettledTo(
+    identifier: Identifier,
+    now: string,
+  ): Promise<IdentifierChange | null>;
+  /**
+   * The unsettled change that replaced this phone number or email, or null:
+   * while there is one, nobody else may take it.
+   */
+  findUnsettledFrom(
+    identifier: Identifier,
+    now: string,
+  ): Promise<IdentifierChange | null>;
+  /** The change whose cancel link carries this token hash, or null. Locked until the unit of work ends. */
+  findByCancelTokenHash(hash: string): Promise<IdentifierChange | null>;
+  /**
+   * Marks a made change cancelled. False when it was not "made": someone
+   * cancelled it first, and nothing was changed.
+   */
+  cancel(id: string, at: string): Promise<boolean>;
+}
+
+/** A change of phone number or email as its notices describe it. */
+export interface IdentifierChangeNotice {
+  changeId: string;
+  userId: string;
+  /** Null when the person had none of its kind: an addition. */
+  oldIdentifier: Identifier | null;
+  newIdentifier: Identifier;
+  /**
+   * Where the notice goes: the phone number or email it replaced and the
+   * person's other verified one. Never the new one, which may be an
+   * attacker's.
+   */
+  to: readonly Identifier[];
+  locale: User['locale'];
+  /** Until when it can be cancelled. */
+  settlesAt: string;
+}
+
+/**
+ * The messages a change of phone number or email sends (ADR 0087, ADR
+ * 0092). Called after the unit of work, and must not throw, as
+ * RecoveryNotices.
+ */
+export interface IdentifierChangeNotices {
+  /** A change was made: with the link that cancels it. */
+  made(notice: IdentifierChangeNotice & { cancelToken: string }): Promise<void>;
+  /** It was cancelled: the old one is back and every session ended. */
+  cancelled(notice: IdentifierChangeNotice): Promise<void>;
+}
+
+/** What HK's security team is alerted to (ADR 0087, ADR 0090, ADR 0092). */
 export type SecurityAlert =
   | {
       event: 'recovery_started';
@@ -855,7 +942,22 @@ export type SecurityAlert =
       recoveryId: string;
       by: RecoveryCanceller;
     }
-  | { event: 'recovery_completed'; userId: string; recoveryId: string };
+  | { event: 'recovery_completed'; userId: string; recoveryId: string }
+  | {
+      event: 'identifier_changed';
+      userId: string;
+      changeId: string;
+      kind: IdentifierKind;
+      /** The person had none of its kind before. */
+      added: boolean;
+    }
+  | {
+      event: 'identifier_change_cancelled';
+      userId: string;
+      changeId: string;
+      kind: IdentifierKind;
+      sessionsEnded: number;
+    };
 
 /**
  * Where security alerts go. For now a warn log line that an alarm watches

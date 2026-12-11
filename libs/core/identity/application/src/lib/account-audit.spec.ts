@@ -117,6 +117,7 @@ describe('the trail of an account', () => {
       otps: store.otps,
       sessions: store.sessions,
       passwordAttempts: store.passwordAttempts,
+      identifierChanges: store.identifierChanges,
       unitOfWork: store.unitOfWork,
       passwordHasher: insecureTestPasswordHasher,
       otpCodec,

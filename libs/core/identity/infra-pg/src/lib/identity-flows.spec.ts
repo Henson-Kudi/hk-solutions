@@ -45,6 +45,7 @@ import {
   createUuidV7Generator,
   isDomainError,
 } from '@hk/platform/universal';
+import { PgIdentifierChangeRepository } from './pg-identifier-changes';
 import { accessTables, type AccessTables } from './access-schema';
 import {
   createArgon2idPasswordHasher,
@@ -202,6 +203,7 @@ describeWithPostgres('identity, end to end', () => {
       otps: new PgOtpRepository(schema.tables),
       sessions: new PgSessionRepository(schema.tables),
       passwordAttempts: new PgPasswordAttemptsRepository(schema.tables),
+      identifierChanges: new PgIdentifierChangeRepository(schema.tables),
       unitOfWork: createPgIdentityUnitOfWork(database),
       passwordHasher: hasher,
       otpCodec: createHmacOtpCodec(randomBytes(32)),

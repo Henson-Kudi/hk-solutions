@@ -7,6 +7,8 @@ import {
   type Authenticator,
   type PendingSignIn,
   type Identifier,
+  type IdentifierChange,
+  type IdentifierKind,
   type OtpChallenge,
   type OtpPurpose,
   type Passkey,
@@ -26,6 +28,9 @@ import type {
   AccountAuditEvent,
   AuthenticatorRepository,
   BusinessOwnership,
+  IdentifierChangeNotice,
+  IdentifierChangeNotices,
+  IdentifierChangeRepository,
   PendingSignInRepository,
   RecoveryNotice,
   RecoveryNotices,
@@ -181,6 +186,33 @@ export class InMemoryUserRepository implements UserRepository {
     if (this.rows.get(userId)?.status === 'pending') {
       this.rows.delete(userId);
     }
+  }
+
+  async putIdentifier(
+    userId: string,
+    identifier: Identifier,
+    at: string,
+  ): Promise<void> {
+    const row = this.rows.get(userId);
+    if (!row) throw userNotFound();
+    const holder = this.holder(identifier);
+    if (holder && holder.id !== userId) throw taken(identifier.kind);
+    this.rows.set(userId, {
+      ...row,
+      identifiers: [
+        ...row.identifiers.filter((item) => item.kind !== identifier.kind),
+        { kind: identifier.kind, value: identifier.value, verifiedAt: at },
+      ],
+    });
+  }
+
+  async removeIdentifier(userId: string, kind: IdentifierKind): Promise<void> {
+    const row = this.rows.get(userId);
+    if (!row) return;
+    this.rows.set(userId, {
+      ...row,
+      identifiers: row.identifiers.filter((item) => item.kind !== kind),
+    });
   }
 
   async passwordHashOf(userId: string): Promise<string | null> {
@@ -868,6 +900,107 @@ export class InMemoryRecoveryRepository implements RecoveryRepository {
   }
 }
 
+export class InMemoryIdentifierChangeRepository implements IdentifierChangeRepository {
+  private rows = new Map<string, IdentifierChange>();
+
+  private unsettled(
+    now: string,
+    match: (row: IdentifierChange) => boolean,
+  ): IdentifierChange | null {
+    const row = [...this.rows.values()]
+      .filter((item) => item.status === 'made' && item.settlesAt > now)
+      .filter(match)
+      .sort((a, b) => (a.madeAt < b.madeAt ? 1 : -1))[0];
+    return row ? { ...row } : null;
+  }
+
+  async create(change: IdentifierChange): Promise<void> {
+    this.rows.set(change.id, { ...change });
+  }
+
+  async findUnsettledFor(
+    userId: string,
+    kind: IdentifierKind,
+    now: string,
+  ): Promise<IdentifierChange | null> {
+    return this.unsettled(
+      now,
+      (row) => row.userId === userId && row.kind === kind,
+    );
+  }
+
+  async findUnsettledTo(
+    identifier: Identifier,
+    now: string,
+  ): Promise<IdentifierChange | null> {
+    return this.unsettled(
+      now,
+      (row) =>
+        row.kind === identifier.kind && row.newValue === identifier.value,
+    );
+  }
+
+  async findUnsettledFrom(
+    identifier: Identifier,
+    now: string,
+  ): Promise<IdentifierChange | null> {
+    return this.unsettled(
+      now,
+      (row) =>
+        row.kind === identifier.kind && row.oldValue === identifier.value,
+    );
+  }
+
+  async findByCancelTokenHash(hash: string): Promise<IdentifierChange | null> {
+    const row = [...this.rows.values()].find(
+      (item) => item.cancelTokenHash === hash,
+    );
+    return row ? { ...row } : null;
+  }
+
+  async cancel(id: string, at: string): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || row.status !== 'made') return false;
+    this.rows.set(id, { ...row, status: 'cancelled', cancelledAt: at });
+    return true;
+  }
+
+  snapshot(): Map<string, IdentifierChange> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, IdentifierChange>): void {
+    this.rows = new Map(snapshot);
+  }
+
+  /** FOR TESTS: every change held. */
+  all(): IdentifierChange[] {
+    return [...this.rows.values()].map((row) => ({ ...row }));
+  }
+}
+
+/** Notices of phone number and email changes kept in a list, FOR TESTS. */
+export const createRecordingIdentifierChangeNotices =
+  (): IdentifierChangeNotices & {
+    sent: Array<
+      | ({ kind: 'made' } & IdentifierChangeNotice & { cancelToken: string })
+      | ({ kind: 'cancelled' } & IdentifierChangeNotice)
+    >;
+  } => {
+    const sent: ReturnType<
+      typeof createRecordingIdentifierChangeNotices
+    >['sent'] = [];
+    return {
+      sent,
+      made: async (notice) => {
+        sent.push({ kind: 'made', ...notice });
+      },
+      cancelled: async (notice) => {
+        sent.push({ kind: 'cancelled', ...notice });
+      },
+    };
+  };
+
 /** Recovery notices kept in a list, FOR TESTS. */
 export const createRecordingRecoveryNotices = (): RecoveryNotices & {
   sent: Array<
@@ -925,6 +1058,7 @@ export interface InMemoryIdentityStore {
   backupCodes: InMemoryBackupCodeRepository;
   pendingSignIns: InMemoryPendingSignInRepository;
   recoveries: InMemoryRecoveryRepository;
+  identifierChanges: InMemoryIdentifierChangeRepository;
   unitOfWork: IdentityUnitOfWork;
 }
 
@@ -950,6 +1084,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
   const backupCodes = new InMemoryBackupCodeRepository();
   const pendingSignIns = new InMemoryPendingSignInRepository();
   const recoveries = new InMemoryRecoveryRepository();
+  const identifierChanges = new InMemoryIdentifierChangeRepository();
   let depth = 0;
   const unitOfWork: IdentityUnitOfWork = {
     run: async (action) => {
@@ -968,6 +1103,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         backupCodes: backupCodes.snapshot(),
         pendingSignIns: pendingSignIns.snapshot(),
         recoveries: recoveries.snapshot(),
+        identifierChanges: identifierChanges.snapshot(),
       };
       depth += 1;
       try {
@@ -985,6 +1121,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         backupCodes.restore(before.backupCodes);
         pendingSignIns.restore(before.pendingSignIns);
         recoveries.restore(before.recoveries);
+        identifierChanges.restore(before.identifierChanges);
         throw error;
       } finally {
         depth -= 1;
@@ -1004,6 +1141,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
     backupCodes,
     pendingSignIns,
     recoveries,
+    identifierChanges,
     unitOfWork,
   };
 };

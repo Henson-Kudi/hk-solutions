@@ -24,6 +24,7 @@ import type {
   AuthenticatorRepository,
   BackupCodeRepository,
   BusinessOwnership,
+  IdentifierChangeRepository,
   IdentityUnitOfWork,
   OtpCodec,
   OtpRepository,
@@ -78,6 +79,11 @@ export interface RecoveryOptions {
   users: UserRepository;
   otps: OtpRepository;
   recoveries: RecoveryRepository;
+  /**
+   * A phone number or email put in place less than seven days ago cannot
+   * start a recovery (ADR 0087, ADR 0092).
+   */
+  identifierChanges: IdentifierChangeRepository;
   authenticators: AuthenticatorRepository;
   backupCodes: BackupCodeRepository;
   passkeys: PasskeyRepository;
@@ -156,6 +162,7 @@ export const createRecovery = (options: RecoveryOptions): Recovery => {
   const {
     users,
     recoveries,
+    identifierChanges,
     authenticators,
     backupCodes,
     passkeys,
@@ -241,6 +248,17 @@ export const createRecovery = (options: RecoveryOptions): Recovery => {
           IDENTITY_ERRORS.RECOVERY_NOT_NEEDED,
           'This account has no passkey or authenticator to recover from. Sign in with a code.',
           undefined,
+          'conflict',
+        );
+      }
+      // A SIM swap's usual first move is to change where the codes go: the
+      // new one waits seven days before it can do this.
+      const recent = await identifierChanges.findUnsettledTo(identifier, at);
+      if (recent && recent.userId === user.id) {
+        throw fail(
+          IDENTITY_ERRORS.RECOVERY_IDENTIFIER_NEW,
+          'This phone number or email was added a short while ago and cannot start a recovery yet.',
+          { usableFrom: recent.settlesAt },
           'conflict',
         );
       }

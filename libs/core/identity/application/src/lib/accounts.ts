@@ -24,6 +24,7 @@ import {
 } from './otp-flow';
 import type {
   AccountAudit,
+  IdentifierChangeRepository,
   IdentityUnitOfWork,
   OtpCodec,
   OtpRepository,
@@ -83,6 +84,11 @@ export interface AccountsOptions {
   sessions: SessionRepository;
   /** The count of wrong passwords is forgotten when a password is reset. */
   passwordAttempts: PasswordAttemptsRepository;
+  /**
+   * A phone number or email someone changed away from is held for them for
+   * seven days: nobody else can sign up with it (ADR 0092).
+   */
+  identifierChanges: Pick<IdentifierChangeRepository, 'findUnsettledFrom'>;
   unitOfWork: IdentityUnitOfWork;
   passwordHasher: PasswordHasher;
   otpCodec: OtpCodec;
@@ -166,6 +172,7 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     users,
     sessions,
     passwordAttempts,
+    identifierChanges,
     unitOfWork,
     passwordHasher,
     clock,
@@ -211,6 +218,16 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
 
     const user = await unitOfWork.run(async () => {
       for (const identifier of identifiers) {
+        // Held for the account that changed away from it, so a cancel can
+        // give it back: taken, for now.
+        if (await identifierChanges.findUnsettledFrom(identifier, nowIso())) {
+          throw fail(
+            IDENTITY_ERRORS.IDENTIFIER_TAKEN,
+            'An account with this phone number or email already exists.',
+            { kind: identifier.kind },
+            'conflict',
+          );
+        }
         const holder = await users.findByIdentifier(identifier);
         if (!holder) continue;
         const held = holder.identifiers.find(

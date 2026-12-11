@@ -37,6 +37,8 @@ export const OTP_PURPOSES = [
   'password_reset',
   /** Starting, and later completing, a tier 2 recovery (ADR 0090). */
   'recovery',
+  /** Proving a phone number or email before it is added or changed to (ADR 0092). */
+  'identifier_change',
 ] as const;
 
 export type OtpPurpose = (typeof OTP_PURPOSES)[number];

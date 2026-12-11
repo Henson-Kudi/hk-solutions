@@ -188,12 +188,13 @@ describeWithPostgres("clearing identity's tables", () => {
       'abandoned authenticator setups',
       'expired pending sign-ins',
       'old recoveries',
+      'old identifier changes',
       'replaced token pairs',
       'signed-out sessions',
       'unused sessions',
     ]);
     expect(Object.values(jobsOf()).map((job) => job.batchSize)).toEqual([
-      1000, 1000, 1000, 1000, 1000, 1000, 1000, 100, 100,
+      1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 100, 100,
     ]);
   });
 
@@ -378,6 +379,39 @@ describeWithPostgres("clearing identity's tables", () => {
 
       expect(deleted).toBe(3);
       expect(await idsIn('recovery_requests')).toEqual([recent]);
+    });
+  });
+
+  describe('changes of phone number or email (ADR 0092)', () => {
+    const addChange = async (madeAt: Date): Promise<string> => {
+      const id = randomUUID();
+      await schema.admin.query(
+        `insert into ${at('identifier_changes')}
+           (id, user_id, kind, old_value, new_value, cancel_token_hash,
+            status, made_at, settles_at)
+         values ($1, $2, 'phone', '+237600000811', '+237600000812', $3,
+                 'made', $4, $5)`,
+        [
+          id,
+          userId,
+          `hash-${id}`,
+          madeAt,
+          new Date(madeAt.getTime() + 7 * DAY),
+        ],
+      );
+      return id;
+    };
+
+    it('deletes a change a year after it was made, and keeps the rest', async () => {
+      const YEAR = 365 * DAY;
+      await addChange(ago(YEAR + SECOND));
+      await addChange(ago(YEAR));
+      const recent = await addChange(ago(YEAR - SECOND));
+
+      const deleted = await jobsOf()['old identifier changes']?.purge();
+
+      expect(deleted).toBe(2);
+      expect(await idsIn('identifier_changes')).toEqual([recent]);
     });
   });
 

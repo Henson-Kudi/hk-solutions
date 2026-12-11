@@ -140,6 +140,7 @@ describe('sessions', () => {
       otps: store.otps,
       sessions: store.sessions,
       passwordAttempts: store.passwordAttempts,
+      identifierChanges: store.identifierChanges,
       unitOfWork: store.unitOfWork,
       passwordHasher,
       otpCodec,

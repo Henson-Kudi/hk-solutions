@@ -78,6 +78,7 @@ import {
   PgStepUpLockoutRepository,
   PgStepUpStartRepository,
   PgPendingSignInRepository,
+  PgIdentifierChangeRepository,
   PgRecoveryRepository,
   PgUserRepository,
   createArgon2idPasswordHasher,
@@ -287,6 +288,9 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     otps: new PgOtpRepository(tables),
     sessions: new PgSessionRepository(tables),
     passwordAttempts: new PgPasswordAttemptsRepository(tables),
+    // Holds a phone number or email changed away from, and keeps a new one
+    // from starting a recovery, for seven days (ADR 0092).
+    identifierChanges: new PgIdentifierChangeRepository(tables),
     unitOfWork: createPgIdentityUnitOfWork(database),
     passwordHasher: createArgon2idPasswordHasher(
       options.identity.passwordHashing,

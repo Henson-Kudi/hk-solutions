@@ -285,6 +285,108 @@ export const userRepositoryConformance: readonly UserCase[] = [
     },
   },
   {
+    name: 'putting a phone number or email replaces the one of its kind, verified, and frees the old one (ADR 0092)',
+    run: async ({ users, within }) => {
+      await within(() => users.create(newUser(1)));
+      await within(() => users.markIdentifierVerified(id(1), phone(1), T0));
+      await within(() => users.putIdentifier(id(1), phone(3), T1));
+      const after = await within(() => users.findById(id(1)));
+      expectEqual(
+        after?.identifiers,
+        [
+          { ...phone(3), verifiedAt: T1 },
+          { ...email(1), verifiedAt: null },
+        ],
+        'the new phone, verified; the email untouched',
+      );
+      expectEqual(
+        await within(() => users.findByIdentifier(phone(1))),
+        null,
+        'the old phone is held by nobody',
+      );
+      expectEqual(
+        (await within(() => users.findByIdentifier(phone(3))))?.id,
+        id(1),
+        'the new one is found',
+      );
+    },
+  },
+  {
+    name: 'putting one of a kind the user lacks adds it, verified',
+    run: async ({ users, within }) => {
+      await within(() => users.create(newUser(1, { identifiers: [phone(1)] })));
+      await within(() => users.markIdentifierVerified(id(1), phone(1), T0));
+      await within(() => users.putIdentifier(id(1), email(1), T1));
+      expectEqual(
+        (await within(() => users.findById(id(1))))?.identifiers,
+        [
+          { ...phone(1), verifiedAt: T0 },
+          { ...email(1), verifiedAt: T1 },
+        ],
+        'both, the phone first',
+      );
+    },
+  },
+  {
+    name: 'putting one another user holds is refused, and changes nothing',
+    run: async ({ users, within }) => {
+      await within(() => users.create(newUser(1)));
+      await within(() => users.create(newUser(2)));
+      expectEqual(
+        await rejectionCode(() =>
+          within(() => users.putIdentifier(id(1), phone(2), T1)),
+        ),
+        IDENTITY_ERRORS.IDENTIFIER_TAKEN,
+        'taken',
+      );
+      expectEqual(
+        (await within(() => users.findById(id(1))))?.identifiers.map(
+          (item) => item.value,
+        ),
+        [phone(1).value, email(1).value],
+        'user 1 unchanged',
+      );
+      expectEqual(
+        await rejectionCode(() =>
+          within(() => users.putIdentifier(id(404), phone(9), T1)),
+        ),
+        IDENTITY_ERRORS.USER_NOT_FOUND,
+        'an unknown user',
+      );
+    },
+  },
+  {
+    name: 'putting the one the user already holds verifies it',
+    run: async ({ users, within }) => {
+      await within(() => users.create(newUser(1)));
+      await within(() => users.putIdentifier(id(1), email(1), T1));
+      expectEqual(
+        (await within(() => users.findById(id(1))))?.identifiers[1],
+        { ...email(1), verifiedAt: T1 },
+        'verified',
+      );
+    },
+  },
+  {
+    name: 'a phone number or email can be removed by its kind, and is then free',
+    run: async ({ users, within }) => {
+      await within(() => users.create(newUser(1)));
+      await within(() => users.removeIdentifier(id(1), 'email'));
+      await within(() => users.removeIdentifier(id(404), 'email'));
+      expectEqual(
+        (await within(() => users.findById(id(1))))?.identifiers.map(
+          (item) => item.kind,
+        ),
+        ['phone'],
+        'the phone stays',
+      );
+      const taker = await within(() =>
+        users.create(newUser(2, { identifiers: [email(1)] })),
+      );
+      expectEqual(taker.id, id(2), 'the email is free');
+    },
+  },
+  {
     name: 'a pending user can be discarded, freeing its identifiers',
     run: async ({ users, within }) => {
       await within(() => users.create(newUser(1)));

@@ -96,6 +96,7 @@ these before proposing a change to how the repo is structured.
 | [0089](./0089-keyed-request-fingerprints.md)                                | Keyed request fingerprints                                               | Accepted                           |
 | [0090](./0090-tier-2-recovery.md)                                           | Tier 2 recovery, as built                                                | Accepted                           |
 | [0091](./0091-tier-2-recovery-over-http.md)                                 | Tier 2 recovery over HTTP                                                | Accepted                           |
+| [0092](./0092-identifier-change.md)                                         | Adding or changing a phone number or email                               | Accepted                           |
 
 ## Adding one
 

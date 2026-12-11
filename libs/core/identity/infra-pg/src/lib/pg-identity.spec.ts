@@ -34,6 +34,7 @@ import {
   isDomainError,
 } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
+import { PgIdentifierChangeRepository } from './pg-identifier-changes';
 import {
   ARGON2ID_DEFAULTS,
   createArgon2idPasswordHasher,
@@ -527,6 +528,7 @@ describeWithPostgres('identity on PostgreSQL', () => {
         otps,
         sessions: new PgSessionRepository(schema.tables),
         passwordAttempts: new PgPasswordAttemptsRepository(schema.tables),
+        identifierChanges: new PgIdentifierChangeRepository(schema.tables),
         unitOfWork: createPgIdentityUnitOfWork(database),
         passwordHasher: insecureTestPasswordHasher,
         otpCodec: codec,
@@ -663,6 +665,7 @@ describeWithPostgres('identity on PostgreSQL', () => {
         otps,
         sessions: new PgSessionRepository(schema.tables),
         passwordAttempts: new PgPasswordAttemptsRepository(schema.tables),
+        identifierChanges: new PgIdentifierChangeRepository(schema.tables),
         unitOfWork: createPgIdentityUnitOfWork(database),
         passwordHasher: createArgon2idPasswordHasher(),
         otpCodec: createHmacOtpCodec(Buffer.alloc(32, 5)),

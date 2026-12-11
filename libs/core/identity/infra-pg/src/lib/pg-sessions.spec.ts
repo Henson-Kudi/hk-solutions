@@ -35,6 +35,7 @@ import {
   isDomainError,
 } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
+import { PgIdentifierChangeRepository } from './pg-identifier-changes';
 import {
   TOKEN_PREFIXES,
   createArgon2idPasswordHasher,
@@ -72,6 +73,7 @@ describe('session token codec', () => {
       invite: 'hki_',
       sign_in: 'hks_',
       recovery_cancel: 'hkc_',
+      identifier_change_cancel: 'hkx_',
     });
     // 43 base64url characters carry exactly 32 bytes.
     expect(Buffer.from(access.slice(4), 'base64url')).toHaveLength(32);
@@ -392,6 +394,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         otps: new PgOtpRepository(schema.tables),
         sessions: sessionRepository,
         passwordAttempts: attemptsRepository,
+        identifierChanges: new PgIdentifierChangeRepository(schema.tables),
         unitOfWork: createPgIdentityUnitOfWork(database),
         passwordHasher: insecureTestPasswordHasher,
         otpCodec,

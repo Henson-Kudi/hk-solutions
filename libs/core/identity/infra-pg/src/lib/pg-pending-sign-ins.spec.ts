@@ -36,6 +36,7 @@ import {
   isDomainError,
 } from '@hk/platform/universal';
 import { sql } from 'drizzle-orm';
+import { PgIdentifierChangeRepository } from './pg-identifier-changes';
 import { createNodeTokenCodec } from './node-crypto';
 import {
   PgAuthenticatorRepository,
@@ -252,6 +253,7 @@ describeWithPostgres('pending sign-ins on PostgreSQL (ADR 0088)', () => {
         otps: new PgOtpRepository(schema.tables),
         sessions: new PgSessionRepository(schema.tables),
         passwordAttempts: new PgPasswordAttemptsRepository(schema.tables),
+        identifierChanges: new PgIdentifierChangeRepository(schema.tables),
         unitOfWork,
         passwordHasher: insecureTestPasswordHasher,
         otpCodec,

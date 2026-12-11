@@ -211,6 +211,55 @@ export class PgUserRepository implements UserRepository {
       );
   }
 
+  async putIdentifier(
+    userId: string,
+    identifier: Identifier,
+    at: string,
+  ): Promise<void> {
+    const { users, userIdentifiers } = this.tables;
+    const transaction = requireSystemTransaction();
+    const user = await transaction
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user[0]) throw userNotFound();
+    // Checked first for a clear error. The primary key on (kind, value) is
+    // what actually guarantees it when two people race for one.
+    const holder = await this.holderId(identifier);
+    if (holder && holder !== userId) throw taken(identifier.kind);
+    await transaction
+      .delete(userIdentifiers)
+      .where(
+        and(
+          eq(userIdentifiers.userId, userId),
+          eq(userIdentifiers.kind, identifier.kind),
+        ),
+      );
+    const put = await transaction
+      .insert(userIdentifiers)
+      .values({
+        kind: identifier.kind,
+        value: identifier.value,
+        userId,
+        verifiedAt: new Date(at),
+      })
+      .onConflictDoNothing()
+      .returning({ userId: userIdentifiers.userId });
+    // Someone took it between the check and the insert. The unit of work
+    // rolls back, and the person keeps what they had.
+    if (put.length === 0) throw taken(identifier.kind);
+  }
+
+  async removeIdentifier(userId: string, kind: IdentifierKind): Promise<void> {
+    const { userIdentifiers } = this.tables;
+    await requireSystemTransaction()
+      .delete(userIdentifiers)
+      .where(
+        and(eq(userIdentifiers.userId, userId), eq(userIdentifiers.kind, kind)),
+      );
+  }
+
   async discardPending(userId: string): Promise<void> {
     const { users } = this.tables;
     // The identifiers go with the user (ON DELETE CASCADE).
