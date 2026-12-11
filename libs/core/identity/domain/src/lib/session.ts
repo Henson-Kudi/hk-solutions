@@ -48,6 +48,8 @@ export const SESSION_REVOKE_REASONS = [
   'password_changed',
   /** A refresh token was presented a second time: it may have been stolen. */
   'reuse_detected',
+  /** A tier 2 recovery completed: every session ends (ADR 0090). */
+  'recovered',
 ] as const;
 
 export type SessionRevokeReason = (typeof SESSION_REVOKE_REASONS)[number];

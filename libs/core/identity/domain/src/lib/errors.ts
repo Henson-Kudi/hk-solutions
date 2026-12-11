@@ -181,6 +181,23 @@ export const IDENTITY_ERRORS = {
   SECOND_STEP_EXPIRED: 'IDENTITY_SECOND_STEP_EXPIRED',
   /** The code from the app or the backup code is wrong. Details carry tries left. */
   SECOND_STEP_INVALID: 'IDENTITY_SECOND_STEP_INVALID',
+
+  // Tier 2 recovery (ADR 0087, ADR 0090).
+  /**
+   * The person has no strong factor to lose: they sign in with a code.
+   * Answered only once the recovery code is right.
+   */
+  RECOVERY_NOT_NEEDED: 'IDENTITY_RECOVERY_NOT_NEEDED',
+  /** A recovery is open already. Details carry when it is ready. */
+  RECOVERY_OPEN: 'IDENTITY_RECOVERY_OPEN',
+  /** One was cancelled less than a day ago. Details carry retryAfterSeconds. */
+  RECOVERY_BLOCKED: 'IDENTITY_RECOVERY_BLOCKED',
+  /** Its wait is not over. Details carry when it is ready. */
+  RECOVERY_WAITING: 'IDENTITY_RECOVERY_WAITING',
+  /** No open recovery was started with this phone number or email. */
+  RECOVERY_NOT_FOUND: 'IDENTITY_RECOVERY_NOT_FOUND',
+  /** A cancel came after the recovery completed: too late to cancel. */
+  RECOVERY_COMPLETED: 'IDENTITY_RECOVERY_COMPLETED',
 } as const;
 
 export type IdentityErrorCode =

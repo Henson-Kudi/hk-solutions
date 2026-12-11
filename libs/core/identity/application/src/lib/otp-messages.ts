@@ -63,6 +63,20 @@ const WORDING: Record<OtpPurpose, Record<'en' | 'fr', Wording>> = {
         "Votre code de réinitialisation est {code}.\n\nIl est valable {minutes} minutes. Ne le partagez avec personne.\n\nSi vous n'avez pas demandé à réinitialiser votre mot de passe, ignorez ce message. Votre mot de passe n'a pas changé.",
     },
   },
+  recovery: {
+    en: {
+      sms: '{app}: your account recovery code is {code}. Valid for {minutes} minutes. Do not share it.',
+      emailSubject: '{app}: recover your account',
+      emailText:
+        'Your account recovery code is {code}.\n\nIt is valid for {minutes} minutes. Do not share it with anyone.\n\nIf you did not ask to recover your account, someone may be trying to take it over. Do not share this code. Every recovery is announced at each of your phone numbers and emails, with a link to cancel it.',
+    },
+    fr: {
+      sms: '{app} : votre code de récupération de compte est {code}. Valable {minutes} minutes. Ne le partagez pas.',
+      emailSubject: '{app} : récupérez votre compte',
+      emailText:
+        "Votre code de récupération de compte est {code}.\n\nIl est valable {minutes} minutes. Ne le partagez avec personne.\n\nSi vous n'avez pas demandé à récupérer votre compte, quelqu'un essaie peut-être de le prendre. Ne partagez pas ce code. Chaque récupération est annoncée à chacun de vos numéros et e-mails, avec un lien pour l'annuler.",
+    },
+  },
 };
 
 /** The WhatsApp template for each purpose. The template text is approved on WhatsApp's side. */
@@ -70,6 +84,7 @@ export const OTP_WHATSAPP_TEMPLATES: Record<OtpPurpose, string> = {
   verify_identifier: 'otp_verification',
   login: 'otp_login',
   password_reset: 'otp_password_reset',
+  recovery: 'otp_recovery',
 };
 
 const fill = (text: string, values: Record<string, string>): string =>

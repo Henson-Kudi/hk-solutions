@@ -94,6 +94,7 @@ these before proposing a change to how the repo is structured.
 | [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Partly superseded by 0088          |
 | [0088](./0088-two-step-sign-in-and-the-password-as-a-step-up-action.md)     | Signing in in two steps, and the password as a step-up action            | Accepted                           |
 | [0089](./0089-keyed-request-fingerprints.md)                                | Keyed request fingerprints                                               | Accepted                           |
+| [0090](./0090-tier-2-recovery.md)                                           | Tier 2 recovery, as built                                                | Accepted                           |
 
 ## Adding one
 

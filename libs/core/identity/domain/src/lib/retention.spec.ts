@@ -1,5 +1,6 @@
 import { ACTION_STEP_UP_RULES } from './action-step-up';
 import { OTP_RULES } from './otp';
+import { RECOVERY_RULES } from './recovery';
 import { IDENTITY_RETENTION } from './retention';
 import { SESSION_RULES } from './session';
 
@@ -13,6 +14,7 @@ describe('how long identity keeps what can no longer be used', () => {
       stepUpStartSecondsAfterExpiry: DAY,
       abandonedSetupSecondsAfterExpiry: DAY,
       pendingSignInSecondsAfterExpiry: DAY,
+      recoverySecondsAfterStart: 365 * DAY,
       replacedPairSecondsAfterExpiry: 30 * DAY,
       endedSessionSeconds: 90 * DAY,
     });
@@ -24,6 +26,14 @@ describe('how long identity keeps what can no longer be used', () => {
     expect(
       OTP_RULES.ttlSeconds + IDENTITY_RETENTION.codeSecondsAfterExpiry,
     ).toBeGreaterThan(OTP_RULES.resendWindowSeconds);
+  });
+
+  it('keeps a recovery while it could still be open, and while a second one would be seen (ADR 0090)', () => {
+    const longestOpen =
+      RECOVERY_RULES.ownerWaitSeconds + RECOVERY_RULES.completeWithinSeconds;
+    expect(IDENTITY_RETENTION.recoverySecondsAfterStart).toBeGreaterThan(
+      longestOpen + RECOVERY_RULES.repeatWindowSeconds,
+    );
   });
 
   it('never deletes a step-up the limit on codes still counts (ADR 0086)', () => {

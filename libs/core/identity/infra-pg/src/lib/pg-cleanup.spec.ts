@@ -187,12 +187,13 @@ describeWithPostgres("clearing identity's tables", () => {
       'expired step-ups',
       'abandoned authenticator setups',
       'expired pending sign-ins',
+      'old recoveries',
       'replaced token pairs',
       'signed-out sessions',
       'unused sessions',
     ]);
     expect(Object.values(jobsOf()).map((job) => job.batchSize)).toEqual([
-      1000, 1000, 1000, 1000, 1000, 1000, 100, 100,
+      1000, 1000, 1000, 1000, 1000, 1000, 1000, 100, 100,
     ]);
   });
 
@@ -330,6 +331,53 @@ describeWithPostgres("clearing identity's tables", () => {
 
       expect(deleted).toBe(2);
       expect(await idsIn('pending_sign_ins')).toEqual([recent, live].sort());
+    });
+  });
+
+  describe('recoveries (ADR 0090)', () => {
+    const addRecovery = async (
+      status: 'open' | 'cancelled' | 'completed' | 'expired',
+      startedAt: Date,
+      expiresAt: Date,
+    ): Promise<string> => {
+      const id = randomUUID();
+      const readyAt = new Date((startedAt.getTime() + expiresAt.getTime()) / 2);
+      await schema.admin.query(
+        `insert into ${at('recovery_requests')}
+           (id, user_id, identifier_kind, identifier_value, cancel_token_hash,
+            status, started_at, ready_at, expires_at, ended_at, cancelled_by)
+         values ($1, $2, 'phone', '+237600000801', $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          id,
+          userId,
+          `hash-${id}`,
+          status,
+          startedAt,
+          readyAt,
+          expiresAt,
+          status === 'open' ? null : expiresAt,
+          status === 'cancelled' ? 'link' : null,
+        ],
+      );
+      return id;
+    };
+
+    it('deletes a recovery a year after it started, once over, and keeps the rest', async () => {
+      const YEAR = 365 * DAY;
+      await addRecovery('cancelled', ago(YEAR + SECOND), ago(YEAR - 10 * DAY));
+      await addRecovery('expired', ago(YEAR), ago(YEAR - 10 * DAY));
+      // Never ended by anyone: long past its end, so it goes too.
+      await addRecovery('open', ago(YEAR + DAY), ago(YEAR - 10 * DAY));
+      const recent = await addRecovery(
+        'completed',
+        ago(YEAR - SECOND),
+        ago(YEAR - 10 * DAY),
+      );
+
+      const deleted = await jobsOf()['old recoveries']?.purge();
+
+      expect(deleted).toBe(3);
+      expect(await idsIn('recovery_requests')).toEqual([recent]);
     });
   });
 
