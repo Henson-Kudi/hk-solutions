@@ -39,6 +39,12 @@ export const IDENTITY_RETENTION = {
    */
   recoverySecondsAfterStart: 365 * DAY_SECONDS,
   /**
+   * A change of phone number or email, a year after it was made (ADR 0092).
+   * It binds for seven days only; it is kept, like a recovery, for whoever
+   * looks into an account taken over, and the audit trail keeps it for good.
+   */
+  identifierChangeSecondsAfterMade: 365 * DAY_SECONDS,
+  /**
    * A replaced token pair, after its refresh token's lifetime ends. Until
    * then, its refresh token coming back ends the session as stolen; after,
    * it is refused as unknown and the session goes on.

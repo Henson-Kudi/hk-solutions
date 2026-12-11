@@ -198,6 +198,25 @@ export const IDENTITY_ERRORS = {
   RECOVERY_NOT_FOUND: 'IDENTITY_RECOVERY_NOT_FOUND',
   /** A cancel came after the recovery completed: too late to cancel. */
   RECOVERY_COMPLETED: 'IDENTITY_RECOVERY_COMPLETED',
+  /**
+   * The phone number or email was put in place less than seven days ago: it
+   * cannot start a recovery yet. Details carry usableFrom. Answered only once
+   * the recovery code is right.
+   */
+  RECOVERY_IDENTIFIER_NEW: 'IDENTITY_RECOVERY_IDENTIFIER_NEW',
+
+  // Adding or changing a phone number or email (ADR 0087, ADR 0092).
+  /** It is the one the person already has. */
+  IDENTIFIER_UNCHANGED: 'IDENTITY_IDENTIFIER_UNCHANGED',
+  /**
+   * One of this kind was added or changed less than seven days ago. Details
+   * carry settlesAt, when another may be made.
+   */
+  IDENTIFIER_CHANGE_TOO_SOON: 'IDENTITY_IDENTIFIER_CHANGE_TOO_SOON',
+  /** No change was made with this cancel link. */
+  IDENTIFIER_CHANGE_NOT_FOUND: 'IDENTITY_IDENTIFIER_CHANGE_NOT_FOUND',
+  /** A cancel came after the seven days: the change stands. */
+  IDENTIFIER_CHANGE_SETTLED: 'IDENTITY_IDENTIFIER_CHANGE_SETTLED',
 } as const;
 
 export type IdentityErrorCode =

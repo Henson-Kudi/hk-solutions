@@ -1,4 +1,5 @@
 import { ACTION_STEP_UP_RULES } from './action-step-up';
+import { IDENTIFIER_CHANGE_RULES } from './identifier-change';
 import { OTP_RULES } from './otp';
 import { RECOVERY_RULES } from './recovery';
 import { IDENTITY_RETENTION } from './retention';
@@ -15,6 +16,7 @@ describe('how long identity keeps what can no longer be used', () => {
       abandonedSetupSecondsAfterExpiry: DAY,
       pendingSignInSecondsAfterExpiry: DAY,
       recoverySecondsAfterStart: 365 * DAY,
+      identifierChangeSecondsAfterMade: 365 * DAY,
       replacedPairSecondsAfterExpiry: 30 * DAY,
       endedSessionSeconds: 90 * DAY,
     });
@@ -33,6 +35,12 @@ describe('how long identity keeps what can no longer be used', () => {
       RECOVERY_RULES.ownerWaitSeconds + RECOVERY_RULES.completeWithinSeconds;
     expect(IDENTITY_RETENTION.recoverySecondsAfterStart).toBeGreaterThan(
       longestOpen + RECOVERY_RULES.repeatWindowSeconds,
+    );
+  });
+
+  it('keeps a change of phone number or email well past the seven days it binds (ADR 0092)', () => {
+    expect(IDENTITY_RETENTION.identifierChangeSecondsAfterMade).toBeGreaterThan(
+      IDENTIFIER_CHANGE_RULES.settleSeconds,
     );
   });
 

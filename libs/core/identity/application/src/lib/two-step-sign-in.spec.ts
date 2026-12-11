@@ -134,6 +134,7 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
       otps: store.otps,
       sessions: store.sessions,
       passwordAttempts: store.passwordAttempts,
+      identifierChanges: store.identifierChanges,
       unitOfWork: store.unitOfWork,
       passwordHasher: insecureTestPasswordHasher,
       otpCodec,

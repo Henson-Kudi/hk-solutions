@@ -203,6 +203,7 @@ describeWithPostgres('access on PostgreSQL', () => {
             'backup_codes',
             'pending_sign_ins',
             'recovery_requests',
+            'identifier_changes',
             ...ACCESS_GLOBAL_TABLES,
             // The audit store's list of chains, global on purpose (ADR 0075).
             'audit_chains',

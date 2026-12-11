@@ -3,6 +3,7 @@ export * from './lib/action-step-up';
 export * from './lib/authenticator';
 export * from './lib/errors';
 export * from './lib/identifier';
+export * from './lib/identifier-change';
 export * from './lib/invite';
 export * from './lib/otp';
 export * from './lib/passkey';

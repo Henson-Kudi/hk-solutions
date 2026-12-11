@@ -175,6 +175,8 @@ export const TOKEN_PREFIXES = {
   sign_in: 'hks_',
   /** The cancel link of a recovery notice (ADR 0090). */
   recovery_cancel: 'hkc_',
+  /** The cancel link of a phone number or email change (ADR 0092). */
+  identifier_change_cancel: 'hkx_',
 } as const;
 
 /**

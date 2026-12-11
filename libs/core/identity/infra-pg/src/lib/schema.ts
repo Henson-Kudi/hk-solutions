@@ -148,7 +148,7 @@ export const identityTables = (schema: PgSchema) => {
       ),
       check(
         'otp_challenges_purpose',
-        sql`${table.purpose} in ('verify_identifier', 'login', 'password_reset', 'recovery')`,
+        sql`${table.purpose} in ('verify_identifier', 'login', 'password_reset', 'recovery', 'identifier_change')`,
       ),
       check(
         'otp_challenges_channel',
@@ -205,7 +205,7 @@ export const identityTables = (schema: PgSchema) => {
       ),
       check(
         'sessions_revoke_reason',
-        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered')`,
+        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered', 'identifier_change_cancelled')`,
       ),
       check(
         'sessions_revoked_with_reason',
@@ -633,6 +633,77 @@ export const identityTables = (schema: PgSchema) => {
     ],
   );
 
+  /**
+   * Changes of phone number or email (ADR 0087, ADR 0092). For seven days
+   * one can be cancelled from the old one, holds the old one for its
+   * person, keeps the new one from starting a recovery, and keeps another
+   * of its kind from being made. Global, as the identifiers are.
+   */
+  const identifierChanges = schema.table(
+    'identifier_changes',
+    {
+      id: uuid('id').primaryKey(),
+      userId: uuid('user_id')
+        .notNull()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      /** "phone" or "email". */
+      kind: text('kind').notNull(),
+      /** The verified one it replaced; null for an addition. */
+      oldValue: text('old_value'),
+      /** The one it put in place. */
+      newValue: text('new_value').notNull(),
+      cancelTokenHash: text('cancel_token_hash').notNull().unique(),
+      /** "made" or "cancelled". */
+      status: text('status').notNull(),
+      madeAt: timestamp('made_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** When it can no longer be cancelled, and the holds end. */
+      settlesAt: timestamp('settles_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      cancelledAt: timestamp('cancelled_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+    },
+    (table) => [
+      // A person's latest change of a kind.
+      index('identifier_changes_user_kind_idx').on(
+        table.userId,
+        table.kind,
+        table.madeAt,
+      ),
+      // What a change put in place, and what it holds.
+      index('identifier_changes_new_idx').on(table.kind, table.newValue),
+      index('identifier_changes_old_idx').on(table.kind, table.oldValue),
+      // For the job that clears old ones.
+      index('identifier_changes_made_idx').on(table.madeAt),
+      check(
+        'identifier_changes_kind',
+        sql`${table.kind} in ('phone', 'email')`,
+      ),
+      check(
+        'identifier_changes_status',
+        sql`${table.status} in ('made', 'cancelled')`,
+      ),
+      check(
+        'identifier_changes_cancelled',
+        sql`(${table.status} = 'cancelled') = (${table.cancelledAt} is not null)`,
+      ),
+      check(
+        'identifier_changes_values',
+        sql`${table.oldValue} is null or ${table.oldValue} <> ${table.newValue}`,
+      ),
+      check(
+        'identifier_changes_times',
+        sql`${table.settlesAt} > ${table.madeAt}`,
+      ),
+    ],
+  );
+
   return {
     users,
     userIdentifiers,
@@ -648,6 +719,7 @@ export const identityTables = (schema: PgSchema) => {
     backupCodes,
     pendingSignIns,
     recoveryRequests,
+    identifierChanges,
   };
 };
 
@@ -674,4 +746,5 @@ export const IDENTITY_GLOBAL_TABLES = [
   'backup_codes',
   'pending_sign_ins',
   'recovery_requests',
+  'identifier_changes',
 ] as const;

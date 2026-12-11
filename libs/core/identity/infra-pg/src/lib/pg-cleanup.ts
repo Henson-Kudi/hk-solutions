@@ -45,6 +45,7 @@ export interface IdentityCleanupOptions {
     | 'backupCodes'
     | 'pendingSignIns'
     | 'recoveryRequests'
+    | 'identifierChanges'
   >;
   /** Defaults to the system clock. */
   clock?: Clock;
@@ -64,7 +65,8 @@ const before = (now: Date, seconds: number): Date =>
  * The jobs that clear identity's tables of what can no longer be used:
  * expired codes, passkey challenges, step-ups and pending sign-ins,
  * authenticator setups never finished, replaced token pairs, ended
- * sessions, and recoveries a year old. How long each is kept is IDENTITY_RETENTION.
+ * sessions, and recoveries and changes of phone number or email a year
+ * old. How long each is kept is IDENTITY_RETENTION.
  *
  * Each call is one statement. Its inner query picks the batch and locks it,
  * skipping rows another run holds, so two workers never wait on each other.
@@ -84,6 +86,7 @@ export const createPgIdentityCleanup = (
     backupCodes,
     pendingSignIns,
     recoveryRequests,
+    identifierChanges,
   } = options.tables;
   const clock = options.clock ?? systemClock;
   const batchSize = options.batchSize ?? 1_000;
@@ -267,6 +270,31 @@ export const createPgIdentityCleanup = (
     },
   };
 
+  // Changes of phone number or email a year after they were made (ADR 0092).
+  // Each settled long before: it binds for seven days.
+  const oldIdentifierChanges: IdentityCleanupJob = {
+    name: 'old identifier changes',
+    batchSize,
+    purge: async () => {
+      const cutoff = before(
+        clock.now(),
+        IDENTITY_RETENTION.identifierChangeSecondsAfterMade,
+      );
+      const batch = db
+        .select({ id: identifierChanges.id })
+        .from(identifierChanges)
+        .where(lte(identifierChanges.madeAt, cutoff))
+        .orderBy(asc(identifierChanges.madeAt), asc(identifierChanges.id))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deleted = await db
+        .delete(identifierChanges)
+        .where(inArray(identifierChanges.id, batch))
+        .returning({ id: identifierChanges.id });
+      return deleted.length;
+    },
+  };
+
   // Only pairs already replaced. A session's current pair goes with its
   // session, never before.
   const replacedPairs: IdentityCleanupJob = {
@@ -378,6 +406,7 @@ export const createPgIdentityCleanup = (
     abandonedSetups,
     expiredPendingSignIns,
     oldRecoveries,
+    oldIdentifierChanges,
     replacedPairs,
     signedOutSessions,
     unusedSessions,

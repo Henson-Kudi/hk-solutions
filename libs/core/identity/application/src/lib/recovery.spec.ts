@@ -152,6 +152,7 @@ describe('tier 2 recovery (ADR 0087, ADR 0090)', () => {
       otps: store.otps,
       sessions: store.sessions,
       passwordAttempts: store.passwordAttempts,
+      identifierChanges: store.identifierChanges,
       unitOfWork: store.unitOfWork,
       passwordHasher: insecureTestPasswordHasher,
       otpCodec,

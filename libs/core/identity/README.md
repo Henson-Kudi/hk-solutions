@@ -47,6 +47,14 @@ Tier 2 recovery (ADR 0087, ADR 0090): `createRecovery` with `PgRecoveryRepositor
 `cancelRecovery`, `cancelRecoveryOnSignIn` and `openRecovery`. The notices and alerts must not
 throw: they run after the transaction has committed.
 
+Adding or changing a phone number or email (ADR 0087, ADR 0092): `createIdentifierChanges` with
+`PgIdentifierChangeRepository`, `IdentifierChangeNotices` and `SecurityAlerts`. Use cases:
+`requestIdentifierCode`, `changeIdentifier` and `cancelIdentifierChangeByLink`.
+`changeIdentifier` asks only for the code to the new one: call it behind a step-up. For seven
+days the old one is held for its person, the new one cannot start a recovery, and no other
+change of its kind can be made, so `createAccounts` and `createRecovery` take the same
+repository as `identifierChanges`.
+
 Pass `audit: createAccountAudit(accountLog)` to `createAccounts`, `createSessions` and
 `createPasskeys` to record sign-ins, sign-outs, password changes and passkeys in the account's
 own audit trail. `accountLog` is an audit log over `PgAccountAuditStore`, not the business one.

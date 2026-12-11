@@ -9,6 +9,8 @@ export * from './lib/account-audit';
 export * from './lib/accounts';
 export * from './lib/authenticators';
 export * from './lib/conformance';
+export * from './lib/identifier-change-conformance';
+export * from './lib/identifier-changes';
 export * from './lib/in-memory';
 export * from './lib/in-memory-access';
 export * from './lib/invite-conformance';

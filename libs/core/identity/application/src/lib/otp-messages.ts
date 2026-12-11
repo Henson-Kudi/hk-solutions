@@ -77,6 +77,20 @@ const WORDING: Record<OtpPurpose, Record<'en' | 'fr', Wording>> = {
         "Votre code de récupération de compte est {code}.\n\nIl est valable {minutes} minutes. Ne le partagez avec personne.\n\nSi vous n'avez pas demandé à récupérer votre compte, quelqu'un essaie peut-être de le prendre. Ne partagez pas ce code. Chaque récupération est annoncée à chacun de vos numéros et e-mails, avec un lien pour l'annuler.",
     },
   },
+  identifier_change: {
+    en: {
+      sms: '{app}: your code to add this phone number to your account is {code}. Valid for {minutes} minutes. Do not share it.',
+      emailSubject: '{app}: confirm this email address',
+      emailText:
+        'Your code to add this email address to your account is {code}.\n\nIt is valid for {minutes} minutes. Do not share it with anyone.\n\nIf you did not ask for this, you can ignore this message: nothing changes without the code.',
+    },
+    fr: {
+      sms: '{app} : votre code pour ajouter ce numéro à votre compte est {code}. Valable {minutes} minutes. Ne le partagez pas.',
+      emailSubject: '{app} : confirmez cette adresse e-mail',
+      emailText:
+        "Votre code pour ajouter cette adresse e-mail à votre compte est {code}.\n\nIl est valable {minutes} minutes. Ne le partagez avec personne.\n\nSi vous n'avez rien demandé, ignorez ce message : rien ne change sans le code.",
+    },
+  },
 };
 
 /** The WhatsApp template for each purpose. The template text is approved on WhatsApp's side. */
@@ -85,6 +99,7 @@ export const OTP_WHATSAPP_TEMPLATES: Record<OtpPurpose, string> = {
   login: 'otp_login',
   password_reset: 'otp_password_reset',
   recovery: 'otp_recovery',
+  identifier_change: 'otp_identifier_change',
 };
 
 const fill = (text: string, values: Record<string, string>): string =>

@@ -50,6 +50,11 @@ export const SESSION_REVOKE_REASONS = [
   'reuse_detected',
   /** A tier 2 recovery completed: every session ends (ADR 0090). */
   'recovered',
+  /**
+   * A change of phone number or email was cancelled from the old one: whoever
+   * made it had a session, so every session ends (ADR 0092).
+   */
+  'identifier_change_cancelled',
 ] as const;
 
 export type SessionRevokeReason = (typeof SESSION_REVOKE_REASONS)[number];
