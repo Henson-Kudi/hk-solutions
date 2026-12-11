@@ -983,6 +983,7 @@ describe('sessions', () => {
         {
           id: till.sessionId,
           method: 'password',
+          secondStep: null,
           deviceName: 'Till 2',
           createdAt: '2026-11-28T09:01:00.000Z',
           lastUsedAt: '2026-11-28T09:01:00.000Z',
@@ -991,6 +992,7 @@ describe('sessions', () => {
         {
           id: phone.sessionId,
           method: 'password',
+          secondStep: null,
           deviceName: 'My phone',
           createdAt: START,
           lastUsedAt: START,

@@ -442,6 +442,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         {
           id: first.sessionId,
           method: 'password',
+          secondStep: null,
           deviceName: 'Till 2',
           createdAt: '2026-11-28T09:00:00.000Z',
           lastUsedAt: '2026-11-28T09:10:00.000Z',
