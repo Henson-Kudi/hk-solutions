@@ -286,7 +286,7 @@ services:
   # as in tests (GOTENBERG_COMMAND in libs/platform/testing): no JavaScript,
   # no address outside the page, no downloads, no webhooks, no LibreOffice.
   gotenberg:
-    image: gotenberg/gotenberg@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    image: gotenberg/gotenberg@sha256:656d0a5d892ae228756cbbcddb7d17065ced9d2de7d030c91f72bcb77bb73fcf
     restart: unless-stopped
     command:
       [
