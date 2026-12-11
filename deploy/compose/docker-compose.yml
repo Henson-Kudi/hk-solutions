@@ -131,6 +131,9 @@ services:
       SMTP_URL: smtp://mailpit:1025
       SMTP_REQUIRE_TLS: 'false'
       EMAIL_FROM: HK <no-reply@hk.localhost>
+      # Where an invited person would open their invite (ADR 0084). No app
+      # serves it yet: read the token from the email in Mailpit.
+      INVITE_LINK_BASE: http://hk.localhost/invite
     ports:
       - '127.0.0.1:${HK_CORE_PORT:-3100}:3000'
     healthcheck: &ready

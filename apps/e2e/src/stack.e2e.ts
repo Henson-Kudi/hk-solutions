@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
+  CORE_INVITE_ROUTES,
   CORE_ME_ROUTES,
   codeVerified,
+  invitePreview,
   myBusinesses,
   mySessions,
   sessionTokens,
@@ -51,6 +53,7 @@ describe('the Compose stack (plan row 3.11)', () => {
   let core: Core;
   let accessToken: string;
   let businessId: string;
+  let tenantId: string;
 
   beforeAll(async () => {
     stack = startStack();
@@ -67,6 +70,7 @@ describe('the Compose stack (plan row 3.11)', () => {
         otpSecret: randomBytes(32),
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
+        inviteLink: (token) => `https://app.example.com/invite#${token}`,
       },
       senders: { sms, email: createFakeEmailSender() },
       billingSettings: {
@@ -110,6 +114,7 @@ describe('the Compose stack (plan row 3.11)', () => {
       country: cmPack.code,
     });
     businessId = made.business.id;
+    tenantId = made.business.tenantId;
     const scope = { tenantId: made.business.tenantId, businessId };
     const who = await core.access.authorize({
       userId: signedUp.userId,
@@ -224,10 +229,11 @@ describe('the Compose stack (plan row 3.11)', () => {
     ]);
   });
 
-  /** The newest email Mailpit caught for an address: its subject and text. */
+  /** The text of the newest email Mailpit caught for an address, with this subject. */
   const lastEmailTo = async (
     address: string,
-  ): Promise<{ subject: string; text: string }> => {
+    subject: string,
+  ): Promise<string> => {
     const query = encodeURIComponent(`to:"${address}"`);
     // Sent before core answers, but give Mailpit a moment to file it.
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -235,29 +241,25 @@ describe('the Compose stack (plan row 3.11)', () => {
         local(PORTS.mailpit, `/api/v1/search?query=${query}`),
       );
       const { messages } = (await search.json()) as {
-        messages: { ID: string }[];
+        messages: { ID: string; Subject: string }[];
       };
-      const newest = messages[0];
-      if (newest) {
+      // Newest first.
+      const found = messages.find((message) => message.Subject === subject);
+      if (found) {
         const message = await fetch(
-          local(PORTS.mailpit, `/api/v1/message/${newest.ID}`),
+          local(PORTS.mailpit, `/api/v1/message/${found.ID}`),
         );
-        const { Subject, Text } = (await message.json()) as {
-          Subject: string;
-          Text: string;
-        };
-        return { subject: Subject, text: Text };
+        return ((await message.json()) as { Text: string }).Text;
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    throw new Error('Mailpit caught no email for the address');
+    throw new Error('Mailpit caught no such email for the address');
   };
 
-  it('signs a person up by email through the gateway, with the code core emailed (ADR 0083)', async () => {
-    const email = `e2e-${randomUUID()}@example.com`;
-
+  /** Signs a person up by email through the gateway, and verifies it. */
+  const signUpByEmail = async (email: string, name: string) => {
     const signUp = await postThrough(CORE_AUTH_ROUTES.signUp, {
-      name: 'Bea Mbarga',
+      name,
       email,
       password: PASSWORD,
       locale: 'en',
@@ -267,24 +269,108 @@ describe('the Compose stack (plan row 3.11)', () => {
       kind: 'email',
       channel: 'email',
     });
-
-    const sent = await lastEmailTo(email);
-    expect(sent.subject).toBe('HK: your verification code');
-    const code = /\b(\d{6})\b/.exec(sent.text)?.[1];
+    const text = await lastEmailTo(email, 'HK: your verification code');
+    const code = /\b(\d{6})\b/.exec(text)?.[1];
     expect(code).toBeDefined();
-
     const verified = await postThrough(CORE_AUTH_ROUTES.verifyCode, {
       identifier: email,
       code,
     });
     expect(verified.status).toBe(200);
     expect(codeVerified.parse(await verified.json()).complete).toBe(true);
+  };
 
+  const signInThrough = async (identifier: string) => {
     const signedIn = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
-      identifier: email,
+      identifier,
       password: PASSWORD,
     });
     expect(signedIn.status).toBe(200);
+    return sessionTokens.parse(await signedIn.json());
+  };
+
+  it('signs a person up by email through the gateway, with the code core emailed (ADR 0083)', async () => {
+    const email = `e2e-${randomUUID()}@example.com`;
+
+    await signUpByEmail(email, 'Bea Mbarga');
+
+    await signInThrough(email);
+  });
+
+  it('takes an invited person from the emailed link into the business, through the gateway (ADR 0084)', async () => {
+    const email = `e2e-${randomUUID()}@example.com`;
+    const owner = await signInThrough(PHONE);
+    const roles = await core.access.listRoles({
+      scope: { tenantId, businessId },
+      actorUserId: owner.userId,
+    });
+    const cashier = roles.find((role) => role.key === 'cashier');
+    if (!cashier) throw new Error('the business has no cashier role');
+
+    // The owner invites, in the business.
+    const invited = await fetch(
+      local(PORTS.gateway, `/v1${CORE_INVITE_ROUTES.invites}`),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${owner.accessToken}`,
+          'x-business-id': businessId,
+          'idempotency-key': randomUUID(),
+        },
+        body: JSON.stringify({ identifier: email, roleId: cashier.id }),
+      },
+    );
+    expect(invited.status).toBe(201);
+
+    // The link, in the email Mailpit caught: the token after "#".
+    const text = await lastEmailTo(
+      email,
+      'Ada Boutique invites you to join their team on HK',
+    );
+    // The stack's INVITE_LINK_BASE, in docker-compose.yml.
+    const token = /http:\/\/hk\.localhost\/invite#(\S+)/.exec(text)?.[1];
+    expect(token).toBeDefined();
+
+    // Opened before signing in.
+    const preview = await postThrough(CORE_AUTH_ROUTES.previewInvite, {
+      token,
+    });
+    expect(preview.status).toBe(200);
+    expect(invitePreview.parse(await preview.json())).toMatchObject({
+      businessName: 'Ada Boutique',
+      role: { id: cashier.id },
+      kind: 'email',
+    });
+
+    // The person signs up with that address, signs in, and accepts.
+    await signUpByEmail(email, 'Chi Ndi');
+    const invitee = await signInThrough(email);
+    const accepted = await fetch(
+      local(PORTS.gateway, `/v1${CORE_ME_ROUTES.acceptInvite}`),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${invitee.accessToken}`,
+        },
+        body: JSON.stringify({ token }),
+      },
+    );
+    expect(accepted.status).toBe(200);
+
+    // The business is now theirs to enter.
+    const theirs = await through(`/v1${CORE_ME_ROUTES.businesses}`, {
+      authorization: `Bearer ${invitee.accessToken}`,
+    });
+    expect(myBusinesses.parse(await theirs.json()).businesses).toEqual([
+      expect.objectContaining({
+        businessId,
+        name: 'Ada Boutique',
+        isOwner: false,
+        roleKey: 'cashier',
+      }),
+    ]);
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

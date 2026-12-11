@@ -2,6 +2,7 @@ import {
   CORE_AUTH_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   codeRequest,
+  inviteTokenRequest,
   refreshRequest,
   resetPasswordRequest,
   signInWithCodeRequest,
@@ -11,6 +12,8 @@ import {
   type CodeRequest,
   type CodeSent,
   type CodeVerified,
+  type InvitePreview,
+  type InviteTokenRequest,
   type RefreshRequest,
   type ResetPasswordRequest,
   type SessionTokens,
@@ -34,6 +37,8 @@ const ONE_USE_CODE =
   'the code works once: a repeat is refused and changes nothing';
 const SENDS_A_CODE =
   'a repeat sends at most another code, and core limits how often one is sent';
+const READS_ONLY =
+  'it changes nothing: a POST only so that the token travels in the body, not the address';
 const GIVES_TOKENS =
   'the answer holds tokens, which are never stored; a repeat starts another session or is refused';
 
@@ -145,5 +150,19 @@ export class AuthController {
     input: ResetPasswordRequest,
   ): Promise<void> {
     await this.core.accounts.resetPassword(input);
+  }
+
+  /**
+   * What an invite link offers, before signing in (ADR 0084): the
+   * business, the role, and which phone number or email (masked) to sign
+   * in with. The token is the only proof.
+   */
+  @Post(CORE_AUTH_ROUTES.previewInvite)
+  @HttpCode(200)
+  @IdempotencyExempt(READS_ONLY)
+  previewInvite(
+    @Body(new ZodValidationPipe(inviteTokenRequest)) input: InviteTokenRequest,
+  ): Promise<InvitePreview> {
+    return this.core.invites.previewInvite(input);
   }
 }

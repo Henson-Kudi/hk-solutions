@@ -4,14 +4,15 @@ Core's HTTP server (ADR 0065). It puts core together with `@hk/core/assembly` an
 
 Its routes come service by service (plan row 3.11). So far:
 
-| Route                                  | For                     | What                                                                                |
-| -------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
-| `POST /internal/sessions/authenticate` | the gateway's token     | Whose session is this? (ADR 0067)                                                   |
-| `POST /internal/admissions`            | the gateway's token     | May this request go through? (ADR 0067)                                             |
-| `POST /auth/...`, nine routes          | the gateway, forwarding | Signing up, signing in, refreshing, resetting a password (ADR 0080)                 |
-| `/me/...`, seven routes                | a person token          | Their sessions, signing out, their password (ADR 0081), their businesses (ADR 0082) |
-| `GET /health/live`, `/health/ready`    | anyone, not routed      | Alive, and ready                                                                    |
-| `GET /metrics`                         | anyone, not routed      | Prometheus                                                                          |
+| Route                                  | For                     | What                                                                                                                |
+| -------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `POST /internal/sessions/authenticate` | the gateway's token     | Whose session is this? (ADR 0067)                                                                                   |
+| `POST /internal/admissions`            | the gateway's token     | May this request go through? (ADR 0067)                                                                             |
+| `POST /auth/...`, ten routes           | the gateway, forwarding | Signing up, signing in, refreshing, resetting a password (ADR 0080), an invite's preview (ADR 0084)                 |
+| `/me/...`, eight routes                | a person token          | Their sessions, signing out, their password (ADR 0081), their businesses (ADR 0082), accepting an invite (ADR 0084) |
+| `/invites/...`, four routes            | a user token            | Inviting people into the business, and the invites waiting (ADR 0084)                                               |
+| `GET /health/live`, `/health/ready`    | anyone, not routed      | Alive, and ready                                                                                                    |
+| `GET /metrics`                         | anyone, not routed      | Prometheus                                                                                                          |
 
 ## Running it
 
@@ -24,6 +25,7 @@ INTERNAL_AUTH_TRUSTED_KEYS='{"gateway":[<the gateway's public key, as a JWK>]}' 
 BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
 BILLING_EXPIRY_MARGIN_HOURS=48 \
 SMTP_URL=smtp://127.0.0.1:11025 SMTP_REQUIRE_TLS=false EMAIL_FROM='HK <no-reply@hk.localhost>' \
+INVITE_LINK_BASE=http://hk.localhost/invite \
   pnpm nx run core:serve
 ```
 
@@ -31,20 +33,21 @@ The email it sends, codes among them, shows in Mailpit at http://127.0.0.1:18025
 
 ## Configuration
 
-| Variable                         | What                                                                                                    |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                                   |
-| `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.                   |
-| `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.                       |
-| `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed.                |
-| `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                                         |
-| `BILLING_CHARGE_VALID_DAYS`      |                                                                                                         |
-| `BILLING_EXPIRY_MARGIN_HOURS`    | Hours after a charge's expiry before the renewals scheduler expires it (ADR 0077). No default.          |
-| `APP_NAME`                       | The name in a message. `HK` by default.                                                                 |
-| `SMTP_URL`                       | Where email goes: `smtp://` or `smtps://`, with any user and password. Unset: no email sent (ADR 0083). |
-| `EMAIL_FROM`                     | Who email is from, `HK <no-reply@example.com>`. Needed with `SMTP_URL`.                                 |
-| `SMTP_REQUIRE_TLS`               | Refuse to send unencrypted. `true` by default; only a local catcher (Mailpit) sets `false`.             |
-| `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                               |
+| Variable                         | What                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                   | Where to connect, as `hk_core_app`, which owns nothing. Never logged.                                                        |
+| `IDENTITY_OTP_SECRET`            | Keys the one-time codes: at least 32 random bytes, as base64. The same on every copy.                                        |
+| `INTERNAL_AUTH_TRUSTED_KEYS`     | JSON: the public keys of the services whose tokens core accepts, by service name.                                            |
+| `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed.                                     |
+| `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                                                              |
+| `BILLING_CHARGE_VALID_DAYS`      |                                                                                                                              |
+| `BILLING_EXPIRY_MARGIN_HOURS`    | Hours after a charge's expiry before the renewals scheduler expires it (ADR 0077). No default.                               |
+| `APP_NAME`                       | The name in a message. `HK` by default.                                                                                      |
+| `SMTP_URL`                       | Where email goes: `smtp://` or `smtps://`, with any user and password. Unset: no email sent (ADR 0083).                      |
+| `EMAIL_FROM`                     | Who email is from, `HK <no-reply@example.com>`. Needed with `SMTP_URL`.                                                      |
+| `SMTP_REQUIRE_TLS`               | Refuse to send unencrypted. `true` by default; only a local catcher (Mailpit) sets `false`.                                  |
+| `INVITE_LINK_BASE`               | The page an invite link opens, such as `https://app.example.com/invite`; the token follows after `#` (ADR 0084). No default. |
+| `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                                                    |
 
 A missing or bad variable stops the start, with one log line that names it and never its value.
 

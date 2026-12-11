@@ -29,6 +29,7 @@ describe('what a deployment decides, handed to the parts', () => {
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
     BILLING_EXPIRY_MARGIN_HOURS: '36',
+    INVITE_LINK_BASE: 'https://app.example.com/invite',
   };
   const config = readCoreConfig(environment);
 
@@ -45,6 +46,12 @@ describe('what a deployment decides, handed to the parts', () => {
 
   it('keys the one-time codes with the bytes of its secret', () => {
     expect(Buffer.from(settings.otpSecret)).toEqual(secret);
+  });
+
+  it("puts an invite's token after a # in the page it was given, where a browser keeps it (ADR 0084)", () => {
+    expect(settings.inviteLink('tok_abc')).toBe(
+      'https://app.example.com/invite#tok_abc',
+    );
   });
 
   it('signs messages with its name', () => {

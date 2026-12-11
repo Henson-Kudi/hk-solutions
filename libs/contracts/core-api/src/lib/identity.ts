@@ -24,6 +24,8 @@ export const CORE_AUTH_ROUTES = {
   refresh: '/auth/refresh',
   requestPasswordReset: '/auth/password-reset-code',
   resetPassword: '/auth/password-reset',
+  /** What an invite link offers, before signing in (ADR 0084). */
+  previewInvite: '/auth/invite',
 } as const;
 
 /** Where a code may be sent. */
@@ -142,4 +144,6 @@ export const WAIT_REFUSALS = [
   'IDENTITY_OTP_RESEND_TOO_SOON',
   'IDENTITY_OTP_RESEND_LIMIT',
   'IDENTITY_ACCOUNT_LOCKED',
+  // An invite sent again too soon (ADR 0084).
+  'IDENTITY_INVITE_RESEND_TOO_SOON',
 ] as const;

@@ -26,6 +26,8 @@ export const CORE_ME_ROUTES = {
   passwordCode: '/me/password-code',
   /** GET: the businesses the person can enter now, by name. */
   businesses: '/me/businesses',
+  /** POST: takes up an invite, with the token from its link (ADR 0084). */
+  acceptInvite: '/me/invites/accept',
 } as const;
 
 export const sessionSummary = z.object({
