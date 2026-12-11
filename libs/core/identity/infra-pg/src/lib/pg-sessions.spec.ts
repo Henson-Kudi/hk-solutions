@@ -15,6 +15,7 @@ import {
   type Accounts,
   type SessionTokens,
   type Sessions,
+  tokensOf,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -46,6 +47,7 @@ import {
   PgUserRepository,
   createPgIdentityUnitOfWork,
 } from './pg-repositories';
+import { PgPendingSignInRepository } from './pg-pending-sign-ins';
 import { identityTables, type IdentityTables } from './schema';
 
 // Every phone number, address, password and token in this file is invented.
@@ -62,11 +64,13 @@ describe('session token codec', () => {
     const access = codec.generate('access');
     const refresh = codec.generate('refresh');
     expect(access).toMatch(/^hka_[A-Za-z0-9_-]{43}$/);
+    expect(codec.generate('sign_in')).toMatch(/^hks_[A-Za-z0-9_-]{43}$/);
     expect(refresh).toMatch(/^hkr_[A-Za-z0-9_-]{43}$/);
     expect(TOKEN_PREFIXES).toEqual({
       access: 'hka_',
       refresh: 'hkr_',
       invite: 'hki_',
+      sign_in: 'hks_',
     });
     // 43 base64url characters carry exactly 32 bytes.
     expect(Buffer.from(access.slice(4), 'base64url')).toHaveLength(32);
@@ -349,11 +353,13 @@ describeWithPostgres('sessions on PostgreSQL', () => {
     const wait = (seconds: number): void => clock.advance(seconds * 1000);
 
     const signIn = (password = INVENTED): Promise<SessionTokens> =>
-      sessions.signInWithPassword({
-        identifier: PHONE,
-        password,
-        deviceName: 'Till 2',
-      });
+      sessions
+        .signInWithPassword({
+          identifier: PHONE,
+          password,
+          deviceName: 'Till 2',
+        })
+        .then(tokensOf);
 
     const isLive = async (accessToken: string): Promise<boolean> =>
       (await errorOf(() => sessions.authenticate({ accessToken }))) ===
@@ -396,6 +402,8 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         clock,
         newId: createUuidV7Generator(),
         appName: 'HK',
+        pendingSignIns: new PgPendingSignInRepository(schema.tables),
+        authenticators: null,
       };
       accounts = createAccounts(shared);
       sessions = createSessions({
@@ -434,6 +442,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         {
           id: first.sessionId,
           method: 'password',
+          secondStep: null,
           deviceName: 'Till 2',
           createdAt: '2026-11-28T09:00:00.000Z',
           lastUsedAt: '2026-11-28T09:10:00.000Z',
@@ -613,8 +622,15 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         clock,
         newId: createUuidV7Generator(),
         appName: 'HK',
+        pendingSignIns: new PgPendingSignInRepository(schema.tables),
+        authenticators: null,
       });
-      await real.signInWithPassword({ identifier: PHONE, password: INVENTED });
+      tokensOf(
+        await real.signInWithPassword({
+          identifier: PHONE,
+          password: INVENTED,
+        }),
+      );
       const stored = await within(() => users.passwordHashOf(userId));
       expect(stored).toContain('m=64,t=2,p=1');
       expect(await strong.verify(INVENTED, stored as string)).toBe(true);

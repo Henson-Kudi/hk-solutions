@@ -166,6 +166,11 @@ export const identityTables = (schema: PgSchema) => {
         .references(() => users.id, { onDelete: 'cascade' }),
       /** "password", "otp" or "passkey". */
       method: text('method').notNull(),
+      /**
+       * "authenticator" or "backup_code": the second step the sign-in
+       * finished with (ADR 0088). Null when there was none.
+       */
+      secondStep: text('second_step'),
       /** What the device calls itself. Shown to its owner only; not trusted. */
       deviceName: text('device_name'),
       createdAt: timestamp('created_at', {
@@ -193,6 +198,10 @@ export const identityTables = (schema: PgSchema) => {
       check(
         'sessions_method',
         sql`${table.method} in ('password', 'otp', 'passkey')`,
+      ),
+      check(
+        'sessions_second_step',
+        sql`${table.secondStep} is null or ${table.secondStep} in ('authenticator', 'backup_code')`,
       ),
       check(
         'sessions_revoke_reason',
@@ -507,6 +516,45 @@ export const identityTables = (schema: PgSchema) => {
     ],
   );
 
+  /**
+   * Sign-ins waiting for their second step (ADR 0087, ADR 0088): the right
+   * password or code was given, and a code from the authenticator app or a
+   * backup code is still to come. A hash of the token, never the token.
+   */
+  const pendingSignIns = schema.table(
+    'pending_sign_ins',
+    {
+      id: uuid('id').primaryKey(),
+      tokenHash: text('token_hash').notNull().unique(),
+      userId: uuid('user_id')
+        .notNull()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      /** How the first step was proved: "password" or "otp". */
+      method: text('method').notNull(),
+      deviceName: text('device_name'),
+      /** Wrong codes so far. */
+      checks: integer('checks').notNull(),
+      createdAt: timestamp('created_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      expiresAt: timestamp('expires_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+    },
+    (table) => [
+      // For the job that clears those nobody finished.
+      index('pending_sign_ins_expiry_idx').on(table.expiresAt),
+      index('pending_sign_ins_user_idx').on(table.userId),
+      check(
+        'pending_sign_ins_method',
+        sql`${table.method} in ('password', 'otp')`,
+      ),
+      check('pending_sign_ins_checks', sql`${table.checks} >= 0`),
+    ],
+  );
+
   return {
     users,
     userIdentifiers,
@@ -520,6 +568,7 @@ export const identityTables = (schema: PgSchema) => {
     stepUpLockouts,
     authenticators,
     backupCodes,
+    pendingSignIns,
   };
 };
 
@@ -544,4 +593,5 @@ export const IDENTITY_GLOBAL_TABLES = [
   'step_up_lockouts',
   'authenticators',
   'backup_codes',
+  'pending_sign_ins',
 ] as const;

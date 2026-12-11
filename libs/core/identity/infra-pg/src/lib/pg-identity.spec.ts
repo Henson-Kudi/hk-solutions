@@ -538,6 +538,7 @@ describeWithPostgres('identity on PostgreSQL', () => {
         clock,
         newId: createUuidV7Generator(),
         appName: 'HK',
+        authenticators: null,
       });
     });
 
@@ -673,6 +674,7 @@ describeWithPostgres('identity on PostgreSQL', () => {
         clock,
         newId: createUuidV7Generator(),
         appName: 'HK',
+        authenticators: null,
       });
       const { userId } = await withSms.signUp({
         name: 'Ada Example',

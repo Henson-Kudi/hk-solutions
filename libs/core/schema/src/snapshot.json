@@ -945,6 +945,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "second_step": {
+          "name": "second_step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "device_name": {
           "name": "device_name",
           "type": "text",
@@ -1050,6 +1056,10 @@
         "sessions_method": {
           "name": "sessions_method",
           "value": "\"core\".\"sessions\".\"method\" in ('password', 'otp', 'passkey')"
+        },
+        "sessions_second_step": {
+          "name": "sessions_second_step",
+          "value": "\"core\".\"sessions\".\"second_step\" is null or \"core\".\"sessions\".\"second_step\" in ('authenticator', 'backup_code')"
         },
         "sessions_revoke_reason": {
           "name": "sessions_revoke_reason",
@@ -1886,6 +1896,124 @@
         "backup_codes_used": {
           "name": "backup_codes_used",
           "value": "\"core\".\"backup_codes\".\"used_at\" is null or \"core\".\"backup_codes\".\"code_set\" = 'active'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.pending_sign_ins": {
+      "name": "pending_sign_ins",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device_name": {
+          "name": "device_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checks": {
+          "name": "checks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "pending_sign_ins_expiry_idx": {
+          "name": "pending_sign_ins_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pending_sign_ins_user_idx": {
+          "name": "pending_sign_ins_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "pending_sign_ins_user_id_users_id_fk": {
+          "name": "pending_sign_ins_user_id_users_id_fk",
+          "tableFrom": "pending_sign_ins",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "pending_sign_ins_token_hash_unique": {
+          "name": "pending_sign_ins_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": ["token_hash"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "pending_sign_ins_method": {
+          "name": "pending_sign_ins_method",
+          "value": "\"core\".\"pending_sign_ins\".\"method\" in ('password', 'otp')"
+        },
+        "pending_sign_ins_checks": {
+          "name": "pending_sign_ins_checks",
+          "value": "\"core\".\"pending_sign_ins\".\"checks\" >= 0"
         }
       },
       "isRLSEnabled": false

@@ -45,6 +45,9 @@ export const identityFailure = (
   kind: DomainErrorKind = 'validation',
 ): DomainError => new DomainError(code, message, { kind, details });
 
+/** What redeemCode's `onAccepted` answers to leave the code unused. */
+export const KEEP_CODE = 'keep_code' as const;
+
 /** The answer for a code that cannot be used, whatever the reason. */
 export const expiredCode = (): DomainError =>
   identityFailure(
@@ -94,13 +97,18 @@ export interface OtpFlow {
    * The wrong-attempt count is saved BEFORE the error is raised: were it
    * raised inside the unit of work, the count would be rolled back and a
    * code could be guessed without limit.
+   *
+   * `onAccepted` may answer KEEP_CODE: what it wrote is kept, and the code
+   * is not used up. A password reset does this when the second step is
+   * wrong (ADR 0088): the wrong code is counted, and the reset code still
+   * works for another try.
    */
   redeemCode(
     user: User,
     identifier: Identifier,
     purpose: OtpPurpose,
     code: string,
-    onAccepted: () => Promise<void>,
+    onAccepted: () => Promise<void | typeof KEEP_CODE>,
   ): Promise<void>;
 }
 
@@ -243,8 +251,9 @@ export const createOtpFlow = (options: OtpFlowOptions): OtpFlow => {
       const result = judgeOtp(own, submitted, nowIso());
       if (!own) return result;
       if (result.outcome === 'accepted') {
-        await otps.consume(own.id, nowIso());
-        await onAccepted();
+        if ((await onAccepted()) !== KEEP_CODE) {
+          await otps.consume(own.id, nowIso());
+        }
       } else if (result.outcome === 'wrong') {
         await otps.recordAttempt(own.id);
       } else if (result.outcome === 'exhausted') {

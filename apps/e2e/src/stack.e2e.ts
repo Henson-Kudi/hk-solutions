@@ -12,7 +12,7 @@ import {
   invitePreview,
   myBusinesses,
   mySessions,
-  sessionTokens,
+  signInResult,
   signedUp,
 } from '@hk/contracts/core-api';
 import { assembleCore, type Core } from '@hk/core/assembly';
@@ -51,6 +51,18 @@ const PHONE = '+237600000199';
 
 const local = (port: number, path: string): string =>
   `http://127.0.0.1:${port}${path}`;
+
+/**
+ * The tokens of a one-step sign-in. No one here has an authenticator app, so
+ * a sign-in that asks for a second step is a failure (ADR 0088).
+ */
+const oneStepTokens = (body: unknown) => {
+  const result = signInResult.parse(body);
+  if (result.outcome !== 'signed_in') {
+    throw new Error('expected a one-step sign-in');
+  }
+  return result;
+};
 
 describe('the Compose stack (plan row 3.11)', () => {
   let stack: Stack | undefined;
@@ -108,12 +120,14 @@ describe('the Compose stack (plan row 3.11)', () => {
     });
     const code = /\b(\d{6})\b/.exec(sms.last()?.text ?? '')?.[1] ?? '';
     await core.accounts.verifyCode({ identifier: PHONE, code });
-    accessToken = (
-      await core.sessions.signInWithPassword({
-        identifier: PHONE,
-        password: PASSWORD,
-      })
-    ).accessToken;
+    const signedIn = await core.sessions.signInWithPassword({
+      identifier: PHONE,
+      password: PASSWORD,
+    });
+    if (signedIn.outcome !== 'signed_in') {
+      throw new Error('expected a one-step sign-in (ADR 0088)');
+    }
+    accessToken = signedIn.accessToken;
 
     // They open a business, and take a trial of Sales: not of Purchases.
     const made = await core.onboarding.startBusiness({
@@ -206,7 +220,7 @@ describe('the Compose stack (plan row 3.11)', () => {
       deviceName: 'e2e',
     });
     expect(signedIn.status).toBe(200);
-    const tokens = sessionTokens.parse(await signedIn.json());
+    const tokens = oneStepTokens(await signedIn.json());
 
     const passed = await through('/v1/sales/invoices', {
       authorization: `Bearer ${tokens.accessToken}`,
@@ -296,7 +310,7 @@ describe('the Compose stack (plan row 3.11)', () => {
       password: PASSWORD,
     });
     expect(signedIn.status).toBe(200);
-    return sessionTokens.parse(await signedIn.json());
+    return oneStepTokens(await signedIn.json());
   };
 
   it('signs a person up by email through the gateway, with the code core emailed (ADR 0083)', async () => {

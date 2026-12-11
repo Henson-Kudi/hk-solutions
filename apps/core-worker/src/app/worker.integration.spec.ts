@@ -340,6 +340,7 @@ describeWithBoth("core's worker", () => {
           'expired passkey challenges',
           'expired step-ups',
           'abandoned authenticator setups',
+          'expired pending sign-ins',
           'replaced token pairs',
           'signed-out sessions',
           'unused sessions',

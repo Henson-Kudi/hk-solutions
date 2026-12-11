@@ -18,6 +18,7 @@ export * from './lib/member-counts';
 export * from './lib/otp-flow';
 export * from './lib/otp-messages';
 export * from './lib/passkeys';
+export * from './lib/pending-sign-in-conformance';
 export * from './lib/ports';
 export * from './lib/session-starter';
 export * from './lib/sessions';

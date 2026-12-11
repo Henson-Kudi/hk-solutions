@@ -2,6 +2,7 @@ import {
   CORE_AUTH_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   codeRequest,
+  finishSignInRequest,
   inviteTokenRequest,
   signInWithPasskeyRequest,
   refreshRequest,
@@ -13,6 +14,7 @@ import {
   type CodeRequest,
   type CodeSent,
   type CodeVerified,
+  type FinishSignInRequest,
   type InvitePreview,
   type InviteTokenRequest,
   type PasskeyCeremony,
@@ -20,6 +22,7 @@ import {
   type RefreshRequest,
   type ResetPasswordRequest,
   type SessionTokens,
+  type SignInResult,
   type SignInWithCodeRequest,
   type SignInWithPasswordRequest,
   type SignUpRequest,
@@ -27,6 +30,7 @@ import {
   type VerifyCodeRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
+import { signedIn } from '@hk/core/identity/application';
 import { RequireScope } from '@hk/platform/internal-auth';
 import { IdempotencyExempt, ZodValidationPipe } from '@hk/platform/nest';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
@@ -94,13 +98,17 @@ export class AuthController {
     return this.core.accounts.resendCode(input);
   }
 
+  /**
+   * Signs in with a password. A person with an authenticator gets the
+   * second step to take, not a session (ADR 0088).
+   */
   @Post(CORE_AUTH_ROUTES.signInWithPassword)
   @HttpCode(200)
   @IdempotencyExempt(GIVES_TOKENS)
   signInWithPassword(
     @Body(new ZodValidationPipe(signInWithPasswordRequest))
     input: SignInWithPasswordRequest,
-  ): Promise<SessionTokens> {
+  ): Promise<SignInResult> {
     return this.core.sessions.signInWithPassword(input);
   }
 
@@ -114,14 +122,29 @@ export class AuthController {
     return this.core.sessions.requestSignInCode(input);
   }
 
+  /** Signs in with a code. The same second step may follow. */
   @Post(CORE_AUTH_ROUTES.signInWithCode)
   @HttpCode(200)
   @IdempotencyExempt(GIVES_TOKENS)
   signInWithCode(
     @Body(new ZodValidationPipe(signInWithCodeRequest))
     input: SignInWithCodeRequest,
-  ): Promise<SessionTokens> {
+  ): Promise<SignInResult> {
     return this.core.sessions.signInWithCode(input);
+  }
+
+  /**
+   * A sign-in's second step: a code from the authenticator app or a backup
+   * code, with the token the first step gave. Starts the session.
+   */
+  @Post(CORE_AUTH_ROUTES.finishSignIn)
+  @HttpCode(200)
+  @IdempotencyExempt(GIVES_TOKENS)
+  finishSignIn(
+    @Body(new ZodValidationPipe(finishSignInRequest))
+    input: FinishSignInRequest,
+  ): Promise<SessionTokens> {
+    return this.core.sessions.finishSignIn(input);
   }
 
   /**
@@ -183,18 +206,24 @@ export class AuthController {
     return passkeysOf(this.core).beginSignIn() as Promise<PasskeyCeremony>;
   }
 
-  /** Signs in with the device's answer, and starts a session. */
+  /**
+   * Signs in with the device's answer, and starts a session. A passkey is
+   * two factors already, so it never needs a second step; the answer has
+   * the same shape as the other sign-ins' (ADR 0088).
+   */
   @Post(CORE_AUTH_ROUTES.signInWithPasskey)
   @HttpCode(200)
   @IdempotencyExempt(GIVES_TOKENS)
-  signInWithPasskey(
+  async signInWithPasskey(
     @Body(new ZodValidationPipe(signInWithPasskeyRequest))
     input: SignInWithPasskeyRequest,
-  ): Promise<SessionTokens> {
-    return passkeysOf(this.core).finishSignIn({
-      challengeId: input.challengeId,
-      response: input.response,
-      deviceName: input.deviceName ?? null,
-    });
+  ): Promise<SignInResult> {
+    return signedIn(
+      await passkeysOf(this.core).finishSignIn({
+        challengeId: input.challengeId,
+        response: input.response,
+        deviceName: input.deviceName ?? null,
+      }),
+    );
   }
 }

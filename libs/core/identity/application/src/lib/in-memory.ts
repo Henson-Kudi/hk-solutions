@@ -5,6 +5,7 @@ import {
   statusAfterVerification,
   type Attempts,
   type Authenticator,
+  type PendingSignIn,
   type Identifier,
   type OtpChallenge,
   type OtpPurpose,
@@ -23,6 +24,7 @@ import type {
   AccountAudit,
   AccountAuditEvent,
   AuthenticatorRepository,
+  PendingSignInRepository,
   BackupCodeMaker,
   BackupCodeRepository,
   BackupCodeSet,
@@ -46,6 +48,8 @@ import type {
   TotpEngine,
   UserRepository,
 } from './ports';
+import type { SessionTokens } from './session-starter';
+import type { SignInResult } from './sessions';
 
 /** In-memory adapters and test doubles for identity. For tests and local tools. */
 
@@ -747,6 +751,43 @@ export class InMemoryBackupCodeRepository implements BackupCodeRepository {
   }
 }
 
+export class InMemoryPendingSignInRepository implements PendingSignInRepository {
+  private rows = new Map<string, PendingSignIn>();
+
+  async create(pending: PendingSignIn): Promise<void> {
+    this.rows.set(pending.id, { ...pending });
+  }
+
+  async findByTokenHash(tokenHash: string): Promise<PendingSignIn | null> {
+    const row = [...this.rows.values()].find(
+      (item) => item.tokenHash === tokenHash,
+    );
+    return row ? { ...row } : null;
+  }
+
+  async recordCheck(id: string): Promise<void> {
+    const row = this.rows.get(id);
+    if (row) this.rows.set(id, { ...row, checks: row.checks + 1 });
+  }
+
+  async remove(id: string): Promise<boolean> {
+    return this.rows.delete(id);
+  }
+
+  snapshot(): Map<string, PendingSignIn> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, PendingSignIn>): void {
+    this.rows = new Map(snapshot);
+  }
+
+  /** FOR TESTS: every pending sign-in held. */
+  all(): PendingSignIn[] {
+    return [...this.rows.values()].map((row) => ({ ...row }));
+  }
+}
+
 export interface InMemoryIdentityStore {
   users: InMemoryUserRepository;
   otps: InMemoryOtpRepository;
@@ -758,6 +799,7 @@ export interface InMemoryIdentityStore {
   stepUpLockouts: InMemoryStepUpLockoutRepository;
   authenticators: InMemoryAuthenticatorRepository;
   backupCodes: InMemoryBackupCodeRepository;
+  pendingSignIns: InMemoryPendingSignInRepository;
   unitOfWork: IdentityUnitOfWork;
 }
 
@@ -781,6 +823,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
   const stepUpLockouts = new InMemoryStepUpLockoutRepository();
   const authenticators = new InMemoryAuthenticatorRepository();
   const backupCodes = new InMemoryBackupCodeRepository();
+  const pendingSignIns = new InMemoryPendingSignInRepository();
   let depth = 0;
   const unitOfWork: IdentityUnitOfWork = {
     run: async (action) => {
@@ -797,6 +840,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         stepUpLockouts: stepUpLockouts.snapshot(),
         authenticators: authenticators.snapshot(),
         backupCodes: backupCodes.snapshot(),
+        pendingSignIns: pendingSignIns.snapshot(),
       };
       depth += 1;
       try {
@@ -812,6 +856,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         stepUpLockouts.restore(before.stepUpLockouts);
         authenticators.restore(before.authenticators);
         backupCodes.restore(before.backupCodes);
+        pendingSignIns.restore(before.pendingSignIns);
         throw error;
       } finally {
         depth -= 1;
@@ -829,6 +874,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
     stepUpLockouts,
     authenticators,
     backupCodes,
+    pendingSignIns,
     unitOfWork,
   };
 };
@@ -1190,4 +1236,22 @@ export const createTestBackupCodeMaker = (): BackupCodeMaker & {
   }) as BackupCodeMaker & { made: string[] };
   maker.made = made;
   return maker;
+};
+
+/**
+ * FOR TESTS: the session a sign-in started. Fails when the sign-in asked
+ * for a second step instead.
+ */
+export const tokensOf = (result: SignInResult): SessionTokens => {
+  if (result.outcome !== 'signed_in') {
+    throw new Error('the sign-in asked for a second step');
+  }
+  return {
+    userId: result.userId,
+    sessionId: result.sessionId,
+    accessToken: result.accessToken,
+    accessExpiresAt: result.accessExpiresAt,
+    refreshToken: result.refreshToken,
+    refreshExpiresAt: result.refreshExpiresAt,
+  };
 };

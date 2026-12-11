@@ -61,6 +61,7 @@ describe('the answers', () => {
         {
           id: SESSION,
           method: 'otp',
+          secondStep: 'authenticator',
           deviceName: null,
           createdAt: '2026-12-11T09:00:00.000Z',
           lastUsedAt: '2026-12-11T09:05:00.000Z',

@@ -120,6 +120,7 @@ describe('accounts', () => {
       clock,
       newId: sequentialIds(9),
       appName: 'HK',
+      authenticators: null,
     });
   });
 

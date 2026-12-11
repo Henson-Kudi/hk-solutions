@@ -590,6 +590,7 @@ const sessionOf = (n: number, overrides: Partial<Session> = {}): Session => ({
   id: id(0x2000 + n),
   userId: USER_A,
   method: 'password',
+  secondStep: null,
   deviceName: `Device ${n}`,
   createdAt: minutes(n),
   lastUsedAt: minutes(n),
@@ -648,6 +649,31 @@ export const sessionRepositoryConformance: readonly SessionCase[] = [
       );
       expectEqual(byAccess?.session, session, 'by access hash: the session');
       expectEqual(byAccess?.pair, pair, 'by access hash: the pair');
+    },
+  },
+  {
+    name: 'a session keeps the second step its sign-in finished with',
+    run: async (subject) => {
+      const { sessions, within } = subject;
+      const app = sessionOf(1, { secondStep: 'authenticator' });
+      const backup = sessionOf(2, { method: 'otp', secondStep: 'backup_code' });
+      await store(subject, app, pairOf(1, app));
+      await store(subject, backup, pairOf(2, backup));
+      expectEqual(
+        await within(() => sessions.findById(app.id)),
+        app,
+        'with the app',
+      );
+      expectEqual(
+        await within(() => sessions.findById(backup.id)),
+        backup,
+        'with a backup code',
+      );
+      expectEqual(
+        await within(() => sessions.listLiveForUser(USER_A, minutes(3))),
+        [backup, app],
+        'in the list of live sessions',
+      );
     },
   },
   {

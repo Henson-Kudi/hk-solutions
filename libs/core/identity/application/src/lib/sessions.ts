@@ -3,13 +3,21 @@ import type { Channel } from '@hk/core/comms/domain';
 import {
   IDENTITY_ERRORS,
   PASSWORD_RULES,
+  PENDING_SIGN_IN_RULES,
+  SECOND_STEP_METHODS,
   canSignIn,
   isAccessLive,
   judgePasswordAttempt,
+  judgePendingSignIn,
   judgeRefresh,
+  parseDeviceName,
   parseIdentifier,
+  pendingSignInExpiry,
   sameIdentifier,
+  secondStepMethodOf,
   type Identifier,
+  type PendingSignInMethod,
+  type SecondStepMethod,
   type SignInMethod,
   type User,
 } from '@hk/core/identity/domain';
@@ -20,6 +28,7 @@ import {
   identityFailure,
   type CodeSent,
 } from './otp-flow';
+import type { Authenticators } from './authenticators';
 import { createSessionStarter, type SessionTokens } from './session-starter';
 import type {
   AccountAudit,
@@ -28,6 +37,7 @@ import type {
   OtpRepository,
   PasswordAttemptsRepository,
   PasswordHasher,
+  PendingSignInRepository,
   SessionRepository,
   TokenCodec,
   UserRepository,
@@ -49,6 +59,7 @@ export const SESSION_USE_CASES = {
     offline: false,
   },
   signInWithCode: { name: 'core.identity.sign_in_with_code', offline: false },
+  finishSignIn: { name: 'core.identity.finish_sign_in', offline: false },
   refresh: { name: 'core.identity.refresh_session', offline: false },
   authenticate: { name: 'core.identity.authenticate', offline: false },
   signOut: { name: 'core.identity.sign_out', offline: false },
@@ -58,6 +69,32 @@ export const SESSION_USE_CASES = {
   },
   listSessions: { name: 'core.identity.list_sessions', offline: false },
 } as const;
+
+/**
+ * A sign-in waiting for its second step (ADR 0087, ADR 0088). The token is a
+ * secret: it is returned once, here, and never stored or logged.
+ */
+export interface PendingSecondStep {
+  token: string;
+  /** ISO 8601 instant after which the token no longer works. */
+  expiresAt: string;
+  /** What the second step may be given with. */
+  methods: SecondStepMethod[];
+}
+
+/**
+ * What a sign-in answers: a session, or, for a person with an
+ * authenticator, the second step to take first.
+ */
+export type SignInResult =
+  | ({ outcome: 'signed_in' } & SessionTokens)
+  | { outcome: 'second_step'; secondStep: PendingSecondStep };
+
+/** A sign-in that needed no second step. */
+export const signedIn = (tokens: SessionTokens): SignInResult => ({
+  outcome: 'signed_in',
+  ...tokens,
+});
 
 /** Who a request is from, as established from its access token. */
 export interface AuthenticatedSession {
@@ -73,6 +110,8 @@ export interface AuthenticatedSession {
 export interface SessionSummary {
   id: string;
   method: SignInMethod;
+  /** The second step the sign-in finished with, or null (ADR 0088). */
+  secondStep: SecondStepMethod | null;
   deviceName: string | null;
   createdAt: string;
   lastUsedAt: string;
@@ -97,6 +136,13 @@ export interface SessionsOptions {
   appName: string;
   /** Optional: where sign-ins and sign-outs are recorded. */
   audit?: AccountAudit;
+  /** Sign-ins waiting for their second step. */
+  pendingSignIns: PendingSignInRepository;
+  /**
+   * Who has an authenticator, and checking its codes. Null only where the
+   * authenticator is not built in; then nobody is asked for a second step.
+   */
+  authenticators: Pick<Authenticators, 'hasAuthenticator' | 'prove'> | null;
 }
 
 export interface Sessions {
@@ -105,12 +151,16 @@ export interface Sessions {
    * an unknown identifier and an unverified identifier all get the same
    * answer. After ten wrong passwords, password sign-in is locked for an
    * hour; signing in with a code still works.
+   *
+   * A person with an authenticator gets the second step to take, not a
+   * session (ADR 0087). The count of wrong passwords is kept until the
+   * second step is done, because wrong codes there count in it too.
    */
   signInWithPassword(input: {
     identifier: string;
     password: string;
     deviceName?: string | null;
-  }): Promise<SessionTokens>;
+  }): Promise<SignInResult>;
   /**
    * Sends a sign-in code. It always answers the same way, whether or not
    * the identifier has an account, and sends a code only when it does.
@@ -119,12 +169,22 @@ export interface Sessions {
     identifier: string;
     channel?: Channel | null;
   }): Promise<CodeSent>;
-  /** Signs in with the code sent by requestSignInCode. */
+  /**
+   * Signs in with the code sent by requestSignInCode. A person with an
+   * authenticator gets the second step to take, not a session.
+   */
   signInWithCode(input: {
     identifier: string;
     code: string;
     deviceName?: string | null;
-  }): Promise<SessionTokens>;
+  }): Promise<SignInResult>;
+  /**
+   * Takes a sign-in's second step: a code from the authenticator app or a
+   * backup code, with the token the first step gave. Wrong codes count in
+   * the lockout of wrong passwords (ADR 0017); five wrong on one token end
+   * it, and the person signs in again.
+   */
+  finishSignIn(input: { token: string; code: string }): Promise<SessionTokens>;
   /**
    * Exchanges a refresh token for a new pair. The old pair stops working.
    * Presenting a refresh token that was already used ends the session,
@@ -156,6 +216,20 @@ const credentialsInvalid = (): DomainError =>
     'The phone number, email or password is not right.',
   );
 
+const accountLocked = (retryAfterSeconds: number): DomainError =>
+  identityFailure(
+    IDENTITY_ERRORS.ACCOUNT_LOCKED,
+    'Too many wrong passwords or codes. Try again later.',
+    { retryAfterSeconds },
+    'forbidden',
+  );
+
+const secondStepExpired = (): DomainError =>
+  identityFailure(
+    IDENTITY_ERRORS.SECOND_STEP_EXPIRED,
+    'This sign-in has expired. Sign in again.',
+  );
+
 const sessionInvalid = (): DomainError =>
   identityFailure(
     IDENTITY_ERRORS.SESSION_INVALID,
@@ -184,6 +258,9 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     tokenCodec,
     clock,
     audit,
+    pendingSignIns,
+    authenticators,
+    newId,
   } = options;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
 
@@ -200,6 +277,36 @@ export const createSessions = (options: SessionsOptions): Sessions => {
   };
 
   const { mintPair, startSession } = createSessionStarter(options);
+
+  /** Whether the person must take a second step. Inside a unit of work. */
+  const needsSecondStep = async (userId: string): Promise<boolean> =>
+    authenticators !== null &&
+    (await authenticators.hasAuthenticator({ userId }));
+
+  /** Starts the second step in place of a session. Inside a unit of work. */
+  const beginSecondStep = async (
+    userId: string,
+    method: PendingSignInMethod,
+    deviceName: unknown,
+  ): Promise<SignInResult> => {
+    const now = clock.now();
+    const token = tokenCodec.generate('sign_in');
+    const expiresAt = pendingSignInExpiry(now);
+    await pendingSignIns.create({
+      id: newId(),
+      tokenHash: tokenCodec.hash(token),
+      userId,
+      method,
+      deviceName: parseDeviceName(deviceName),
+      checks: 0,
+      createdAt: now.toISOString(),
+      expiresAt,
+    });
+    return {
+      outcome: 'second_step',
+      secondStep: { token, expiresAt, methods: [...SECOND_STEP_METHODS] },
+    };
+  };
 
   const signInWithPassword: Sessions['signInWithPassword'] = async (input) => {
     const identifier = parseIdentifier(input.identifier);
@@ -288,7 +395,6 @@ export const createSessions = (options: SessionsOptions): Sessions => {
       : null;
 
     return unitOfWork.run(async () => {
-      await passwordAttempts.clear(user.id);
       if (strongerHash !== null) {
         await users.setPasswordHash(
           user.id,
@@ -296,7 +402,15 @@ export const createSessions = (options: SessionsOptions): Sessions => {
           clock.now().toISOString(),
         );
       }
-      return startSession(user.id, 'password', input.deviceName);
+      if (await needsSecondStep(user.id)) {
+        // The count is NOT cleared: were it cleared here, each right
+        // password would give five more guesses at the second step.
+        return beginSecondStep(user.id, 'password', input.deviceName);
+      }
+      await passwordAttempts.clear(user.id);
+      return signedIn(
+        await startSession(user.id, 'password', input.deviceName),
+      );
     });
   };
 
@@ -321,14 +435,115 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     if (!user || !canSignIn(user) || !verifiedHolding(user, identifier.value)) {
       throw expiredCode();
     }
-    let tokens: SessionTokens | undefined;
-    // The session starts in the same unit of work that uses the code up:
-    // a code can never be spent without a session, nor give two.
+    let result: SignInResult | undefined;
+    // The session, or the second step, starts in the same unit of work that
+    // uses the code up: a code can never be spent for nothing, nor twice.
     await redeemCode(user, identifier.value, 'login', input.code, async () => {
-      tokens = await startSession(user.id, 'otp', input.deviceName);
+      result = (await needsSecondStep(user.id))
+        ? await beginSecondStep(user.id, 'otp', input.deviceName)
+        : signedIn(await startSession(user.id, 'otp', input.deviceName));
     });
-    if (!tokens) throw expiredCode();
-    return tokens;
+    if (!result) throw expiredCode();
+    return result;
+  };
+
+  type SecondStepOutcome =
+    | { kind: 'signed_in'; tokens: SessionTokens }
+    | { kind: 'expired' }
+    | { kind: 'locked'; retryAfterSeconds: number }
+    | { kind: 'wrong'; attemptsLeft: number };
+
+  const finishSignIn: Sessions['finishSignIn'] = async (input) => {
+    if (!looksLikeToken(input.token)) throw secondStepExpired();
+    if (typeof input.code !== 'string') {
+      throw identityFailure(
+        IDENTITY_ERRORS.SECOND_STEP_INVALID,
+        'Give a code from the authenticator app, or a backup code.',
+      );
+    }
+    const tokenHash = tokenCodec.hash(input.token);
+    const code = input.code;
+
+    // One unit of work that raises nothing, so the count of a wrong code is
+    // kept. The pending sign-in's row is locked first: two answers to one
+    // second step are judged one after the other.
+    const outcome = await unitOfWork.run(
+      async (): Promise<SecondStepOutcome> => {
+        const pending = await pendingSignIns.findByTokenHash(tokenHash);
+        if (!pending) return { kind: 'expired' };
+        const now = clock.now();
+        const user = await users.findById(pending.userId);
+        if (
+          judgePendingSignIn(pending, now) !== 'live' ||
+          !user ||
+          !canSignIn(user) ||
+          authenticators === null
+        ) {
+          await pendingSignIns.remove(pending.id);
+          return { kind: 'expired' };
+        }
+
+        // Counted before the code is checked, as a password is.
+        const place = judgePasswordAttempt(
+          await passwordAttempts.read(user.id),
+          now,
+        );
+        if (!place.allowed) {
+          return { kind: 'locked', retryAfterSeconds: place.retryAfterSeconds };
+        }
+        await passwordAttempts.save(user.id, place.next);
+
+        const secondStep = secondStepMethodOf(code);
+        if (!(await authenticators.prove({ userId: user.id, code }))) {
+          await pendingSignIns.recordCheck(pending.id);
+          await audit?.record(user.id, {
+            actorUserId: null,
+            action: 'login_failed',
+            entityType: 'core.user',
+            entityId: user.id,
+            details: {
+              method: pending.method,
+              secondStep,
+              locked: place.next.lockedUntil !== null,
+            },
+          });
+          return {
+            kind: 'wrong',
+            attemptsLeft: Math.max(
+              0,
+              PENDING_SIGN_IN_RULES.maxChecks - pending.checks - 1,
+            ),
+          };
+        }
+
+        await pendingSignIns.remove(pending.id);
+        await passwordAttempts.clear(user.id);
+        return {
+          kind: 'signed_in',
+          tokens: await startSession(
+            user.id,
+            pending.method,
+            pending.deviceName,
+            secondStep,
+          ),
+        };
+      },
+    );
+
+    switch (outcome.kind) {
+      case 'signed_in':
+        return outcome.tokens;
+      case 'locked':
+        throw accountLocked(outcome.retryAfterSeconds);
+      case 'wrong':
+        throw identityFailure(
+          IDENTITY_ERRORS.SECOND_STEP_INVALID,
+          'That code is not right.',
+          { attemptsLeft: outcome.attemptsLeft },
+        );
+      default:
+        throw secondStepExpired();
+    }
   };
 
   const refresh: Sessions['refresh'] = async (input) => {
@@ -458,6 +673,7 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     return live.map((session) => ({
       id: session.id,
       method: session.method,
+      secondStep: session.secondStep,
       deviceName: session.deviceName,
       createdAt: session.createdAt,
       lastUsedAt: session.lastUsedAt,
@@ -469,6 +685,7 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     signInWithPassword,
     requestSignInCode,
     signInWithCode,
+    finishSignIn,
     refresh,
     authenticate,
     signOut,

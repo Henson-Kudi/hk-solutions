@@ -21,6 +21,7 @@ const session = (overrides: Partial<Session> = {}): Session => ({
   id: 'session-1',
   userId: 'user-1',
   method: 'password',
+  secondStep: null,
   deviceName: null,
   createdAt: iso(-3600),
   lastUsedAt: iso(-3600),

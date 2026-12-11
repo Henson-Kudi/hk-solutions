@@ -186,12 +186,13 @@ describeWithPostgres("clearing identity's tables", () => {
       'expired passkey challenges',
       'expired step-ups',
       'abandoned authenticator setups',
+      'expired pending sign-ins',
       'replaced token pairs',
       'signed-out sessions',
       'unused sessions',
     ]);
     expect(Object.values(jobsOf()).map((job) => job.batchSize)).toEqual([
-      1000, 1000, 1000, 1000, 1000, 100, 100,
+      1000, 1000, 1000, 1000, 1000, 1000, 100, 100,
     ]);
   });
 
@@ -304,6 +305,31 @@ describeWithPostgres("clearing identity's tables", () => {
       expect(await peopleIn('backup_codes')).toEqual(
         [recentCodes, working].sort(),
       );
+    });
+  });
+
+  describe('pending sign-ins (ADR 0088)', () => {
+    const addPending = async (expiresAt: Date): Promise<string> => {
+      const id = randomUUID();
+      await schema.admin.query(
+        `insert into ${at('pending_sign_ins')}
+           (id, token_hash, user_id, method, checks, created_at, expires_at)
+         values ($1, $2, $3, 'password', 0, now(), $4)`,
+        [id, `hash-${id}`, userId, expiresAt],
+      );
+      return id;
+    };
+
+    it('deletes a pending sign-in a day after it expired, and keeps the rest', async () => {
+      await addPending(ago(DAY + SECOND));
+      await addPending(ago(DAY));
+      const recent = await addPending(ago(DAY - SECOND));
+      const live = await addPending(ahead(MINUTE));
+
+      const deleted = await jobsOf()['expired pending sign-ins']?.purge();
+
+      expect(deleted).toBe(2);
+      expect(await idsIn('pending_sign_ins')).toEqual([recent, live].sort());
     });
   });
 

@@ -4,6 +4,7 @@ export * from './lib/pg-action-step-up';
 export * from './lib/pg-authenticators';
 export * from './lib/pg-access';
 export * from './lib/pg-cleanup';
+export * from './lib/pg-pending-sign-ins';
 export * from './lib/pg-repositories';
 export * from './lib/pg-step-up';
 export * from './lib/schema';

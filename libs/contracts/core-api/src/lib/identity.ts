@@ -21,6 +21,11 @@ export const CORE_AUTH_ROUTES = {
   signInWithPassword: '/auth/sign-in/password',
   requestSignInCode: '/auth/sign-in-code',
   signInWithCode: '/auth/sign-in/code',
+  /**
+   * The second step of a sign-in, for a person with an authenticator: a
+   * code from the app or a backup code (ADR 0087, ADR 0088).
+   */
+  finishSignIn: '/auth/sign-in/second-step',
   refresh: '/auth/refresh',
   requestPasswordReset: '/auth/password-reset-code',
   resetPassword: '/auth/password-reset',
@@ -130,10 +135,30 @@ export const refreshRequest = z.strictObject({
 });
 export type RefreshRequest = z.infer<typeof refreshRequest>;
 
+/** A code from the authenticator app, or a backup code ("ABCDE-FGHJK"). */
+const secondStepCode = z.string().min(1).max(40);
+
+/** What a sign-in's second step may be given with (ADR 0088). */
+export const secondStepMethod = z.enum(['authenticator', 'backup_code']);
+export type SecondStepMethod = z.infer<typeof secondStepMethod>;
+
+export const finishSignInRequest = z.strictObject({
+  /** The token the first step answered with. */
+  token: z.string().min(1).max(512),
+  code: secondStepCode,
+});
+export type FinishSignInRequest = z.infer<typeof finishSignInRequest>;
+
 export const resetPasswordRequest = z.strictObject({
   identifier,
   code,
   newPassword: password,
+  /**
+   * For a person with an authenticator: a code from the app or a backup
+   * code. Without one their reset is refused with
+   * IDENTITY_SECOND_STEP_REQUIRED, once the reset code is found right.
+   */
+  secondStepCode: secondStepCode.optional(),
 });
 export type ResetPasswordRequest = z.infer<typeof resetPasswordRequest>;
 
@@ -177,6 +202,25 @@ export const sessionTokens = z.object({
   refreshExpiresAt: z.string(),
 });
 export type SessionTokens = z.infer<typeof sessionTokens>;
+
+/**
+ * What a sign-in answers (ADR 0088): a session, or, for a person with an
+ * authenticator, the second step to take at /auth/sign-in/second-step
+ * before `expiresAt`. The token works once and is a secret.
+ */
+export const signInResult = z.discriminatedUnion('outcome', [
+  sessionTokens.extend({ outcome: z.literal('signed_in') }),
+  z.object({
+    outcome: z.literal('second_step'),
+    secondStep: z.object({
+      token: z.string(),
+      /** ISO 8601. */
+      expiresAt: z.string(),
+      methods: z.array(secondStepMethod),
+    }),
+  }),
+]);
+export type SignInResult = z.infer<typeof signInResult>;
 
 /**
  * The refusals that mean "wait, then try again". They are answered 429,

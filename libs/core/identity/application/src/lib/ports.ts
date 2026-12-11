@@ -12,6 +12,7 @@ import type {
   Passkey,
   PasskeyChallenge,
   PasswordAttempts,
+  PendingSignIn,
   Role,
   SealedSecret,
   Session,
@@ -228,7 +229,7 @@ export interface PasswordAttemptsRepository {
   clear(userId: string): Promise<void>;
 }
 
-export type TokenKind = 'access' | 'refresh' | 'invite';
+export type TokenKind = 'access' | 'refresh' | 'invite' | 'sign_in';
 
 /** Makes session and invite tokens and their stored form. */
 export interface TokenCodec {
@@ -697,6 +698,25 @@ export interface AuthenticatorRepository {
   save(authenticator: Authenticator): Promise<void>;
   /** False when there was none. */
   remove(userId: string): Promise<boolean>;
+}
+
+/**
+ * Sign-ins waiting for their second step (ADR 0087, ADR 0088). Global,
+ * like the rest of a person's sign-in. Looked up by a hash of the token,
+ * never the token.
+ */
+export interface PendingSignInRepository {
+  create(pending: PendingSignIn): Promise<void>;
+  /**
+   * The pending sign-in with this token hash, or null. It may be expired or
+   * out of tries. On PostgreSQL its row stays locked until the unit of work
+   * ends, so two answers to one second step are judged one after the other.
+   */
+  findByTokenHash(tokenHash: string): Promise<PendingSignIn | null>;
+  /** Counts one wrong code. */
+  recordCheck(id: string): Promise<void>;
+  /** False when it was already gone: each one finishes a sign-in once. */
+  remove(id: string): Promise<boolean>;
 }
 
 /** Which set a backup code belongs to: shown and waiting, or working. */
