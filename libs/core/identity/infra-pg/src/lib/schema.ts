@@ -346,6 +346,84 @@ export const identityTables = (schema: PgSchema) => {
     ],
   );
 
+  /**
+   * Step-ups started and not yet proved (ADR 0086). A person's, whatever
+   * business the action is in, so global like the rest. The session and the
+   * business are not foreign keys: a start lives five minutes and both are
+   * checked when it is used.
+   */
+  const stepUpStarts = schema.table(
+    'step_up_starts',
+    {
+      id: uuid('id').primaryKey(),
+      userId: uuid('user_id')
+        .notNull()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      sessionId: uuid('session_id').notNull(),
+      /** Null for an action on the person's own account. */
+      businessId: uuid('business_id'),
+      /** The registered action, such as "core.passkeys.remove". */
+      action: text('action').notNull(),
+      service: text('service').notNull(),
+      /** The fingerprint of the action's request: SHA-256, in hex. */
+      requestHash: text('request_hash').notNull(),
+      idempotencyKey: text('idempotency_key').notNull(),
+      /** "passkey", "password_and_code" or "code". */
+      factor: text('factor').notNull(),
+      /** For a passkey: the challenge it must sign. Not a secret. */
+      passkeyChallenge: text('passkey_challenge'),
+      /** For a code: its hash, never the code. */
+      codeHash: text('code_hash'),
+      /** Wrong answers so far. */
+      answers: integer('answers').notNull(),
+      createdAt: timestamp('created_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      expiresAt: timestamp('expires_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+    },
+    (table) => [
+      // A person's starts, oldest first: to end the oldest, and to count codes.
+      index('step_up_starts_user_idx').on(table.userId, table.createdAt),
+      // For the job that clears starts nobody finished.
+      index('step_up_starts_expiry_idx').on(table.expiresAt),
+      check(
+        'step_up_starts_factor',
+        sql`${table.factor} in ('passkey', 'password_and_code', 'code')`,
+      ),
+      // A passkey start holds a challenge and no code; any other, a code.
+      check(
+        'step_up_starts_proof',
+        sql`(${table.factor} = 'passkey') = (${table.passkeyChallenge} is not null) and (${table.factor} = 'passkey') = (${table.codeHash} is null)`,
+      ),
+      check('step_up_starts_answers', sql`${table.answers} >= 0`),
+    ],
+  );
+
+  /** Wrong step-up answers counted for a person (ADR 0086). */
+  const stepUpLockouts = schema.table(
+    'step_up_lockouts',
+    {
+      userId: uuid('user_id')
+        .primaryKey()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      count: integer('count').notNull(),
+      lastAttemptAt: timestamp('last_attempt_at', {
+        withTimezone: true,
+        precision: 3,
+      }),
+      /** Step-ups are refused until this moment. Null when not locked. */
+      lockedUntil: timestamp('locked_until', {
+        withTimezone: true,
+        precision: 3,
+      }),
+    },
+    (table) => [check('step_up_lockouts_count', sql`${table.count} >= 0`)],
+  );
+
   return {
     users,
     userIdentifiers,
@@ -355,6 +433,8 @@ export const identityTables = (schema: PgSchema) => {
     passwordAttempts,
     passkeys,
     passkeyChallenges,
+    stepUpStarts,
+    stepUpLockouts,
   };
 };
 
@@ -375,4 +455,6 @@ export const IDENTITY_GLOBAL_TABLES = [
   'password_attempts',
   'passkeys',
   'passkey_challenges',
+  'step_up_starts',
+  'step_up_lockouts',
 ] as const;

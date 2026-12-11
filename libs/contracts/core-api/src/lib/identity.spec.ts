@@ -38,13 +38,15 @@ describe('the routes of signing up and signing in (ADR 0080)', () => {
     expect(new Set(routes).size).toBe(routes.length);
   });
 
-  it('tell a client to wait on four refusals', () => {
+  it('tell a client to wait on five refusals', () => {
     expect([...WAIT_REFUSALS].sort()).toEqual([
       'IDENTITY_ACCOUNT_LOCKED',
       // ADR 0084.
       'IDENTITY_INVITE_RESEND_TOO_SOON',
       'IDENTITY_OTP_RESEND_LIMIT',
       'IDENTITY_OTP_RESEND_TOO_SOON',
+      // ADR 0086.
+      'IDENTITY_STEP_UP_LOCKED',
     ]);
   });
 });

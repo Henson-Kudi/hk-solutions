@@ -15,6 +15,7 @@ import type {
   Session,
   SessionRevokeReason,
   SessionTokenPair,
+  StepUpStart,
   StepUpSubject,
   User,
 } from '@hk/core/identity/domain';
@@ -339,7 +340,14 @@ export interface PasskeyVerifier {
     challenge: string;
   }): Promise<RegisteredCredential | null>;
   /** Options for signing in. They name no account: the passkey says whose it is. */
-  authenticationOptions(): Promise<PasskeyOptions>;
+  authenticationOptions(input?: {
+    /**
+     * Only these passkeys may answer: a step-up proves one person, so the
+     * device offers only theirs (ADR 0086). Left out to sign in, when the
+     * passkey says whose it is.
+     */
+    allow?: readonly Pick<Passkey, 'credentialId' | 'transports'>[];
+  }): Promise<PasskeyOptions>;
   /** The credential id a sign-in response claims, unchecked, or null when it has none. */
   credentialIdOf(response: unknown): string | null;
   /**
@@ -584,7 +592,17 @@ export interface StepUpAttemptsRepository {
 export interface AccountAuditEvent {
   /** Who did it: the account's own user, or null for the system. */
   actorUserId: string | null;
-  action: 'create' | 'update' | 'delete' | 'login' | 'login_failed' | 'logout';
+  action:
+    | 'create'
+    | 'update'
+    | 'delete'
+    | 'login'
+    | 'login_failed'
+    | 'logout'
+    /** A step-up proved (ADR 0086). */
+    | 'approve'
+    /** A step-up answered wrongly. */
+    | 'reject';
   /** "core.user", "core.session" or "core.passkey". */
   entityType: string;
   entityId: string | null;
@@ -605,4 +623,59 @@ export interface AccountAuditEvent {
  */
 export interface AccountAudit {
   record(userId: string, event: AccountAuditEvent): Promise<void>;
+}
+
+/**
+ * Step-ups started and not yet proved (ADR 0086). Global: they belong to a
+ * person, whatever business the action is in.
+ */
+export interface StepUpStartRepository {
+  create(start: StepUpStart): Promise<void>;
+  /**
+   * The start, or null. On PostgreSQL its row stays locked until the unit of
+   * work ends, so answers that arrive together are counted one after the
+   * other.
+   */
+  find(id: string): Promise<StepUpStart | null>;
+  /** Stores the count of wrong answers. */
+  recordAnswer(id: string, answers: number): Promise<void>;
+  /** Ends a start. False when it was not there. */
+  remove(id: string): Promise<boolean>;
+  /** Ends a person's oldest starts, so at most `keep` remain. */
+  keepNewest(userId: string, keep: number): Promise<void>;
+  /** How many of a person's starts sent a code at or after `since` (ISO 8601). */
+  codeStartsSince(userId: string, since: string): Promise<number>;
+}
+
+/** Wrong step-up answers counted for a person, across their starts. */
+export interface StepUpLockoutRepository {
+  /** Read under a lock on PostgreSQL, as the password attempts are. */
+  read(userId: string): Promise<Attempts>;
+  save(userId: string, attempts: Attempts): Promise<void>;
+}
+
+/**
+ * The fingerprint of a request, as the idempotency layer takes it: the
+ * operation ("DELETE /me/passkeys/:passkeyId") and its params, query and
+ * body. Core must take it exactly as the service that runs the action will.
+ */
+export type RequestFingerprint = (
+  operation: string,
+  request: { params: unknown; query: unknown; body: unknown },
+) => string;
+
+/** What a step-up token proves (ADR 0086). */
+export interface StepUpTokenGrant {
+  userId: string;
+  sessionId: string;
+  businessId: string | null;
+  action: string;
+  service: string;
+  requestHash: string;
+  idempotencyKey: string;
+}
+
+/** Signs step-up tokens. */
+export interface StepUpTokenIssuer {
+  issue(grant: StepUpTokenGrant): Promise<{ token: string; expiresAt: string }>;
 }

@@ -87,8 +87,35 @@ const run = (program, args) => {
 const literal = (value) => `'${value}'`;
 
 /** Writes the apps' secrets, once. The gateway signs with the private key; core holds the public one. */
+/** Core's own key for step-up tokens (ADR 0086): not the gateway's. */
+const stepUpKeyLine = () => {
+  const { privateKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  });
+  const key = {
+    ...privateKey.export({ format: 'jwk' }),
+    kid: `core-step-up-local-${randomUUID()}`,
+    alg: 'ES256',
+    use: 'sig',
+  };
+  return `HK_CORE_STEP_UP_KEY=${literal(JSON.stringify(key))}`;
+};
+
 const ensureSecrets = () => {
-  if (existsSync(envFile)) return;
+  if (existsSync(envFile)) {
+    // A file made before a secret was added gets the new one, and keeps
+    // everything it has: nobody is signed out.
+    const text = readFileSync(envFile, 'utf8');
+    if (!/^HK_CORE_STEP_UP_KEY=/m.test(text)) {
+      writeFileSync(
+        envFile,
+        `${text.endsWith('\n') ? text : `${text}\n`}${stepUpKeyLine()}\n`,
+        { mode: 0o600 },
+      );
+      console.log(`stack: the step-up key added to ${envFile}`);
+    }
+    return;
+  }
   const { privateKey, publicKey } = generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
   });
@@ -109,6 +136,7 @@ const ensureSecrets = () => {
       `HK_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(signing))}`,
       `HK_CORE_TRUSTED_KEYS=${literal(JSON.stringify(trusted))}`,
       `HK_OTP_SECRET=${literal(randomBytes(32).toString('base64'))}`,
+      stepUpKeyLine(),
       '',
     ].join('\n'),
     { mode: 0o600 },

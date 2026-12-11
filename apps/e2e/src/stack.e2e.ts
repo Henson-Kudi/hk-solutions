@@ -1,3 +1,4 @@
+import { testStepUpSigning } from '@hk/core/identity/application';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
@@ -74,6 +75,8 @@ describe('the Compose stack (plan row 3.11)', () => {
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
         // Off: no domain is set for them here.
         passkeyVerifier: null,
+        // Not what these tests are about (ADR 0086).
+        stepUp: testStepUpSigning,
       },
       senders: { sms, email: createFakeEmailSender() },
       billingSettings: {

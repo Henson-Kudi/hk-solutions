@@ -18,6 +18,11 @@ export interface UserPrincipal {
   readonly tenantId: string;
   readonly businessId: string;
   readonly branchId?: string;
+  /**
+   * The session the request was made in. A step-up token is bound to it
+   * (ADR 0086), so a proof given in one session is no use in another.
+   */
+  readonly sessionId: string;
   /** For example "invoices:issue". Resolved by the gateway from the user's roles. */
   readonly permissions: readonly string[];
   /** The service that minted the token. */

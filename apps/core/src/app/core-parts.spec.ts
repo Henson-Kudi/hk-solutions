@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import type { Migration } from '@hk/platform/db';
 import { readCoreConfig } from './config';
 import { SERVICE_NAME, settingsFrom } from './core-parts';
@@ -18,6 +18,12 @@ const KEY = {
 
 describe('what a deployment decides, handed to the parts', () => {
   const secret = randomBytes(40);
+  const stepUpKey = {
+    ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      format: 'jwk',
+    }),
+    kid: 'step-up-1',
+  };
   const migrations: Migration[] = [{ name: '0001_first', sql: 'select 1' }];
   const environment = {
     // Invented.
@@ -25,6 +31,7 @@ describe('what a deployment decides, handed to the parts', () => {
     IDENTITY_OTP_SECRET: secret.toString('base64'),
     APP_NAME: 'Zebra Books',
     INTERNAL_AUTH_TRUSTED_KEYS: JSON.stringify({ gateway: [KEY] }),
+    IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKey),
     BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',
@@ -52,6 +59,10 @@ describe('what a deployment decides, handed to the parts', () => {
     expect(settings.inviteLink('tok_abc')).toBe(
       'https://app.example.com/invite#tok_abc',
     );
+  });
+
+  it('signs step-up tokens with its own key, not one it trusts (ADR 0086)', () => {
+    expect(settings.stepUpSigningKey).toEqual(stepUpKey);
   });
 
   it('signs messages with its name', () => {

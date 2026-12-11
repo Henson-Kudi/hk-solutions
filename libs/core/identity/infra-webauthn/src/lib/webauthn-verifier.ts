@@ -168,14 +168,23 @@ export const createWebAuthnVerifier = (
       }
     },
 
-    authenticationOptions: async () =>
+    authenticationOptions: async (input) =>
       asOptions(
         await generateAuthenticationOptions({
           rpID: rpId,
           timeout,
           userVerification: 'required',
-          // No allowCredentials: the device offers the person the passkeys
-          // it holds for this site.
+          // To sign in, no allowCredentials: the device offers the person
+          // the passkeys it holds for this site. For a step-up, only the
+          // person's own (ADR 0086).
+          ...(input?.allow === undefined
+            ? {}
+            : {
+                allowCredentials: input.allow.map((passkey) => ({
+                  id: passkey.credentialId,
+                  transports: [...passkey.transports],
+                })),
+              }),
         }),
       ),
 

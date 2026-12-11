@@ -17,15 +17,19 @@ import {
   createMigrationsCheck,
   type Migration,
 } from '@hk/platform/db';
-import { createIdempotency } from '@hk/platform/idempotency';
+import { createIdempotency, hashRequest } from '@hk/platform/idempotency';
 import {
   createServiceScopeRegistry,
+  createStepUpSigner,
+  createStepUpVerifier,
   createTokenVerifier,
+  type PrivateJwk,
   type PublicJwk,
 } from '@hk/platform/internal-auth';
 import type { Logger } from '@hk/platform/logger';
 import { HealthRegistry, createMetrics } from '@hk/platform/observability';
 import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
+import { CORE_STEP_UP_ACTIONS } from '@hk/contracts/core-api';
 import { pgSchema } from 'drizzle-orm/pg-core';
 import type { CoreAppParts } from './app.module';
 import { secretBytes, type CoreConfig } from './config';
@@ -47,6 +51,8 @@ export interface CoreSettings {
   inviteLink: (token: string) => string;
   /** Checks passkey ceremonies, or null when passkeys are off (ADR 0085). */
   passkeyVerifier: PasskeyVerifier | null;
+  /** The key core signs step-up tokens with (ADR 0086). A secret. */
+  stepUpSigningKey: PrivateJwk;
   /** Whose tokens core accepts, by service name. Public keys only. */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
   /** What each service may ask core for, by service name. */
@@ -83,6 +89,7 @@ export const settingsFrom = (
           origins: config.PASSKEY_ORIGINS,
         })
       : null,
+  stepUpSigningKey: config.IDENTITY_STEP_UP_SIGNING_KEY as PrivateJwk,
   trustedIssuers: config.INTERNAL_AUTH_TRUSTED_KEYS,
   // Each scope is added here with the route that needs it.
   serviceScopes: {
@@ -111,6 +118,12 @@ export const settingsFrom = (
   },
 });
 
+/** The public half of a private key: the key without its secret part. */
+const publicHalfOf = (key: PrivateJwk): PublicJwk => {
+  const { kty, crv, kid, x, y } = key;
+  return { kty, crv, kid, x, y } as PublicJwk;
+};
+
 /**
  * Makes everything the server is made of. Nothing is connected to yet: the
  * database's pool opens a connection when one is first needed.
@@ -126,6 +139,19 @@ export const createCoreParts = (
   });
   const tables = coreTables(pgSchema(settings.schema));
 
+  // Step-up tokens (ADR 0086): core signs them, and checks them with the
+  // public half of the same key on its own step-up routes.
+  const stepUpSigner = createStepUpSigner({
+    issuer: SERVICE_NAME,
+    privateJwk: settings.stepUpSigningKey,
+  });
+  const stepUpVerifier = createStepUpVerifier({
+    audience: SERVICE_NAME,
+    trustedIssuers: {
+      [SERVICE_NAME]: [publicHalfOf(settings.stepUpSigningKey)],
+    },
+  });
+
   const core = assembleCore({
     database,
     tables,
@@ -138,6 +164,11 @@ export const createCoreParts = (
       appName: settings.appName,
       inviteLink: settings.inviteLink,
       passkeyVerifier: settings.passkeyVerifier,
+      stepUp: {
+        tokens: { issue: (grant) => stepUpSigner.sign(grant) },
+        // The idempotency layer's, so that a route takes the same one.
+        fingerprint: hashRequest,
+      },
     },
     senders: settings.senders,
     billingSettings: settings.billingSettings,
@@ -172,6 +203,7 @@ export const createCoreParts = (
       trustedIssuers: settings.trustedIssuers,
       scopes: createServiceScopeRegistry(settings.serviceScopes),
     }),
+    stepUp: { verifier: stepUpVerifier, actions: CORE_STEP_UP_ACTIONS },
     idempotency: createIdempotency({
       database,
       table: tables.idempotencyKeys,

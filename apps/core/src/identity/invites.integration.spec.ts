@@ -157,6 +157,7 @@ describeWithPostgres('invites', () => {
           userId: options.userId ?? business.owner.userId,
           tenantId: business.tenantId,
           businessId: business.businessId,
+          sessionId: randomUUID(),
           permissions: options.permissions ?? [
             'members:invite',
             'members:view',

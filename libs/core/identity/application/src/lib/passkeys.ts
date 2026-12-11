@@ -69,6 +69,12 @@ export interface PasskeySummary {
   backedUp: boolean;
 }
 
+/** A step-up's passkey proof: the challenge to keep, and the device's options. */
+export interface PasskeyProofStart {
+  challenge: string;
+  options: Readonly<Record<string, unknown>>;
+}
+
 export interface PasskeysOptions {
   users: UserRepository;
   sessions: SessionRepository;
@@ -108,6 +114,26 @@ export interface Passkeys {
     response: unknown;
     deviceName?: string | null;
   }): Promise<SessionTokens>;
+  /**
+   * Makes a proof that a signed-in person is who they say, for a step-up
+   * (ADR 0086). Only their own passkeys may answer it. Nothing is stored
+   * here: the step-up keeps the challenge with its start, and so it is
+   * used up with the start.
+   */
+  beginProof(input: { userId: string }): Promise<PasskeyProofStart>;
+  /**
+   * Checks the device's answer to a proof. Throws IDENTITY_PASSKEY_INVALID
+   * when it does not check out; starts no session.
+   */
+  checkProof(input: {
+    userId: string;
+    /** The challenge beginProof made, as the step-up kept it. */
+    challenge: string;
+    /** What the device returned. Untrusted. */
+    response: unknown;
+  }): Promise<void>;
+  /** Whether the person has a passkey: then a step-up must use one. */
+  hasPasskey(input: { userId: string }): Promise<boolean>;
   /** The user's passkeys, oldest first. */
   listPasskeys(input: { userId: string }): Promise<PasskeySummary[]>;
   renamePasskey(input: {
@@ -351,6 +377,54 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
     return tokens;
   };
 
+  const beginProof: Passkeys['beginProof'] = async (input) => {
+    const own = await unitOfWork.run(() => passkeys.listForUser(input.userId));
+    if (own.length === 0) throw passkeyInvalid();
+    return verifier.authenticationOptions({
+      allow: own.map((passkey) => ({
+        credentialId: passkey.credentialId,
+        transports: passkey.transports,
+      })),
+    });
+  };
+
+  const checkProof: Passkeys['checkProof'] = async (input) => {
+    const credentialId = verifier.credentialIdOf(input.response);
+    if (credentialId === null) throw passkeyInvalid();
+    const stored = await unitOfWork.run(() =>
+      passkeys.findByCredentialId(credentialId),
+    );
+    // Another person's passkey proves nothing about this one.
+    if (!stored || stored.userId !== input.userId) throw passkeyInvalid();
+
+    const assertion = await verifier.verifyAuthentication({
+      response: input.response,
+      challenge: input.challenge,
+      credential: stored,
+    });
+    if (!assertion) throw passkeyInvalid();
+    if (assertion.userId !== null && assertion.userId !== stored.userId) {
+      throw passkeyInvalid();
+    }
+    const used = await unitOfWork.run(async () => {
+      const current = await passkeys.findByCredentialId(credentialId);
+      if (!current || current.userId !== input.userId) return false;
+      if (judgeSignCount(current.signCount, assertion.signCount) !== 'ok') {
+        return false;
+      }
+      await passkeys.recordUse(current.id, {
+        signCount: assertion.signCount,
+        backedUp: assertion.backedUp,
+        at: nowIso(),
+      });
+      return true;
+    });
+    if (!used) throw passkeyInvalid();
+  };
+
+  const hasPasskey: Passkeys['hasPasskey'] = async (input) =>
+    (await unitOfWork.run(() => passkeys.listForUser(input.userId))).length > 0;
+
   const listPasskeys: Passkeys['listPasskeys'] = async (input) =>
     (await unitOfWork.run(() => passkeys.listForUser(input.userId))).map(
       summaryOf,
@@ -392,6 +466,9 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
     finishRegistration,
     beginSignIn,
     finishSignIn,
+    beginProof,
+    checkProof,
+    hasPasskey,
     listPasskeys,
     renamePasskey,
     removePasskey,

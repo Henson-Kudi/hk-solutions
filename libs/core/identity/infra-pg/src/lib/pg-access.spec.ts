@@ -197,6 +197,8 @@ describeWithPostgres('access on PostgreSQL', () => {
             'password_attempts',
             'passkeys',
             'passkey_challenges',
+            'step_up_starts',
+            'step_up_lockouts',
             ...ACCESS_GLOBAL_TABLES,
             // The audit store's list of chains, global on purpose (ADR 0075).
             'audit_chains',

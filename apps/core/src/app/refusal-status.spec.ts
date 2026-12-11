@@ -19,6 +19,7 @@ describe('the status of a refusal over HTTP', () => {
       IDENTITY_OTP_RESEND_LIMIT: 429,
       IDENTITY_ACCOUNT_LOCKED: 429,
       IDENTITY_INVITE_RESEND_TOO_SOON: 429,
+      IDENTITY_STEP_UP_LOCKED: 429,
     });
   });
 

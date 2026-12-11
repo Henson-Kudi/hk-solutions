@@ -34,6 +34,10 @@ export const CORE_ME_ROUTES = {
   passkeys: '/me/passkeys',
   /** PATCH: renames a passkey. DELETE: removes it. */
   passkey: '/me/passkeys/:passkeyId',
+  /** POST: starts a step-up for a sensitive action (ADR 0086). */
+  stepUp: '/me/step-up',
+  /** POST: proves it, and receives the step-up token. */
+  verifyStepUp: '/me/step-up/:stepUpId/verify',
 } as const;
 
 /** Adds the passkey the device made, answering the registration options. */

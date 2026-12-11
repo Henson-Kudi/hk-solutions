@@ -1,8 +1,11 @@
 import type { Core } from '@hk/core/assembly';
 import type { Idempotency } from '@hk/platform/idempotency';
+import { CORE_STEP_UP_ACTIONS } from '@hk/contracts/core-api';
 import {
   InternalAuthGuard,
   Public,
+  checkStepUpRoutes,
+  type StepUpChecking,
   type TokenVerifier,
 } from '@hk/platform/internal-auth';
 import type { Logger } from '@hk/platform/logger';
@@ -37,6 +40,8 @@ export interface CoreAppParts {
   metrics: Metrics;
   /** Decides whose tokens are accepted. */
   verifier: TokenVerifier;
+  /** Checks the step-up token of a route that needs one (ADR 0086). */
+  stepUp: StepUpChecking;
   idempotency: Idempotency;
   core: Core;
   /** Closes what the parts hold open: the database. */
@@ -75,6 +80,13 @@ Public()(MetricsController);
 @Module({})
 export class CoreAppModule {
   static register(parts: CoreAppParts): DynamicModule {
+    // A route that needs a step-up and the registered actions must agree,
+    // or core does not start: the mistake is found here, not in use.
+    checkStepUpRoutes({
+      service: 'core',
+      controllers: CORE_CONTROLLERS,
+      actions: CORE_STEP_UP_ACTIONS,
+    });
     return {
       module: CoreAppModule,
       imports: [

@@ -110,6 +110,7 @@ describe('internal auth over HTTP', () => {
       userId: USER,
       tenantId: TENANT,
       businessId: BUSINESS,
+      sessionId: SESSION,
       branchId: BRANCH,
       permissions,
     });
@@ -247,6 +248,7 @@ describe('internal auth over HTTP', () => {
         tenantId: TENANT,
         businessId: BUSINESS,
         branchId: BRANCH,
+        sessionId: SESSION,
         permissions: ['invoices:issue'],
         issuer: 'gateway',
         tokenId: expect.any(String),
@@ -297,6 +299,7 @@ describe('internal auth over HTTP', () => {
                 userId: USER,
                 tenantId: TENANT,
                 businessId: otherBusiness,
+                sessionId: SESSION,
                 permissions: [],
               }),
             ),
