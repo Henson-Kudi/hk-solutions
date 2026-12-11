@@ -71,6 +71,7 @@ describe('session token codec', () => {
       refresh: 'hkr_',
       invite: 'hki_',
       sign_in: 'hks_',
+      recovery_cancel: 'hkc_',
     });
     // 43 base64url characters carry exactly 32 bytes.
     expect(Buffer.from(access.slice(4), 'base64url')).toHaveLength(32);

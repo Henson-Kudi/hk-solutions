@@ -914,7 +914,7 @@
         },
         "otp_challenges_purpose": {
           "name": "otp_challenges_purpose",
-          "value": "\"core\".\"otp_challenges\".\"purpose\" in ('verify_identifier', 'login', 'password_reset')"
+          "value": "\"core\".\"otp_challenges\".\"purpose\" in ('verify_identifier', 'login', 'password_reset', 'recovery')"
         },
         "otp_challenges_channel": {
           "name": "otp_challenges_channel",
@@ -1063,7 +1063,7 @@
         },
         "sessions_revoke_reason": {
           "name": "sessions_revoke_reason",
-          "value": "\"core\".\"sessions\".\"revoke_reason\" is null or \"core\".\"sessions\".\"revoke_reason\" in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected')"
+          "value": "\"core\".\"sessions\".\"revoke_reason\" is null or \"core\".\"sessions\".\"revoke_reason\" in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered')"
         },
         "sessions_revoked_with_reason": {
           "name": "sessions_revoked_with_reason",
@@ -2014,6 +2014,180 @@
         "pending_sign_ins_checks": {
           "name": "pending_sign_ins_checks",
           "value": "\"core\".\"pending_sign_ins\".\"checks\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.recovery_requests": {
+      "name": "recovery_requests",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "identifier_kind": {
+          "name": "identifier_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "identifier_value": {
+          "name": "identifier_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancel_token_hash": {
+          "name": "cancel_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ready_at": {
+          "name": "ready_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_by": {
+          "name": "cancelled_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "recovery_requests_open_uq": {
+          "name": "recovery_requests_open_uq",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"core\".\"recovery_requests\".\"status\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "recovery_requests_user_started_idx": {
+          "name": "recovery_requests_user_started_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "recovery_requests_started_idx": {
+          "name": "recovery_requests_started_idx",
+          "columns": [
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "recovery_requests_user_id_users_id_fk": {
+          "name": "recovery_requests_user_id_users_id_fk",
+          "tableFrom": "recovery_requests",
+          "tableTo": "users",
+          "schemaTo": "core",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "recovery_requests_cancel_token_hash_unique": {
+          "name": "recovery_requests_cancel_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": ["cancel_token_hash"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "recovery_requests_kind": {
+          "name": "recovery_requests_kind",
+          "value": "\"core\".\"recovery_requests\".\"identifier_kind\" in ('phone', 'email')"
+        },
+        "recovery_requests_status": {
+          "name": "recovery_requests_status",
+          "value": "\"core\".\"recovery_requests\".\"status\" in ('open', 'cancelled', 'completed', 'expired')"
+        },
+        "recovery_requests_cancelled_by": {
+          "name": "recovery_requests_cancelled_by",
+          "value": "\"core\".\"recovery_requests\".\"cancelled_by\" is null or \"core\".\"recovery_requests\".\"cancelled_by\" in ('link', 'session', 'sign_in')"
+        },
+        "recovery_requests_ended": {
+          "name": "recovery_requests_ended",
+          "value": "(\"core\".\"recovery_requests\".\"status\" = 'open') = (\"core\".\"recovery_requests\".\"ended_at\" is null)"
+        },
+        "recovery_requests_canceller": {
+          "name": "recovery_requests_canceller",
+          "value": "(\"core\".\"recovery_requests\".\"status\" = 'cancelled') = (\"core\".\"recovery_requests\".\"cancelled_by\" is not null)"
+        },
+        "recovery_requests_times": {
+          "name": "recovery_requests_times",
+          "value": "\"core\".\"recovery_requests\".\"ready_at\" > \"core\".\"recovery_requests\".\"started_at\" and \"core\".\"recovery_requests\".\"expires_at\" > \"core\".\"recovery_requests\".\"ready_at\""
         }
       },
       "isRLSEnabled": false

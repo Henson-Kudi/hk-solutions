@@ -20,6 +20,8 @@ export * from './lib/otp-messages';
 export * from './lib/passkeys';
 export * from './lib/pending-sign-in-conformance';
 export * from './lib/ports';
+export * from './lib/recovery';
+export * from './lib/recovery-conformance';
 export * from './lib/session-starter';
 export * from './lib/sessions';
 export * from './lib/step-up';

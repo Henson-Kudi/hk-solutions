@@ -33,6 +33,12 @@ export const IDENTITY_RETENTION = {
    */
   pendingSignInSecondsAfterExpiry: DAY_SECONDS,
   /**
+   * A recovery, a year after it started, once it ended (ADR 0090). It is
+   * kept that long so that a second recovery within 90 days is seen; the
+   * account's audit trail keeps every step for good.
+   */
+  recoverySecondsAfterStart: 365 * DAY_SECONDS,
+  /**
    * A replaced token pair, after its refresh token's lifetime ends. Until
    * then, its refresh token coming back ends the session as stolen; after,
    * it is refused as unknown and the session goes on.

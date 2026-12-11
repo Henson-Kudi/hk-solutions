@@ -341,6 +341,7 @@ describeWithBoth("core's worker", () => {
           'expired step-ups',
           'abandoned authenticator setups',
           'expired pending sign-ins',
+          'old recoveries',
           'replaced token pairs',
           'signed-out sessions',
           'unused sessions',

@@ -35,6 +35,8 @@ export const OTP_PURPOSES = [
   'login',
   /** Setting a new password after forgetting the old one. */
   'password_reset',
+  /** Starting, and later completing, a tier 2 recovery (ADR 0090). */
+  'recovery',
 ] as const;
 
 export type OtpPurpose = (typeof OTP_PURPOSES)[number];

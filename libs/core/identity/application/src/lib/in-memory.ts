@@ -12,6 +12,7 @@ import {
   type Passkey,
   type PasskeyChallenge,
   type PasswordAttempts,
+  type RecoveryRequest,
   type Session,
   type SessionRevokeReason,
   type SessionTokenPair,
@@ -24,7 +25,13 @@ import type {
   AccountAudit,
   AccountAuditEvent,
   AuthenticatorRepository,
+  BusinessOwnership,
   PendingSignInRepository,
+  RecoveryNotice,
+  RecoveryNotices,
+  RecoveryRepository,
+  SecurityAlert,
+  SecurityAlerts,
   BackupCodeMaker,
   BackupCodeRepository,
   BackupCodeSet,
@@ -788,6 +795,123 @@ export class InMemoryPendingSignInRepository implements PendingSignInRepository 
   }
 }
 
+export class InMemoryRecoveryRepository implements RecoveryRepository {
+  private rows = new Map<string, RecoveryRequest>();
+
+  async create(recovery: RecoveryRequest): Promise<void> {
+    // As the database's partial unique index: one open per person.
+    if (
+      recovery.status === 'open' &&
+      [...this.rows.values()].some(
+        (row) => row.userId === recovery.userId && row.status === 'open',
+      )
+    ) {
+      throw new Error('A recovery is already open for this person.');
+    }
+    this.rows.set(recovery.id, { ...recovery });
+  }
+
+  async findOpen(userId: string): Promise<RecoveryRequest | null> {
+    const row = [...this.rows.values()].find(
+      (item) => item.userId === userId && item.status === 'open',
+    );
+    return row ? { ...row } : null;
+  }
+
+  async findByCancelTokenHash(hash: string): Promise<RecoveryRequest | null> {
+    const row = [...this.rows.values()].find(
+      (item) => item.cancelTokenHash === hash,
+    );
+    return row ? { ...row } : null;
+  }
+
+  async lastCancelledAt(userId: string): Promise<string | null> {
+    const times = [...this.rows.values()]
+      .filter((row) => row.userId === userId && row.status === 'cancelled')
+      .map((row) => row.endedAt as string)
+      .sort();
+    return times.at(-1) ?? null;
+  }
+
+  async countStartedSince(userId: string, since: string): Promise<number> {
+    return [...this.rows.values()].filter(
+      (row) => row.userId === userId && row.startedAt >= since,
+    ).length;
+  }
+
+  async end(
+    id: string,
+    ending: Parameters<RecoveryRepository['end']>[1],
+  ): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || row.status !== 'open') return false;
+    this.rows.set(id, {
+      ...row,
+      status: ending.status,
+      endedAt: ending.at,
+      cancelledBy: ending.cancelledBy,
+    });
+    return true;
+  }
+
+  snapshot(): Map<string, RecoveryRequest> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, RecoveryRequest>): void {
+    this.rows = new Map(snapshot);
+  }
+
+  /** FOR TESTS: every recovery held. */
+  all(): RecoveryRequest[] {
+    return [...this.rows.values()].map((row) => ({ ...row }));
+  }
+}
+
+/** Recovery notices kept in a list, FOR TESTS. */
+export const createRecordingRecoveryNotices = (): RecoveryNotices & {
+  sent: Array<
+    | ({ kind: 'started' } & RecoveryNotice & { cancelToken: string })
+    | ({ kind: 'cancelled' } & RecoveryNotice)
+    | ({ kind: 'completed' } & RecoveryNotice & {
+          removedPasskeys: readonly string[];
+        })
+  >;
+} => {
+  const sent: ReturnType<typeof createRecordingRecoveryNotices>['sent'] = [];
+  return {
+    sent,
+    started: async (notice) => {
+      sent.push({ kind: 'started', ...notice });
+    },
+    cancelled: async (notice) => {
+      sent.push({ kind: 'cancelled', ...notice });
+    },
+    completed: async (notice) => {
+      sent.push({ kind: 'completed', ...notice });
+    },
+  };
+};
+
+/** Security alerts kept in a list, FOR TESTS. */
+export const createRecordingSecurityAlerts = (): SecurityAlerts & {
+  raised: SecurityAlert[];
+} => {
+  const raised: SecurityAlert[] = [];
+  return { raised, raise: (alert) => raised.push(alert) };
+};
+
+/** Business ownership from a set of owners, FOR TESTS. */
+export const createFakeBusinessOwnership = (
+  owners: Iterable<string> = [],
+): BusinessOwnership & { owners: Set<string> } => {
+  const set = new Set(owners);
+  return {
+    owners: set,
+    ownsOpenBusiness: async (userId) => set.has(userId),
+  };
+};
+
 export interface InMemoryIdentityStore {
   users: InMemoryUserRepository;
   otps: InMemoryOtpRepository;
@@ -800,6 +924,7 @@ export interface InMemoryIdentityStore {
   authenticators: InMemoryAuthenticatorRepository;
   backupCodes: InMemoryBackupCodeRepository;
   pendingSignIns: InMemoryPendingSignInRepository;
+  recoveries: InMemoryRecoveryRepository;
   unitOfWork: IdentityUnitOfWork;
 }
 
@@ -824,6 +949,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
   const authenticators = new InMemoryAuthenticatorRepository();
   const backupCodes = new InMemoryBackupCodeRepository();
   const pendingSignIns = new InMemoryPendingSignInRepository();
+  const recoveries = new InMemoryRecoveryRepository();
   let depth = 0;
   const unitOfWork: IdentityUnitOfWork = {
     run: async (action) => {
@@ -841,6 +967,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         authenticators: authenticators.snapshot(),
         backupCodes: backupCodes.snapshot(),
         pendingSignIns: pendingSignIns.snapshot(),
+        recoveries: recoveries.snapshot(),
       };
       depth += 1;
       try {
@@ -857,6 +984,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         authenticators.restore(before.authenticators);
         backupCodes.restore(before.backupCodes);
         pendingSignIns.restore(before.pendingSignIns);
+        recoveries.restore(before.recoveries);
         throw error;
       } finally {
         depth -= 1;
@@ -875,6 +1003,7 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
     authenticators,
     backupCodes,
     pendingSignIns,
+    recoveries,
     unitOfWork,
   };
 };

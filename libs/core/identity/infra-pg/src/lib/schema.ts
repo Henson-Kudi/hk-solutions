@@ -110,7 +110,7 @@ export const identityTables = (schema: PgSchema) => {
       userId: uuid('user_id').notNull(),
       identifierKind: text('identifier_kind').notNull(),
       identifierValue: text('identifier_value').notNull(),
-      /** "verify_identifier", "login" or "password_reset". */
+      /** "verify_identifier", "login", "password_reset" or "recovery". */
       purpose: text('purpose').notNull(),
       /** "sms", "whatsapp" or "email". */
       channel: text('channel').notNull(),
@@ -148,7 +148,7 @@ export const identityTables = (schema: PgSchema) => {
       ),
       check(
         'otp_challenges_purpose',
-        sql`${table.purpose} in ('verify_identifier', 'login', 'password_reset')`,
+        sql`${table.purpose} in ('verify_identifier', 'login', 'password_reset', 'recovery')`,
       ),
       check(
         'otp_challenges_channel',
@@ -205,7 +205,7 @@ export const identityTables = (schema: PgSchema) => {
       ),
       check(
         'sessions_revoke_reason',
-        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected')`,
+        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered')`,
       ),
       check(
         'sessions_revoked_with_reason',
@@ -555,6 +555,84 @@ export const identityTables = (schema: PgSchema) => {
     ],
   );
 
+  /**
+   * Tier 2 recoveries (ADR 0087, ADR 0090): a person without their strong
+   * factors asks, waits, and after the wait removes them. At most one open
+   * per person. A hash of the cancel link's token, never the token. Kept a
+   * year after it starts, then cleared (ADR 0073); the account's audit trail
+   * keeps every step.
+   */
+  const recoveryRequests = schema.table(
+    'recovery_requests',
+    {
+      id: uuid('id').primaryKey(),
+      userId: uuid('user_id')
+        .notNull()
+        .references(() => users.id, { onDelete: 'cascade' }),
+      /** The phone number or email it was started with; only it completes it. */
+      identifierKind: text('identifier_kind').notNull(),
+      identifierValue: text('identifier_value').notNull(),
+      cancelTokenHash: text('cancel_token_hash').notNull().unique(),
+      /** "open", "cancelled", "completed" or "expired". */
+      status: text('status').notNull(),
+      startedAt: timestamp('started_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** When it can be completed. */
+      readyAt: timestamp('ready_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** When it can no longer be completed. */
+      expiresAt: timestamp('expires_at', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** When it was cancelled, completed or marked expired. Null while open. */
+      endedAt: timestamp('ended_at', { withTimezone: true, precision: 3 }),
+      /** "link", "session" or "sign_in". Set only when cancelled. */
+      cancelledBy: text('cancelled_by'),
+    },
+    (table) => [
+      // One open recovery per person.
+      uniqueIndex('recovery_requests_open_uq')
+        .on(table.userId)
+        .where(sql`${table.status} = 'open'`),
+      // The last cancel, and the count of recent starts.
+      index('recovery_requests_user_started_idx').on(
+        table.userId,
+        table.startedAt,
+      ),
+      // For the job that clears old ones.
+      index('recovery_requests_started_idx').on(table.startedAt),
+      check(
+        'recovery_requests_kind',
+        sql`${table.identifierKind} in ('phone', 'email')`,
+      ),
+      check(
+        'recovery_requests_status',
+        sql`${table.status} in ('open', 'cancelled', 'completed', 'expired')`,
+      ),
+      check(
+        'recovery_requests_cancelled_by',
+        sql`${table.cancelledBy} is null or ${table.cancelledBy} in ('link', 'session', 'sign_in')`,
+      ),
+      check(
+        'recovery_requests_ended',
+        sql`(${table.status} = 'open') = (${table.endedAt} is null)`,
+      ),
+      check(
+        'recovery_requests_canceller',
+        sql`(${table.status} = 'cancelled') = (${table.cancelledBy} is not null)`,
+      ),
+      check(
+        'recovery_requests_times',
+        sql`${table.readyAt} > ${table.startedAt} and ${table.expiresAt} > ${table.readyAt}`,
+      ),
+    ],
+  );
+
   return {
     users,
     userIdentifiers,
@@ -569,6 +647,7 @@ export const identityTables = (schema: PgSchema) => {
     authenticators,
     backupCodes,
     pendingSignIns,
+    recoveryRequests,
   };
 };
 
@@ -594,4 +673,5 @@ export const IDENTITY_GLOBAL_TABLES = [
   'authenticators',
   'backup_codes',
   'pending_sign_ins',
+  'recovery_requests',
 ] as const;

@@ -13,6 +13,9 @@ import type {
   PasskeyChallenge,
   PasswordAttempts,
   PendingSignIn,
+  RecoveryCanceller,
+  RecoveryRequest,
+  RecoveryStatus,
   Role,
   SealedSecret,
   Session,
@@ -229,7 +232,13 @@ export interface PasswordAttemptsRepository {
   clear(userId: string): Promise<void>;
 }
 
-export type TokenKind = 'access' | 'refresh' | 'invite' | 'sign_in';
+export type TokenKind =
+  | 'access'
+  | 'refresh'
+  | 'invite'
+  | 'sign_in'
+  /** The token in a recovery notice's cancel link (ADR 0090). */
+  | 'recovery_cancel';
 
 /** Makes session and invite tokens and their stored form. */
 export interface TokenCodec {
@@ -763,3 +772,95 @@ export interface SecretBox {
 
 /** Makes one random backup code, canonical: upper case, no dash. */
 export type BackupCodeMaker = () => string;
+
+/**
+ * Tier 2 recoveries (ADR 0087, ADR 0090). Global: they belong to a person.
+ * At most one is open per person; the database enforces it.
+ */
+export interface RecoveryRepository {
+  create(recovery: RecoveryRequest): Promise<void>;
+  /**
+   * The person's open recovery, or null. On PostgreSQL its row stays locked
+   * until the unit of work ends, so a cancel and a completion arriving
+   * together are taken one after the other.
+   */
+  findOpen(userId: string): Promise<RecoveryRequest | null>;
+  /** The recovery whose cancel link carries this token hash, or null. Locked as findOpen. */
+  findByCancelTokenHash(hash: string): Promise<RecoveryRequest | null>;
+  /** When the person's last cancelled recovery was cancelled, or null. */
+  lastCancelledAt(userId: string): Promise<string | null>;
+  /** How many recoveries the person started at or after `since`. */
+  countStartedSince(userId: string, since: string): Promise<number>;
+  /**
+   * Ends an open recovery. False when it was not open: someone else ended it
+   * first, and nothing was changed.
+   */
+  end(
+    id: string,
+    ending: {
+      status: Exclude<RecoveryStatus, 'open'>;
+      at: string;
+      cancelledBy: RecoveryCanceller | null;
+    },
+  ): Promise<boolean>;
+}
+
+/**
+ * Whether a person owns a business that is open (ADR 0087): their recovery
+ * waits seven days, not three. Answered by tenancy, through the assembly.
+ */
+export interface BusinessOwnership {
+  ownsOpenBusiness(userId: string): Promise<boolean>;
+}
+
+/** A recovery as its notices describe it. */
+export interface RecoveryNotice {
+  recoveryId: string;
+  userId: string;
+  /** Every verified phone number and email of the person. */
+  identifiers: readonly Identifier[];
+  locale: User['locale'];
+  readyAt: string;
+}
+
+/**
+ * The messages a recovery sends to every phone number and email of the
+ * person (ADR 0087). Called after the unit of work: a transaction does not
+ * wait on a provider. A notice that cannot be sent does not undo the
+ * recovery step; the step is in the account's trail either way. So these
+ * must not throw: an adapter logs a failed send and carries on.
+ */
+export interface RecoveryNotices {
+  /** A recovery started: when it will be ready, and the link to cancel it. */
+  started(notice: RecoveryNotice & { cancelToken: string }): Promise<void>;
+  cancelled(notice: RecoveryNotice): Promise<void>;
+  /** It completed: names each passkey removed. */
+  completed(
+    notice: RecoveryNotice & { removedPasskeys: readonly string[] },
+  ): Promise<void>;
+}
+
+/** What HK's security team is alerted to (ADR 0087, ADR 0090). */
+export type SecurityAlert =
+  | {
+      event: 'recovery_started';
+      userId: string;
+      recoveryId: string;
+      /** Another recovery started within the 90 days before. */
+      repeat: boolean;
+    }
+  | {
+      event: 'recovery_cancelled';
+      userId: string;
+      recoveryId: string;
+      by: RecoveryCanceller;
+    }
+  | { event: 'recovery_completed'; userId: string; recoveryId: string };
+
+/**
+ * Where security alerts go. For now a warn log line that an alarm watches
+ * (ADR 0090). Ids only: never a phone number, an email or a token.
+ */
+export interface SecurityAlerts {
+  raise(alert: SecurityAlert): void;
+}

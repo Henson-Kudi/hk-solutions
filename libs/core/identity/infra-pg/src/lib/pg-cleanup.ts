@@ -14,7 +14,9 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   notExists,
+  or,
   sql,
 } from 'drizzle-orm';
 import type { IdentityTables } from './schema';
@@ -42,6 +44,7 @@ export interface IdentityCleanupOptions {
     | 'authenticators'
     | 'backupCodes'
     | 'pendingSignIns'
+    | 'recoveryRequests'
   >;
   /** Defaults to the system clock. */
   clock?: Clock;
@@ -60,8 +63,8 @@ const before = (now: Date, seconds: number): Date =>
 /**
  * The jobs that clear identity's tables of what can no longer be used:
  * expired codes, passkey challenges, step-ups and pending sign-ins,
- * authenticator setups never finished, replaced token pairs, and ended
- * sessions. How long each is kept is IDENTITY_RETENTION.
+ * authenticator setups never finished, replaced token pairs, ended
+ * sessions, and recoveries a year old. How long each is kept is IDENTITY_RETENTION.
  *
  * Each call is one statement. Its inner query picks the batch and locks it,
  * skipping rows another run holds, so two workers never wait on each other.
@@ -80,6 +83,7 @@ export const createPgIdentityCleanup = (
     authenticators,
     backupCodes,
     pendingSignIns,
+    recoveryRequests,
   } = options.tables;
   const clock = options.clock ?? systemClock;
   const batchSize = options.batchSize ?? 1_000;
@@ -232,6 +236,37 @@ export const createPgIdentityCleanup = (
     },
   };
 
+  // Recoveries a year after they started (ADR 0090), once over. One still
+  // open then is long past its end: nobody completed or cancelled it.
+  const oldRecoveries: IdentityCleanupJob = {
+    name: 'old recoveries',
+    batchSize,
+    purge: async () => {
+      const now = clock.now();
+      const cutoff = before(now, IDENTITY_RETENTION.recoverySecondsAfterStart);
+      const batch = db
+        .select({ id: recoveryRequests.id })
+        .from(recoveryRequests)
+        .where(
+          and(
+            lte(recoveryRequests.startedAt, cutoff),
+            or(
+              ne(recoveryRequests.status, 'open'),
+              lte(recoveryRequests.expiresAt, now),
+            ),
+          ),
+        )
+        .orderBy(asc(recoveryRequests.startedAt), asc(recoveryRequests.id))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deleted = await db
+        .delete(recoveryRequests)
+        .where(inArray(recoveryRequests.id, batch))
+        .returning({ id: recoveryRequests.id });
+      return deleted.length;
+    },
+  };
+
   // Only pairs already replaced. A session's current pair goes with its
   // session, never before.
   const replacedPairs: IdentityCleanupJob = {
@@ -342,6 +377,7 @@ export const createPgIdentityCleanup = (
     expiredStepUps,
     abandonedSetups,
     expiredPendingSignIns,
+    oldRecoveries,
     replacedPairs,
     signedOutSessions,
     unusedSessions,

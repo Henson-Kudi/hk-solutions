@@ -173,6 +173,8 @@ export const TOKEN_PREFIXES = {
   invite: 'hki_',
   /** A sign-in waiting for its second step (ADR 0088). */
   sign_in: 'hks_',
+  /** The cancel link of a recovery notice (ADR 0090). */
+  recovery_cancel: 'hkc_',
 } as const;
 
 /**

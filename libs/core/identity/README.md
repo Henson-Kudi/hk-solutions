@@ -41,6 +41,12 @@ Account use cases: `signUp`, `verifyCode`, `resendCode`, `requestPasswordReset`,
 `changePassword`. `changePassword` asks for no proof of its own: call it only behind the step-up
 `core.password.change` (ADR 0088), as `PUT /me/password` does.
 
+Tier 2 recovery (ADR 0087, ADR 0090): `createRecovery` with `PgRecoveryRepository`, a
+`BusinessOwnership` from tenancy, and `RecoveryNotices` and `SecurityAlerts`. Use cases:
+`requestRecoveryCode`, `startRecovery`, `completeRecovery`, `cancelRecoveryByLink`,
+`cancelRecovery`, `cancelRecoveryOnSignIn` and `openRecovery`. The notices and alerts must not
+throw: they run after the transaction has committed.
+
 Pass `audit: createAccountAudit(accountLog)` to `createAccounts`, `createSessions` and
 `createPasskeys` to record sign-ins, sign-outs, password changes and passkeys in the account's
 own audit trail. `accountLog` is an audit log over `PgAccountAuditStore`, not the business one.
