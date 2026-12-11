@@ -97,6 +97,7 @@ these before proposing a change to how the repo is structured.
 | [0090](./0090-tier-2-recovery.md)                                           | Tier 2 recovery, as built                                                | Accepted                           |
 | [0091](./0091-tier-2-recovery-over-http.md)                                 | Tier 2 recovery over HTTP                                                | Accepted                           |
 | [0092](./0092-identifier-change.md)                                         | Adding or changing a phone number or email                               | Accepted                           |
+| [0093](./0093-identifier-change-over-http.md)                               | Adding or changing a phone number or email over HTTP                     | Accepted                           |
 
 ## Adding one
 

@@ -1,6 +1,7 @@
 import {
   CORE_AUTH_ROUTES,
   GATEWAY_FORWARD_SCOPE,
+  cancelIdentifierChangeRequest,
   cancelRecoveryRequest,
   codeRequest,
   finishSignInRequest,
@@ -13,6 +14,7 @@ import {
   signInWithPasswordRequest,
   signUpRequest,
   verifyCodeRequest,
+  type CancelIdentifierChangeRequest,
   type CancelRecoveryRequest,
   type CodeRequest,
   type CodeSent,
@@ -292,5 +294,21 @@ export class AuthController {
     input: CancelRecoveryRequest,
   ): Promise<void> {
     await this.core.recovery.cancelRecoveryByLink(input);
+  }
+
+  /**
+   * Cancels a change of phone number or email with the token from the
+   * notice's link (ADR 0092): the old one comes back and every session
+   * ends. The token is the only proof: it went only to the old one and
+   * the other one.
+   */
+  @Post(CORE_AUTH_ROUTES.cancelIdentifierChange)
+  @HttpCode(204)
+  @IdempotencyExempt(CANCELS_ONCE)
+  async cancelIdentifierChange(
+    @Body(new ZodValidationPipe(cancelIdentifierChangeRequest))
+    input: CancelIdentifierChangeRequest,
+  ): Promise<void> {
+    await this.core.identifierChanges.cancelIdentifierChangeByLink(input);
   }
 }

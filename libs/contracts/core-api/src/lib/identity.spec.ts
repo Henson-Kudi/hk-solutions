@@ -3,11 +3,15 @@ import {
   AUTH_PREFIX,
   CORE_AUTH_ROUTES,
   WAIT_REFUSALS,
+  cancelIdentifierChangeRequest,
   cancelRecoveryRequest,
+  changeIdentifierRequest,
   codeRequest,
   codeSent,
   codeVerified,
   finishSignInRequest,
+  identifierChangeView,
+  identifierCodeRequest,
   recoveryCodeRequest,
   recoveryCompleted,
   recoveryView,
@@ -94,6 +98,45 @@ describe('recovery (ADR 0090)', () => {
     expect(recoveryCompleted.safeParse({ removedPasskeys: -1 }).success).toBe(
       false,
     );
+  });
+});
+
+describe('adding or changing a phone number or email (ADR 0092)', () => {
+  it('asks for a code with the new one, and changes with it and its code, and nothing else', () => {
+    expect(identifierCodeRequest.parse({ identifier: PHONE })).toEqual({
+      identifier: PHONE,
+    });
+    const body = { identifier: PHONE, code: '123456' };
+    expect(changeIdentifierRequest.parse(body)).toEqual(body);
+    expect(
+      changeIdentifierRequest.safeParse({ identifier: PHONE }).success,
+    ).toBe(false);
+    expect(
+      changeIdentifierRequest.safeParse({ ...body, userId: USER }).success,
+    ).toBe(false);
+  });
+
+  it('cancels with a token of a sensible length only', () => {
+    expect(
+      cancelIdentifierChangeRequest.parse({ token: 'hkx_made-up' }),
+    ).toEqual({ token: 'hkx_made-up' });
+    expect(
+      cancelIdentifierChangeRequest.safeParse({ token: 'x'.repeat(513) })
+        .success,
+    ).toBe(false);
+  });
+
+  it('answers with the kind, whether it was added, and until when it can be cancelled', () => {
+    const view = {
+      changeId: USER,
+      kind: 'email',
+      added: true,
+      settlesAt: '2026-12-19T10:00:00.000Z',
+    };
+    expect(identifierChangeView.parse(view)).toEqual(view);
+    expect(
+      identifierChangeView.safeParse({ ...view, kind: 'fax' }).success,
+    ).toBe(false);
   });
 });
 

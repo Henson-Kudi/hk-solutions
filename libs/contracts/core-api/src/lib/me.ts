@@ -58,6 +58,17 @@ export const CORE_ME_ROUTES = {
    * open one, or null. DELETE: cancels it; any session of the person may.
    */
   recovery: '/me/recovery',
+  /**
+   * POST: sends a code to a phone number or email to add or change to
+   * (ADR 0092).
+   */
+  identifierCode: '/me/identifier/code',
+  /**
+   * PUT: adds or changes to it, with the code, after a step-up
+   * (`core.identifier.change`). The old one is told and can cancel for
+   * seven days.
+   */
+  identifier: '/me/identifier',
 } as const;
 
 /** Whether the authenticator app is on, and how many backup codes are left. */

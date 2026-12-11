@@ -42,6 +42,7 @@ const complete = {
   BILLING_EXPIRY_MARGIN_HOURS: '48',
   INVITE_LINK_BASE: 'https://app.example.com/invite',
   RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
+  IDENTIFIER_CHANGE_LINK_BASE: 'https://app.example.com/identifier-change',
 };
 
 const issuesOf = (
@@ -135,6 +136,7 @@ describe("core's configuration", () => {
       'BILLING_PRICE_MOVE_NOTICE_DAYS',
       'BILLING_RENEWAL_LEAD_DAYS',
       'DATABASE_URL',
+      'IDENTIFIER_CHANGE_LINK_BASE',
       'IDENTITY_OTP_SECRET',
       'IDENTITY_STEP_UP_SIGNING_KEY',
       'IDENTITY_TOTP_KEY',
@@ -229,6 +231,21 @@ describe("core's configuration", () => {
       expect(keysOf({ ...complete, RECOVERY_LINK_BASE: value })).toEqual([
         'RECOVERY_LINK_BASE',
       ]);
+    }
+  });
+
+  it('takes the page a phone number or email change cancel link opens, to put the token after "#" (ADR 0092)', () => {
+    expect(readCoreConfig(complete).IDENTIFIER_CHANGE_LINK_BASE).toBe(
+      'https://app.example.com/identifier-change',
+    );
+    for (const value of [
+      'https://app.example.com/identifier-change#',
+      'https://app.example.com/identifier-change?from=mail',
+      'not a link',
+    ]) {
+      expect(
+        keysOf({ ...complete, IDENTIFIER_CHANGE_LINK_BASE: value }),
+      ).toEqual(['IDENTIFIER_CHANGE_LINK_BASE']);
     }
   });
 

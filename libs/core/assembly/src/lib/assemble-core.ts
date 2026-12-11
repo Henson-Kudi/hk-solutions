@@ -42,8 +42,10 @@ import {
   createAccounts,
   createActionStepUp,
   createAuthenticators,
+  createIdentifierChanges,
   createInvites,
   createLogSecurityAlerts,
+  createMessengerIdentifierChangeNotices,
   createMessengerRecoveryNotices,
   createPasskeys,
   createRecovery,
@@ -52,6 +54,7 @@ import {
   type AccessService,
   type ActionStepUp,
   type Authenticators,
+  type IdentifierChanges,
   type RequestFingerprint,
   type SecretBox,
   type StepUpTokenIssuer,
@@ -175,6 +178,11 @@ export interface AssembleCoreOptions {
      */
     recoveryLink: (token: string) => string;
     /**
+     * The address the cancel link of a phone number or email change opens,
+     * built around its secret token (ADR 0092). A deployment setting.
+     */
+    identifierChangeLink: (token: string) => string;
+    /**
      * Where security alerts and undelivered recovery notices are written:
      * the service logger's warn (ADR 0090). Ids only reach it.
      */
@@ -223,6 +231,8 @@ export interface Core {
   authenticators: Authenticators;
   /** Identity: getting an account back without its strong factors (ADR 0090). */
   recovery: Recovery;
+  /** Identity: adding or changing a phone number or email (ADR 0092). */
+  identifierChanges: IdentifierChanges;
   businesses: BusinessesService;
   locations: LocationsService;
   chart: ChartOfAccountsService;
@@ -439,6 +449,21 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     alerts: createLogSecurityAlerts(warn),
   });
   recoveryOnceMade = recovery;
+  // Adding or changing a phone number or email (ADR 0092): the old one and
+  // the other one are told, with a link that cancels.
+  const identifierChanges = createIdentifierChanges({
+    ...identityParts,
+    changes: identityParts.identifierChanges,
+    tokenCodec,
+    notices: createMessengerIdentifierChangeNotices({
+      messenger: identityParts.messenger,
+      appName: options.identity.appName,
+      cancelLink: options.identity.identifierChangeLink,
+      onUndelivered: (undelivered) =>
+        warn('identifier change notice not delivered', { ...undelivered }),
+    }),
+    alerts: createLogSecurityAlerts(warn),
+  });
   const business = createBusinessProfiles({ businesses: businessRows, packs });
   // Today is each business's own, in its time zone (ADR 0059).
   const today = createBusinessToday({ businesses: businessRows, clock });
@@ -523,6 +548,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     stepUp,
     authenticators,
     recovery,
+    identifierChanges,
     businesses,
     locations,
     chart,

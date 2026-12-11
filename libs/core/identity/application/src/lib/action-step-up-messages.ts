@@ -1,5 +1,9 @@
 import type { Channel, OutgoingMessage } from '@hk/core/comms/domain';
-import type { Identifier } from '@hk/core/identity/domain';
+import {
+  maskIdentifier,
+  parseIdentifier,
+  type Identifier,
+} from '@hk/core/identity/domain';
 import type { Locale } from '@hk/platform/universal';
 import type { IdentityUnitOfWork, PasskeyRepository } from './ports';
 
@@ -160,4 +164,24 @@ export const coreStepUpSummaries = (options: {
     languageOf(locale) === 'fr'
       ? 'Remplacer vos codes de secours : les anciens ne fonctionneront plus'
       : 'Replace your backup codes: the old ones will stop working',
+  // The new one masked: the person recognises it; the request carries it.
+  'core.identifier.change': async ({ request, locale }) => {
+    const body = request.body as Record<string, unknown> | null;
+    const parsed = parseIdentifier(body?.['identifier']);
+    const fr = languageOf(locale) === 'fr';
+    if (!parsed.ok) {
+      return fr
+        ? 'Changer le numéro de téléphone ou l’adresse e-mail de votre compte'
+        : 'Change the phone number or email of your account';
+    }
+    const shown = maskIdentifier(parsed.value);
+    if (parsed.value.kind === 'phone') {
+      return fr
+        ? `Utiliser le numéro ${shown} pour votre compte : votre numéro actuel et votre e-mail sont prévenus et peuvent annuler pendant sept jours`
+        : `Use the phone number ${shown} for your account: your current phone number and email are told, and can cancel this for seven days`;
+    }
+    return fr
+      ? `Utiliser l’adresse e-mail ${shown} pour votre compte : votre adresse actuelle et votre numéro sont prévenus et peuvent annuler pendant sept jours`
+      : `Use the email ${shown} for your account: your current email and phone number are told, and can cancel this for seven days`;
+  },
 });

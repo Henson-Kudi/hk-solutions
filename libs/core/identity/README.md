@@ -53,7 +53,9 @@ Adding or changing a phone number or email (ADR 0087, ADR 0092): `createIdentifi
 `changeIdentifier` asks only for the code to the new one: call it behind a step-up. For seven
 days the old one is held for its person, the new one cannot start a recovery, and no other
 change of its kind can be made, so `createAccounts` and `createRecovery` take the same
-repository as `identifierChanges`.
+repository as `identifierChanges`. `createMessengerIdentifierChangeNotices` sends the notices
+through core's messenger, with the cancel link built around its token (ADR 0093); core runs
+`changeIdentifier` as the step-up action `core.identifier.change`.
 
 Pass `audit: createAccountAudit(accountLog)` to `createAccounts`, `createSessions` and
 `createPasskeys` to record sign-ins, sign-outs, password changes and passkeys in the account's

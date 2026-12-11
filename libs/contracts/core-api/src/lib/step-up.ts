@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { codeSent, passkeyResponse } from './identity';
+import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
 
 /**
@@ -129,6 +129,17 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'account',
     permission: null,
     request: { params: z.strictObject({}), body: null },
+  },
+  {
+    // Adding or changing the phone number or email (ADR 0087, ADR 0092): a
+    // SIM swap's usual first move is to change where the codes go.
+    action: 'core.identifier.change',
+    service: 'core',
+    method: 'PUT',
+    route: CORE_ME_ROUTES.identifier,
+    scope: 'account',
+    permission: null,
+    request: { params: z.strictObject({}), body: changeIdentifierRequest },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

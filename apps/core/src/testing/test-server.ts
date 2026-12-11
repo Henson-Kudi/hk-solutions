@@ -114,6 +114,8 @@ export const startTestServer = async (
     appName: 'HK',
     inviteLink: (token) => `https://app.example.com/invite#${token}`,
     recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
+    identifierChangeLink: (token) =>
+      `https://app.example.com/identifier-change#${token}`,
     // Stands in for WebAuthn: the real verifier is tested in its own lib.
     passkeyVerifier: createFakePasskeyVerifier(),
     stepUpSigningKey: stepUpKeys.privateJwk,

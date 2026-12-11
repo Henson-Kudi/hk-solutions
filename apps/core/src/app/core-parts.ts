@@ -59,6 +59,8 @@ export interface CoreSettings {
   inviteLink: (token: string) => string;
   /** The cancel link of a recovery notice, around its token (ADR 0090). */
   recoveryLink: (token: string) => string;
+  /** The cancel link of a phone number or email change, around its token (ADR 0092). */
+  identifierChangeLink: (token: string) => string;
   /** Checks passkey ceremonies, or null when passkeys are off (ADR 0085). */
   passkeyVerifier: PasskeyVerifier | null;
   /** The key core signs step-up tokens with (ADR 0086). A secret. */
@@ -98,6 +100,8 @@ export const settingsFrom = (
   // of web servers' logs and of the Referer header.
   inviteLink: (token) => `${config.INVITE_LINK_BASE}#${token}`,
   recoveryLink: (token) => `${config.RECOVERY_LINK_BASE}#${token}`,
+  identifierChangeLink: (token) =>
+    `${config.IDENTIFIER_CHANGE_LINK_BASE}#${token}`,
   // Off until the domain is set. The verifier refuses, at start, a domain
   // or origin that could not work or would be unsafe.
   passkeyVerifier:
@@ -189,6 +193,7 @@ export const createCoreParts = (
       appName: settings.appName,
       inviteLink: settings.inviteLink,
       recoveryLink: settings.recoveryLink,
+      identifierChangeLink: settings.identifierChangeLink,
       // Security alerts and undelivered recovery notices (ADR 0090).
       warn: (message, fields) => logger.warn(message, fields),
       passkeyVerifier: settings.passkeyVerifier,
