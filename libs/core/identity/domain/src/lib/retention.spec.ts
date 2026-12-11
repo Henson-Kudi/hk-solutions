@@ -1,3 +1,4 @@
+import { ACTION_STEP_UP_RULES } from './action-step-up';
 import { OTP_RULES } from './otp';
 import { IDENTITY_RETENTION } from './retention';
 import { SESSION_RULES } from './session';
@@ -9,6 +10,7 @@ describe('how long identity keeps what can no longer be used', () => {
     expect(IDENTITY_RETENTION).toEqual({
       codeSecondsAfterExpiry: DAY,
       passkeyChallengeSecondsAfterExpiry: DAY,
+      stepUpStartSecondsAfterExpiry: DAY,
       replacedPairSecondsAfterExpiry: 30 * DAY,
       endedSessionSeconds: 90 * DAY,
     });
@@ -19,6 +21,13 @@ describe('how long identity keeps what can no longer be used', () => {
     // expired, plus the margin.
     expect(
       OTP_RULES.ttlSeconds + IDENTITY_RETENTION.codeSecondsAfterExpiry,
+    ).toBeGreaterThan(OTP_RULES.resendWindowSeconds);
+  });
+
+  it('never deletes a step-up the limit on codes still counts (ADR 0086)', () => {
+    expect(
+      ACTION_STEP_UP_RULES.startTtlSeconds +
+        IDENTITY_RETENTION.stepUpStartSecondsAfterExpiry,
     ).toBeGreaterThan(OTP_RULES.resendWindowSeconds);
   });
 

@@ -5,6 +5,8 @@ import {
   addPasskeyRequest,
   renamePasskeyRequest,
   passwordCodeRequest,
+  startStepUpRequest,
+  verifyStepUpRequest,
   type ChangePasswordRequest,
   type CodeSent,
   type InviteAccepted,
@@ -18,14 +20,23 @@ import {
   type MySessions,
   type PasswordCodeRequest,
   type SessionsEnded,
+  type StartStepUpRequest,
+  type StepUpGranted,
+  type StepUpStarted,
+  type VerifyStepUpRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
 import {
   CurrentPrincipal,
   RequirePerson,
+  RequireStepUp,
   type PersonPrincipal,
 } from '@hk/platform/internal-auth';
-import { IdempotencyExempt, ZodValidationPipe } from '@hk/platform/nest';
+import {
+  Idempotent,
+  IdempotencyExempt,
+  ZodValidationPipe,
+} from '@hk/platform/nest';
 import {
   Body,
   Controller,
@@ -51,17 +62,20 @@ const SENDS_A_CODE =
   'a repeat sends at most another code, and core limits how often one is sent';
 const STARTS_A_CEREMONY =
   'a repeat makes another challenge, which expires unused in five minutes';
-const CHALLENGE_USED_UP =
-  'the challenge works once: a repeat is refused and adds nothing';
 const SAME_AGAIN =
   'doing it again changes nothing: the same name, or a passkey already gone';
 const INVITE_USED_UP =
   'a repeat is refused: the invite is taken up, and its link no longer works';
 const PROOF_USED_UP =
   'a repeat is refused: the current password or the code it gave no longer works';
+const STARTS_A_STEP_UP =
+  'a repeat starts another step-up, which expires unused in five minutes; at most five stay open, and codes sent are limited';
+const STEP_UP_USED_UP =
+  'a right answer uses the step-up up: a repeat is refused and signs nothing';
 
 const sessionIdParam = new ZodValidationPipe(z.uuid());
 const passkeyIdParam = new ZodValidationPipe(z.uuid());
+const stepUpIdParam = new ZodValidationPipe(z.uuid());
 
 /**
  * A person's own account (@hk/contracts/core-api, ADR 0081, ADR 0082):
@@ -191,6 +205,49 @@ export class MeController {
     };
   }
 
+  /**
+   * Starts a step-up for a sensitive action (ADR 0086): what it will do,
+   * in words to show, and how to prove it is you.
+   */
+  @Post(CORE_ME_ROUTES.stepUp)
+  @HttpCode(201)
+  @IdempotencyExempt(STARTS_A_STEP_UP)
+  startStepUp(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(startStepUpRequest)) input: StartStepUpRequest,
+  ): Promise<StepUpStarted> {
+    return this.core.stepUp.start({
+      userId: person.userId,
+      sessionId: person.sessionId,
+      action: input.action,
+      businessId: input.businessId ?? null,
+      idempotencyKey: input.idempotencyKey,
+      request: {
+        params: input.request.params,
+        query: input.request.query,
+        body: input.request.body ?? null,
+      },
+    }) as Promise<StepUpStarted>;
+  }
+
+  /** The proof: answered with a token for exactly the request started. */
+  @Post(CORE_ME_ROUTES.verifyStepUp)
+  @HttpCode(200)
+  @IdempotencyExempt(STEP_UP_USED_UP)
+  verifyStepUp(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Param('stepUpId', stepUpIdParam) stepUpId: string,
+    @Body(new ZodValidationPipe(verifyStepUpRequest))
+    input: VerifyStepUpRequest,
+  ): Promise<StepUpGranted> {
+    return this.core.stepUp.verify({
+      userId: person.userId,
+      sessionId: person.sessionId,
+      stepUpId,
+      proof: input,
+    });
+  }
+
   /** Starts adding a passkey (ADR 0085): the options for the device. */
   @Post(CORE_ME_ROUTES.passkeyRegistrationOptions)
   @HttpCode(200)
@@ -203,10 +260,14 @@ export class MeController {
     }) as Promise<PasskeyCeremony>;
   }
 
-  /** Adds the passkey the device made, once its answer checks out. */
+  /**
+   * Adds the passkey the device made, once its answer checks out. After a
+   * step-up (ADR 0086): a stolen session must not leave a way back in.
+   */
   @Post(CORE_ME_ROUTES.passkeys)
   @HttpCode(201)
-  @IdempotencyExempt(CHALLENGE_USED_UP)
+  @RequireStepUp('core.passkeys.add')
+  @Idempotent({ transactions: 'own' })
   addPasskey(
     @CurrentPrincipal() person: PersonPrincipal,
     @Body(new ZodValidationPipe(addPasskeyRequest)) input: AddPasskeyRequest,
@@ -246,12 +307,14 @@ export class MeController {
   }
 
   /**
-   * Removes a passkey. Sessions it started go on; the person can still sign
-   * in with a code, so they cannot lock themselves out this way.
+   * Removes a passkey, after a step-up (ADR 0086). Sessions it started go
+   * on; the person can still sign in with a code, so they cannot lock
+   * themselves out this way.
    */
   @Delete(CORE_ME_ROUTES.passkey)
   @HttpCode(204)
-  @IdempotencyExempt(SAME_AGAIN)
+  @RequireStepUp('core.passkeys.remove')
+  @Idempotent({ transactions: 'own' })
   async removePasskey(
     @CurrentPrincipal() person: PersonPrincipal,
     @Param('passkeyId', passkeyIdParam) passkeyId: string,

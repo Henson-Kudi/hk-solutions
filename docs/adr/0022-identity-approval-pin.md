@@ -1,6 +1,6 @@
 # ADR 0022: The approval PIN and step-up on a shared device
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0086 (the approval: it becomes a step-up)
 - **Date:** 2026-11-28
 - **Decided by:** Henson
 - **Relates to:** ADR 0002 (the universal runtime), ADR 0003 (tenancy and row-level security),

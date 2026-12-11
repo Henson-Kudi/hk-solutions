@@ -1,4 +1,7 @@
 export * from './lib/access';
+export * from './lib/action-step-up';
+export * from './lib/action-step-up-conformance';
+export * from './lib/action-step-up-messages';
 export * from './lib/access-audit';
 export * from './lib/access-conformance';
 export * from './lib/account-audit';

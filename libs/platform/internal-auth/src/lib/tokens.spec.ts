@@ -85,6 +85,7 @@ describe('internal tokens', () => {
       userId: USER,
       tenantId: TENANT,
       businessId: BUSINESS,
+      sessionId: SESSION,
       branchId: BRANCH,
       permissions: ['invoices:view', 'invoices:issue'],
     });
@@ -109,6 +110,7 @@ describe('internal tokens', () => {
       token_use: 'user',
       tid: TENANT,
       bid: BUSINESS,
+      sid: SESSION,
       perms: [],
       ...claims,
     })
@@ -140,6 +142,7 @@ describe('internal tokens', () => {
         tenantId: TENANT,
         businessId: BUSINESS,
         branchId: BRANCH,
+        sessionId: SESSION,
         permissions: ['invoices:view', 'invoices:issue'],
         issuer: 'gateway',
         tokenId: expect.any(String),
@@ -165,6 +168,7 @@ describe('internal tokens', () => {
         userId: USER,
         tenantId: TENANT,
         businessId: BUSINESS,
+        sessionId: SESSION,
         permissions: [],
       });
       expect(await verifier().verify(noBranch)).not.toHaveProperty('branchId');
@@ -200,6 +204,7 @@ describe('internal tokens', () => {
         userId: USER,
         tenantId: TENANT,
         businessId: BUSINESS,
+        sessionId: SESSION,
         permissions: [],
       });
       expect(await rejection(rotating.verify(oldToken))).toBe('ACCEPTED');
@@ -263,6 +268,7 @@ describe('internal tokens', () => {
         userId: USER,
         tenantId: TENANT,
         businessId: BUSINESS,
+        sessionId: SESSION,
         permissions: [],
       });
       expect(await rejection(verifier().verify(longLived))).toBe('lifetime');
@@ -468,6 +474,8 @@ describe('internal tokens', () => {
       ['a tenant that is not a UUID', { tid: 'tenant-1' }],
       ['no business', { bid: undefined }],
       ['a branch that is not a UUID', { brid: 'main' }],
+      ['no session (ADR 0086)', { sid: undefined }],
+      ['a session that is not a UUID', { sid: 'session-1' }],
       ['a subject that is not a UUID', { sub: 'henson' }],
       ['permissions that are not a list of strings', { perms: 'all' }],
       ['no token id', { jti: undefined }],

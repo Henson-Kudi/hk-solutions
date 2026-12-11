@@ -448,6 +448,7 @@ describeWithPostgres("a person's own account", () => {
         userId: newId(),
         tenantId: newId(),
         businessId: newId(),
+        sessionId: newId(),
         permissions: [],
       });
 

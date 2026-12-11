@@ -338,6 +338,7 @@ describeWithBoth("core's worker", () => {
         ).toEqual([
           'expired one-time codes',
           'expired passkey challenges',
+          'expired step-ups',
           'replaced token pairs',
           'signed-out sessions',
           'unused sessions',

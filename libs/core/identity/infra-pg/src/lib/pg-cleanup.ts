@@ -30,7 +30,11 @@ export interface IdentityCleanupOptions {
   database: Database;
   tables: Pick<
     IdentityTables,
-    'otpChallenges' | 'passkeyChallenges' | 'sessions' | 'sessionTokenPairs'
+    | 'otpChallenges'
+    | 'passkeyChallenges'
+    | 'sessions'
+    | 'sessionTokenPairs'
+    | 'stepUpStarts'
   >;
   /** Defaults to the system clock. */
   clock?: Clock;
@@ -48,7 +52,7 @@ const before = (now: Date, seconds: number): Date =>
 
 /**
  * The jobs that clear identity's tables of what can no longer be used:
- * expired codes and passkey challenges, replaced token pairs, and ended
+ * expired codes, passkey challenges and step-ups, replaced token pairs, and ended
  * sessions. How long each is kept is IDENTITY_RETENTION.
  *
  * Each call is one statement. Its inner query picks the batch and locks it,
@@ -59,8 +63,13 @@ export const createPgIdentityCleanup = (
   options: IdentityCleanupOptions,
 ): IdentityCleanupJob[] => {
   const { database } = options;
-  const { otpChallenges, passkeyChallenges, sessions, sessionTokenPairs } =
-    options.tables;
+  const {
+    otpChallenges,
+    passkeyChallenges,
+    sessions,
+    sessionTokenPairs,
+    stepUpStarts,
+  } = options.tables;
   const clock = options.clock ?? systemClock;
   const batchSize = options.batchSize ?? 1_000;
   const sessionBatchSize = options.sessionBatchSize ?? 100;
@@ -108,6 +117,29 @@ export const createPgIdentityCleanup = (
         .delete(passkeyChallenges)
         .where(inArray(passkeyChallenges.id, batch))
         .returning({ id: passkeyChallenges.id });
+      return deleted.length;
+    },
+  };
+
+  const expiredStepUps: IdentityCleanupJob = {
+    name: 'expired step-ups',
+    batchSize,
+    purge: async () => {
+      const cutoff = before(
+        clock.now(),
+        IDENTITY_RETENTION.stepUpStartSecondsAfterExpiry,
+      );
+      const batch = db
+        .select({ id: stepUpStarts.id })
+        .from(stepUpStarts)
+        .where(lte(stepUpStarts.expiresAt, cutoff))
+        .orderBy(asc(stepUpStarts.expiresAt), asc(stepUpStarts.id))
+        .limit(batchSize)
+        .for('update', { skipLocked: true });
+      const deleted = await db
+        .delete(stepUpStarts)
+        .where(inArray(stepUpStarts.id, batch))
+        .returning({ id: stepUpStarts.id });
       return deleted.length;
     },
   };
@@ -219,6 +251,7 @@ export const createPgIdentityCleanup = (
   return [
     expiredCodes,
     expiredPasskeyChallenges,
+    expiredStepUps,
     replacedPairs,
     signedOutSessions,
     unusedSessions,

@@ -188,4 +188,6 @@ export const WAIT_REFUSALS = [
   'IDENTITY_ACCOUNT_LOCKED',
   // An invite sent again too soon (ADR 0084).
   'IDENTITY_INVITE_RESEND_TOO_SOON',
+  // Too many wrong answers to step-ups (ADR 0086).
+  'IDENTITY_STEP_UP_LOCKED',
 ] as const;

@@ -3,6 +3,7 @@ import {
   NO_PASSWORD_ATTEMPTS,
   sameIdentifier,
   statusAfterVerification,
+  type Attempts,
   type Identifier,
   type OtpChallenge,
   type OtpPurpose,
@@ -12,6 +13,7 @@ import {
   type Session,
   type SessionRevokeReason,
   type SessionTokenPair,
+  type StepUpStart,
   type User,
   type UserIdentifier,
 } from '@hk/core/identity/domain';
@@ -29,7 +31,11 @@ import type {
   PasskeyVerifier,
   PasswordAttemptsRepository,
   PasswordHasher,
+  RequestFingerprint,
   SessionRepository,
+  StepUpLockoutRepository,
+  StepUpStartRepository,
+  StepUpTokenIssuer,
   TokenCodec,
   UserRepository,
 } from './ports';
@@ -549,6 +555,83 @@ export class InMemoryPasskeyChallengeRepository implements PasskeyChallengeRepos
   }
 }
 
+export class InMemoryStepUpStartRepository implements StepUpStartRepository {
+  private rows = new Map<string, StepUpStart>();
+
+  async create(start: StepUpStart): Promise<void> {
+    this.rows.set(start.id, { ...start });
+  }
+
+  async find(id: string): Promise<StepUpStart | null> {
+    const row = this.rows.get(id);
+    return row ? { ...row } : null;
+  }
+
+  async recordAnswer(id: string, answers: number): Promise<void> {
+    const row = this.rows.get(id);
+    if (row) this.rows.set(id, { ...row, answers });
+  }
+
+  async remove(id: string): Promise<boolean> {
+    return this.rows.delete(id);
+  }
+
+  async keepNewest(userId: string, keep: number): Promise<void> {
+    const own = [...this.rows.values()]
+      .filter((row) => row.userId === userId)
+      .sort((a, b) =>
+        a.createdAt === b.createdAt
+          ? a.id.localeCompare(b.id)
+          : a.createdAt.localeCompare(b.createdAt),
+      );
+    for (const row of own.slice(0, Math.max(0, own.length - keep))) {
+      this.rows.delete(row.id);
+    }
+  }
+
+  async codeStartsSince(userId: string, since: string): Promise<number> {
+    return [...this.rows.values()].filter(
+      (row) =>
+        row.userId === userId &&
+        row.codeHash !== null &&
+        row.createdAt >= since,
+    ).length;
+  }
+
+  snapshot(): Map<string, StepUpStart> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, StepUpStart>): void {
+    this.rows = new Map(snapshot);
+  }
+
+  /** FOR TESTS: every start waiting. */
+  all(): StepUpStart[] {
+    return [...this.rows.values()].map((row) => ({ ...row }));
+  }
+}
+
+export class InMemoryStepUpLockoutRepository implements StepUpLockoutRepository {
+  private rows = new Map<string, Attempts>();
+
+  async read(userId: string): Promise<Attempts> {
+    return { ...(this.rows.get(userId) ?? NO_PASSWORD_ATTEMPTS) };
+  }
+
+  async save(userId: string, attempts: Attempts): Promise<void> {
+    this.rows.set(userId, { ...attempts });
+  }
+
+  snapshot(): Map<string, Attempts> {
+    return new Map(this.rows);
+  }
+
+  restore(snapshot: Map<string, Attempts>): void {
+    this.rows = new Map(snapshot);
+  }
+}
+
 export interface InMemoryIdentityStore {
   users: InMemoryUserRepository;
   otps: InMemoryOtpRepository;
@@ -556,6 +639,8 @@ export interface InMemoryIdentityStore {
   passwordAttempts: InMemoryPasswordAttemptsRepository;
   passkeys: InMemoryPasskeyRepository;
   passkeyChallenges: InMemoryPasskeyChallengeRepository;
+  stepUpStarts: InMemoryStepUpStartRepository;
+  stepUpLockouts: InMemoryStepUpLockoutRepository;
   unitOfWork: IdentityUnitOfWork;
 }
 
@@ -575,6 +660,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
   const passwordAttempts = new InMemoryPasswordAttemptsRepository();
   const passkeys = new InMemoryPasskeyRepository();
   const passkeyChallenges = new InMemoryPasskeyChallengeRepository();
+  const stepUpStarts = new InMemoryStepUpStartRepository();
+  const stepUpLockouts = new InMemoryStepUpLockoutRepository();
   let depth = 0;
   const unitOfWork: IdentityUnitOfWork = {
     run: async (action) => {
@@ -587,6 +674,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         passwordAttempts: passwordAttempts.snapshot(),
         passkeys: passkeys.snapshot(),
         passkeyChallenges: passkeyChallenges.snapshot(),
+        stepUpStarts: stepUpStarts.snapshot(),
+        stepUpLockouts: stepUpLockouts.snapshot(),
       };
       depth += 1;
       try {
@@ -598,6 +687,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
         passwordAttempts.restore(before.passwordAttempts);
         passkeys.restore(before.passkeys);
         passkeyChallenges.restore(before.passkeyChallenges);
+        stepUpStarts.restore(before.stepUpStarts);
+        stepUpLockouts.restore(before.stepUpLockouts);
         throw error;
       } finally {
         depth -= 1;
@@ -611,6 +702,8 @@ export const createInMemoryIdentityStore = (): InMemoryIdentityStore => {
     passwordAttempts,
     passkeys,
     passkeyChallenges,
+    stepUpStarts,
+    stepUpLockouts,
     unitOfWork,
   };
 };
@@ -833,7 +926,7 @@ export const createFakePasskeyVerifier = (): PasskeyVerifier & {
         backedUp: sent.backedUp,
       };
     },
-    authenticationOptions: async () => {
+    authenticationOptions: async (input) => {
       const challenge = nextChallenge();
       return {
         challenge,
@@ -841,6 +934,13 @@ export const createFakePasskeyVerifier = (): PasskeyVerifier & {
           challenge,
           rpId: FAKE_PASSKEY_SITE.rpId,
           userVerification: 'required',
+          ...(input?.allow === undefined
+            ? {}
+            : {
+                allowCredentials: input.allow.map((passkey) => ({
+                  id: passkey.credentialId,
+                })),
+              }),
         },
       };
     },
@@ -882,4 +982,19 @@ export const createRecordingAccountAudit = (): AccountAudit & {
       events.push({ ...event, userId });
     },
   };
+};
+
+/**
+ * Step-up's signing and fingerprint, FOR TESTS that assemble core but do not
+ * test step-up (ADR 0086). The token is not signed: no route would take it.
+ */
+export const testStepUpSigning = {
+  tokens: {
+    issue: async () => ({
+      token: 'unsigned-test-step-up-token',
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    }),
+  } satisfies StepUpTokenIssuer,
+  fingerprint: ((operation, request) =>
+    JSON.stringify([operation, request])) satisfies RequestFingerprint,
 };

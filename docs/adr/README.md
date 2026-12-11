@@ -26,7 +26,7 @@ these before proposing a change to how the repo is structured.
 | [0019](./0019-phone-number-validation.md)                                   | Phone numbers are checked against their country's numbering              | Accepted                  |
 | [0020](./0020-identity-access.md)                                           | Access: roles, memberships and choosing a business                       | Accepted                  |
 | [0021](./0021-identity-invites.md)                                          | Invites                                                                  | Accepted                  |
-| [0022](./0022-identity-approval-pin.md)                                     | The approval PIN and step-up on a shared device                          | Accepted                  |
+| [0022](./0022-identity-approval-pin.md)                                     | The approval PIN and step-up on a shared device                          | Partly superseded by 0086 |
 | [0023](./0023-account-audit-trail.md)                                       | An audit trail for accounts                                              | Accepted                  |
 | [0024](./0024-tenancy-accounts-and-businesses.md)                           | Tenancy: accounts and businesses                                         | Accepted                  |
 | [0025](./0025-tenancy-branches-and-warehouses.md)                           | Tenancy: branches and the register of warehouses                         | Accepted                  |
@@ -90,6 +90,7 @@ these before proposing a change to how the repo is structured.
 | [0083](./0083-email-over-smtp-and-mailpit.md)                               | Email over SMTP, and Mailpit locally                                     | Accepted                  |
 | [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                  |
 | [0085](./0085-passkeys-over-http.md)                                        | Passkeys over HTTP, off until a domain is set                            | Accepted                  |
+| [0086](./0086-step-up-for-sensitive-actions.md)                             | Step-up for sensitive actions                                            | Accepted                  |
 | [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Proposed                  |
 
 ## Adding one

@@ -13,14 +13,20 @@ import { CoreAppModule, type CoreAppParts } from './app.module';
  */
 export const setupCoreApp = (
   app: INestApplication,
-  parts: Pick<CoreAppParts, 'logger' | 'metrics' | 'verifier'>,
+  parts: Pick<CoreAppParts, 'logger' | 'metrics' | 'verifier' | 'stepUp'>,
 ): void => {
   setupHttpApp(app, {
     logger: parts.logger,
     metrics: createHttpServerMetrics(parts.metrics),
   });
   // After the request id, so that a refused token is logged with it.
-  app.use(internalAuth({ verifier: parts.verifier, logger: parts.logger }));
+  app.use(
+    internalAuth({
+      verifier: parts.verifier,
+      logger: parts.logger,
+      stepUp: parts.stepUp,
+    }),
+  );
 };
 
 /** Core's HTTP server, not yet listening. */

@@ -101,6 +101,8 @@ export interface UserTokenInput {
   tenantId: string;
   businessId: string;
   branchId?: string;
+  /** The session the request was made in (ADR 0086). */
+  sessionId: string;
   permissions: readonly string[];
 }
 
@@ -179,6 +181,7 @@ export const createTokenSigner = (options: TokenSignerOptions): TokenSigner => {
         tid: input.tenantId,
         bid: input.businessId,
         ...(input.branchId === undefined ? {} : { brid: input.branchId }),
+        sid: input.sessionId,
         perms: [...input.permissions],
       }),
     personToken: (input) =>
@@ -344,12 +347,14 @@ export const createTokenVerifier = (
       const tenantId = payload['tid'];
       const businessId = payload['bid'];
       const branchId = payload['brid'];
+      const sessionId = payload['sid'];
       const permissions = payload['perms'];
       if (
         !isUuid(subject) ||
         !isUuid(tenantId) ||
         !isUuid(businessId) ||
         (branchId !== undefined && !isUuid(branchId)) ||
+        !isUuid(sessionId) ||
         !isStringArray(permissions)
       ) {
         throw new TokenError('claims');
@@ -360,6 +365,7 @@ export const createTokenVerifier = (
         tenantId,
         businessId,
         ...(branchId === undefined ? {} : { branchId }),
+        sessionId,
         permissions: Object.freeze([...permissions]),
         issuer,
         tokenId,

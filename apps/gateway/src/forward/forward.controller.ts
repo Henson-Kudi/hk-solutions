@@ -161,6 +161,8 @@ export class ForwardController {
           userId: admitted.userId,
           tenantId: admitted.tenantId,
           businessId: admitted.businessId,
+          // A step-up token is bound to the session (ADR 0086).
+          sessionId: admitted.sessionId,
           ...(admitted.branchId === null
             ? {}
             : { branchId: admitted.branchId }),
