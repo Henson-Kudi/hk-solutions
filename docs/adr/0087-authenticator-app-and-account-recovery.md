@@ -2,8 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-11
-- **Decided by:** Henson (the recovery tiers and the factor order, on 2026-12-11; the rest is
-  proposed here)
+- **Decided by:** Henson (the recovery tiers and the factor order; then the three open points and
+  clearing lost passkeys in recovery, all on 2026-12-11)
 - **Relates to:** ADR 0016 (accounts, codes, password reset), ADR 0017 (sessions and the lockout),
   ADR 0018 and ADR 0085 (passkeys), ADR 0023 (the account's audit trail), ADR 0081 (a person's own
   account, codes-only accounts), ADR 0086 (step-up)
@@ -92,19 +92,25 @@ usual first move is to change where codes go.
 They sign in with what they still have: another passkey, the app, or a backup code. Then they
 replace what was lost, with step-up.
 
-### Tier 2: lost every second factor — wait, and everyone is told
+### Tier 2: lost every strong factor — wait, and everyone is told
 
-For a person who has an authenticator, has lost it and their backup codes, and has no passkey,
-but still has a verified phone number or email:
+For a person who can no longer prove it is them with a strong factor, but still has a verified
+phone number or email. That is someone who has lost their authenticator and backup codes and has
+no passkey left, **or someone whose passkeys are all lost**, with or without an authenticator.
+The second matters because step-up asks a person with a passkey for a passkey (ADR 0086): without
+this, someone whose only passkey was on a lost phone could not remove it.
 
 1. They start a recovery at `/auth/recovery` with a code sent to that phone number or email.
 2. A **waiting period** starts: 72 hours, or seven days when they own a business that is open.
 3. Every verified phone number and email, and every live session, is told at once, and can cancel
    it with one tap. Signing in with a passkey, the app or a backup code also cancels it: the person
    evidently has their factors.
-4. After the wait, a fresh code to the same phone number or email completes it. The authenticator
-   and backup codes are removed, every session ends, sign-in lockouts are lifted, and the person
-   signs in and sets up again. Their passkeys are kept, and listed for them to check.
+4. After the wait, a fresh code to the same phone number or email completes it. The authenticator,
+   the backup codes **and every passkey** are removed, every session ends, sign-in lockouts are
+   lifted, and the person signs in and sets up again. Each passkey removed is named in the
+   message that confirms it, so the person can also remove it from the device or password
+   manager that held it. A passkey still at hand is added back in a minute; one left on a stolen
+   phone must not outlive the recovery (Henson, 2026-12-11).
 
 The delay is the protection: an attacker with the mailbox still has to get past the real person
 noticing. One recovery can be open per person; a cancelled one cannot be restarted for 24 hours.
@@ -160,10 +166,12 @@ raises an extra one.
 - ADR 0086's first list of step-up actions grows by the account-security actions above.
 - Tier 3 waits for HK's staff console; the break-glass command comes first.
 
-## Open for Henson
+## Decided on the open points (Henson, 2026-12-11)
 
-1. **Should the authenticator be required** for business owners, and for anyone holding sensitive
-   permissions? Proposed: encouraged at first; required for owners of a business that is open,
-   thirty days after this ships, with a reminder at each sign-in until then.
-2. **The waiting periods:** 72 hours, and seven days for owners — or other values?
-3. **The seven days** in which a new phone number or email cannot start a recovery.
+1. **The authenticator is required for owners of a business that is open,** thirty days after it
+   ships. Until then it is encouraged, with a reminder at each sign-in. For everyone else it stays
+   optional. Whether to require it for other sensitive permissions is decided with those
+   permissions.
+2. **The waiting periods** are 72 hours, and seven days for the owner of a business that is open.
+3. **A new phone number or email cannot start a recovery for seven days** after the change.
+4. **Recovery clears lost passkeys too** (tier 2 above).
