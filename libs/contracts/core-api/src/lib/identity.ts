@@ -223,9 +223,14 @@ export type SessionTokens = z.infer<typeof sessionTokens>;
  * What a sign-in answers (ADR 0088): a session, or, for a person with an
  * authenticator, the second step to take at /auth/sign-in/second-step
  * before `expiresAt`. The token works once and is a secret.
+ *
+ * `setup_required` is a session too, for someone who must have a passkey
+ * or the authenticator app and has neither (ADR 0094): until one is set
+ * up, it may only set one up or sign out.
  */
 export const signInResult = z.discriminatedUnion('outcome', [
   sessionTokens.extend({ outcome: z.literal('signed_in') }),
+  sessionTokens.extend({ outcome: z.literal('setup_required') }),
   z.object({
     outcome: z.literal('second_step'),
     secondStep: z.object({

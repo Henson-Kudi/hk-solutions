@@ -30,6 +30,7 @@ import {
   createFixedEntitlements,
   createInMemoryAccessStore,
   createRecordingAccessAudit,
+  createRecordingMemberSessions,
   type InMemoryAccessStore,
 } from './in-memory-access';
 import {
@@ -462,6 +463,7 @@ describe('invites', () => {
       directory: store.directory,
       unitOfWork: store.unitOfWork,
       entitlements,
+      memberSessions: createRecordingMemberSessions(),
       audit,
       clock,
       newId,

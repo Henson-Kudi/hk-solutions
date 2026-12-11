@@ -24,6 +24,7 @@ import {
   type Accounts,
   type IdentifierChanges,
   type Recovery,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -288,6 +289,7 @@ describeWithPostgres(
         );
         const backupCodes = new PgBackupCodeRepository(schema.tables);
         const authenticators = createAuthenticators({
+          strongFactors: createFixedStrongFactors(),
           users,
           authenticators: authenticatorRepository,
           backupCodes,
@@ -320,6 +322,7 @@ describeWithPostgres(
         const tokenCodec = createNodeTokenCodec();
         accounts = createAccounts({ ...shared, authenticators: null });
         const sessions = createSessions({
+          strongFactors: createFixedStrongFactors(),
           ...shared,
           tokenCodec,
           pendingSignIns: new PgPendingSignInRepository(schema.tables),

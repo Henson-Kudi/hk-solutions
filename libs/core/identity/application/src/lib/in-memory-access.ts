@@ -25,6 +25,7 @@ import type {
   InvitePointer,
   InviteRepository,
   InviteTokenDirectory,
+  MemberSessions,
   MembershipDirectory,
   MembershipRepository,
   PinRepository,
@@ -234,6 +235,13 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
         state.directory
           .filter((item) => item.userId === userId && item.active)
           .sort((a, b) => (a.businessId < b.businessId ? -1 : 1)),
+      );
+    },
+    requiresStrongFactor: async (userId) => {
+      inSystem('directory.requiresStrongFactor');
+      return state.directory.some(
+        (item) =>
+          item.userId === userId && item.active && item.strongFactorRequired,
       );
     },
   };
@@ -458,6 +466,39 @@ export const createRecordingAccessAudit = (): AccessAudit & {
     events,
     record: async (scope, event) => {
       events.push({ ...event, scope });
+    },
+  };
+};
+
+/**
+ * MemberSessions that remembers whom it was asked to sign out (ADR 0094),
+ * for tests. `endWhereNoStrongFactor` asks `lacking` who has neither a
+ * passkey nor the authenticator: nobody, unless a test says otherwise.
+ */
+export const createRecordingMemberSessions = (
+  lacking: (userId: string) => boolean = () => false,
+): MemberSessions & {
+  ended: {
+    userId: string;
+    reason: 'role_changed' | 'strong_factor_required';
+  }[];
+} => {
+  const ended: {
+    userId: string;
+    reason: 'role_changed' | 'strong_factor_required';
+  }[] = [];
+  return {
+    ended,
+    endAll: async (userIds) => {
+      for (const userId of userIds)
+        ended.push({ userId, reason: 'role_changed' });
+    },
+    endWhereNoStrongFactor: async (userIds) => {
+      for (const userId of userIds) {
+        if (lacking(userId)) {
+          ended.push({ userId, reason: 'strong_factor_required' });
+        }
+      }
     },
   };
 };

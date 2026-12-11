@@ -51,6 +51,7 @@ const roleOf = (n: number, overrides: Partial<Role> = {}): Role => ({
   key: null,
   name: `Role ${n}`,
   permissions: ['accounts:view', 'invoices:view'],
+  requiresStrongFactor: false,
   version: 1,
   ...overrides,
 });
@@ -108,6 +109,35 @@ export const roleRepositoryConformance: readonly AccessCase[] = [
         expectEqual(await roles.findByKey('manager'), manager, 'by key');
         expectEqual(await roles.findByKey('cashier'), null, 'a key not there');
         expectEqual(await roles.findById(id(404)), null, 'an unknown id');
+      });
+    },
+  },
+  {
+    name: 'a role keeps its mark, whether it requires a passkey or the authenticator (ADR 0094)',
+    run: async ({ roles, unitOfWork }) => {
+      const marked = roleOf(1, { requiresStrongFactor: true });
+      await unitOfWork.tenant(A, () => roles.create(marked));
+      const unmarked = await unitOfWork.tenant(A, async () =>
+        roles.update({ ...marked, requiresStrongFactor: false }),
+      );
+      expectEqual(unmarked.requiresStrongFactor, false, 'after the update');
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          (await roles.findById(marked.id))?.requiresStrongFactor,
+          false,
+          'read back',
+        );
+      });
+      await unitOfWork.tenant(A, () =>
+        roles.update({ ...unmarked, requiresStrongFactor: true }),
+      );
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          (await roles.list()).find((role) => role.id === marked.id)
+            ?.requiresStrongFactor,
+          true,
+          'marked again, in the list',
+        );
       });
     },
   },
@@ -450,7 +480,8 @@ const entry = (
   userId: string,
   scope: BusinessScope,
   active = true,
-): DirectoryEntry => ({ userId, ...scope, active });
+  strongFactorRequired = false,
+): DirectoryEntry => ({ userId, ...scope, active, strongFactorRequired });
 
 export const membershipDirectoryConformance: readonly AccessCase[] = [
   {
@@ -509,6 +540,35 @@ export const membershipDirectoryConformance: readonly AccessCase[] = [
         );
         expectEqual(await directory.listActive(id(404)), [], 'a stranger');
       });
+    },
+  },
+  {
+    name: 'a person requires a strong factor while an active line of theirs says so, in any business (ADR 0094)',
+    run: async ({ directory, unitOfWork }) => {
+      const requires = (userId: string) =>
+        unitOfWork.system(() => directory.requiresStrongFactor(userId));
+      await unitOfWork.tenant(A, () => directory.set(entry(USER_1, A)));
+      expectEqual(await requires(USER_1), false, 'an unmarked role');
+      // Marked, but suspended: it does not count.
+      await unitOfWork.tenant(C, () =>
+        directory.set(entry(USER_1, C, false, true)),
+      );
+      expectEqual(await requires(USER_1), false, 'a marked role, inactive');
+      await unitOfWork.tenant(B, () =>
+        directory.set(entry(USER_1, B, true, true)),
+      );
+      expectEqual(await requires(USER_1), true, 'a marked role, active');
+      expectEqual(await requires(USER_2), false, 'someone else');
+      await unitOfWork.tenant(B, () =>
+        directory.set(entry(USER_1, B, true, false)),
+      );
+      expectEqual(await requires(USER_1), false, 'the mark taken off');
+      expectEqual(
+        (await unitOfWork.system(() => directory.find(USER_1, C.businessId)))
+          ?.strongFactorRequired,
+        true,
+        'the mark is kept on the line',
+      );
     },
   },
   {

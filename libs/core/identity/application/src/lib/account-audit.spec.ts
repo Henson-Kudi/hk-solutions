@@ -26,6 +26,7 @@ import {
   insecureTestPasswordHasher,
   tokensOf,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import { createPasskeys, type Passkeys } from './passkeys';
 import type { AccountAudit } from './ports';
@@ -136,8 +137,12 @@ describe('the trail of an account', () => {
     };
     return {
       accounts: createAccounts(shared),
-      sessions: createSessions(shared),
+      sessions: createSessions({
+        ...shared,
+        strongFactors: createFixedStrongFactors(),
+      }),
       passkeys: createPasskeys({
+        strongFactors: createFixedStrongFactors(),
         ...shared,
         passkeys: store.passkeys,
         passkeyChallenges: store.passkeyChallenges,

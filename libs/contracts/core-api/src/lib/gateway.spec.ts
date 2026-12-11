@@ -125,6 +125,7 @@ describe('whose session is this?', () => {
       method: 'otp',
       signedInAt: '2026-12-04T09:00:00.000Z',
       accessExpiresAt: '2026-12-04T09:15:00.000Z',
+      setupOnly: false,
     };
 
     expect(authenticatedSession.parse(answer)).toEqual(answer);
@@ -144,6 +145,7 @@ describe('an answer of core', () => {
     method: 'password',
     signedInAt: '2026-12-04T09:00:00.000Z',
     accessExpiresAt: '2026-12-04T09:15:00.000Z',
+    setupOnly: true,
   };
   const admitted = {
     userId: USER,

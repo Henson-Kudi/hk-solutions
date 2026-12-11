@@ -23,6 +23,7 @@ import {
   testSecretBox,
   tokensOf,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import { createRecovery, type Recovery } from './recovery';
 import { recoveryConformance } from './recovery-conformance';
@@ -135,6 +136,7 @@ describe('tier 2 recovery (ADR 0087, ADR 0090)', () => {
     alerts = createRecordingSecurityAlerts();
     ownership = createFakeBusinessOwnership();
     authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,
@@ -169,6 +171,7 @@ describe('tier 2 recovery (ADR 0087, ADR 0090)', () => {
     accounts = createAccounts({ ...shared, authenticators: null });
     // Sign-in in one step: these tests are about recovery, not sign-in.
     sessions = createSessions({
+      strongFactors: createFixedStrongFactors(),
       ...shared,
       tokenCodec,
       pendingSignIns: store.pendingSignIns,

@@ -3,6 +3,7 @@ import {
   IDENTITY_ERRORS,
   grantedBy,
   isOwnerRole,
+  roleRequiresStrongFactor,
   permissionsBeyond,
   permissionsHeld,
   type Membership,
@@ -146,13 +147,20 @@ export const createAccessCore = (options: AccessCoreOptions): AccessCore => {
     }
   };
 
-  const setDirectory: AccessCore['setDirectory'] = (scope, membership) =>
-    directory.set({
+  const setDirectory: AccessCore['setDirectory'] = async (
+    scope,
+    membership,
+  ) => {
+    // A role that has gone requires nothing: its holder is refused anyway.
+    const role = await roles.findById(membership.roleId);
+    await directory.set({
       userId: membership.userId,
       tenantId: scope.tenantId,
       businessId: scope.businessId,
       active: membership.status === 'active',
+      strongFactorRequired: role !== null && roleRequiresStrongFactor(role),
     });
+  };
 
   const assignableRole: AccessCore['assignableRole'] = async (
     roleId,

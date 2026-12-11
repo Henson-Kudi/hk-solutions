@@ -13,4 +13,5 @@ export * from './lib/pin';
 export * from './lib/recovery';
 export * from './lib/retention';
 export * from './lib/session';
+export * from './lib/strong-factor';
 export * from './lib/user';

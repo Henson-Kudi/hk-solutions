@@ -22,6 +22,7 @@ import {
   createTestTokenCodec,
   insecureTestPasswordHasher,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import {
   PASSKEY_USE_CASES,
@@ -53,6 +54,8 @@ const codeOf = async (action: () => Promise<unknown>): Promise<string> =>
   (await failure(action)).code;
 
 describe('passkeys', () => {
+  /** Who must keep a passkey or the authenticator (ADR 0094). */
+  let required: Set<string>;
   let store: InMemoryIdentityStore;
   let clock: FixedClock;
   let verifier: ReturnType<typeof createFakePasskeyVerifier>;
@@ -109,7 +112,12 @@ describe('passkeys', () => {
     verifier = createFakePasskeyVerifier();
     newId = sequentialIds(5);
     const tokenCodec = createTestTokenCodec();
+    required = new Set();
     passkeys = createPasskeys({
+      strongFactors: createFixedStrongFactors(
+        { required },
+        { passkeys: store.passkeys, authenticators: store.authenticators },
+      ),
       users: store.users,
       sessions: store.sessions,
       passkeys: store.passkeys,
@@ -124,6 +132,7 @@ describe('passkeys', () => {
       },
     });
     sessions = createSessions({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       otps: store.otps,
       sessions: store.sessions,
@@ -753,6 +762,39 @@ describe('passkeys', () => {
       expect((await passkeys.listPasskeys({ userId }))[0]?.name).toBe(
         'Work laptop',
       );
+    });
+
+    it('keeps the last passkey of someone who must have one (ADR 0094)', async () => {
+      const userId = await user();
+      const { id: first } = await register(
+        userId,
+        new FakePasskeyDevice('k-1'),
+      );
+      const { id: second } = await register(
+        userId,
+        new FakePasskeyDevice('k-2'),
+      );
+      required.add(userId);
+
+      await passkeys.removePasskey({ userId, passkeyId: first });
+      expect(
+        await codeOf(() =>
+          passkeys.removePasskey({ userId, passkeyId: second }),
+        ),
+      ).toBe(IDENTITY_ERRORS.STRONG_FACTOR_LAST);
+      expect(
+        (await passkeys.listPasskeys({ userId })).map((p) => p.id),
+      ).toEqual([second]);
+      // Someone else's passkey is still just not found.
+      expect(
+        await codeOf(() =>
+          passkeys.removePasskey({ userId, passkeyId: 'not-theirs' }),
+        ),
+      ).toBe(IDENTITY_ERRORS.PASSKEY_NOT_FOUND);
+      // With the requirement gone, it can go.
+      required.delete(userId);
+      await passkeys.removePasskey({ userId, passkeyId: second });
+      expect(await passkeys.listPasskeys({ userId })).toEqual([]);
     });
 
     it('removes a person’s own passkey, which then no longer signs in', async () => {

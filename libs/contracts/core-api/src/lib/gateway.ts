@@ -74,6 +74,11 @@ export const authenticatedSession = z.object({
   signedInAt: z.string(),
   /** ISO 8601. The gateway may keep the answer no longer than this. */
   accessExpiresAt: z.string(),
+  /**
+   * The person must set up a passkey or the authenticator app first: the
+   * session may do nothing else, but sign out (ADR 0094).
+   */
+  setupOnly: z.boolean(),
 });
 export type AuthenticatedSession = z.infer<typeof authenticatedSession>;
 

@@ -50,6 +50,7 @@ import {
   createPasskeys,
   createRecovery,
   createSessions,
+  createStrongFactors,
   coreStepUpSummaries,
   type AccessService,
   type ActionStepUp,
@@ -313,6 +314,25 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   };
   const authenticatorRows = new PgAuthenticatorRepository(tables);
   const backupCodeRows = new PgBackupCodeRepository(tables);
+  const passkeyRows = new PgPasskeyRepository(tables);
+  const accessUnitOfWork = createPgAccessUnitOfWork(database);
+  const membershipDirectory = new PgMembershipDirectory(tables);
+  // Who must have a passkey or the authenticator, and whether they do
+  // (ADR 0094): asked at sign-in and on every request, and the sign-outs
+  // a change of role brings.
+  const strongFactors = createStrongFactors({
+    unitOfWork: identityParts.unitOfWork,
+    accessUnitOfWork,
+    directory: membershipDirectory,
+    passkeys: passkeyRows,
+    authenticators: authenticatorRows,
+    sessions: identityParts.sessions,
+    clock,
+    onFailure: (fields) =>
+      options.identity.warn('sessions not ended after a change of role', {
+        ...fields,
+      }),
+  });
   // Before accounts and sessions: a person with one signs in, and resets
   // their password, in two steps (ADR 0087, ADR 0088).
   const authenticators = createAuthenticators({
@@ -322,6 +342,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     totp: createTotpEngine(),
     secretBox: options.identity.authenticatorSecrets,
     makeBackupCode: secureBackupCodeMaker,
+    strongFactors,
   });
   const accounts = createAccounts({ ...identityParts, authenticators });
   const tokenCodec = createNodeTokenCodec();
@@ -346,9 +367,9 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     pendingSignIns: new PgPendingSignInRepository(tables),
     authenticators,
     afterStrongSignIn,
+    strongFactors,
   });
   const { passkeyVerifier } = options.identity;
-  const passkeyRows = new PgPasskeyRepository(tables);
   const passkeys = passkeyVerifier
     ? createPasskeys({
         ...identityParts,
@@ -357,23 +378,26 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
         verifier: passkeyVerifier,
         tokenCodec,
         afterStrongSignIn,
+        strongFactors,
       })
     : null;
   const memberships = new PgMembershipRepository(tables);
-  const accessUnitOfWork = createPgAccessUnitOfWork(database);
   const accessParts = {
     // Roles, memberships and invites: the business's trail.
     audit: createAccessAudit(businessTrail),
     users,
     roles: new PgRoleRepository(tables),
     memberships,
-    directory: new PgMembershipDirectory(tables),
+    directory: membershipDirectory,
     unitOfWork: accessUnitOfWork,
     entitlements,
     clock,
     newId,
   };
-  const access = createAccess(accessParts);
+  const access = createAccess({
+    ...accessParts,
+    memberSessions: strongFactors,
+  });
 
   const stepUp = createActionStepUp({
     ...identityParts,

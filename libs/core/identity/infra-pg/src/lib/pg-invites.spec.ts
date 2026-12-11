@@ -26,6 +26,7 @@ import {
   type BusinessScope,
   type InviteStorageSubject,
   type InvitesService,
+  createRecordingMemberSessions,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS, type Identifier } from '@hk/core/identity/domain';
 import {
@@ -440,7 +441,10 @@ describeWithPostgres('invites on PostgreSQL', () => {
       clock = new FixedClock(START);
       sms = createFakeSmsSender(clock);
       phones = 0;
-      access = createAccess(accessStorage());
+      access = createAccess({
+        ...accessStorage(),
+        memberSessions: createRecordingMemberSessions(),
+      });
       invites = makeInvites();
       owner = await person('Ada Owner');
       await access.provisionBusiness({ scope: SHOP, ownerUserId: owner });

@@ -54,11 +54,13 @@ const local = (port: number, path: string): string =>
 
 /**
  * The tokens of a one-step sign-in. No one here has an authenticator app, so
- * a sign-in that asks for a second step is a failure (ADR 0088).
+ * a sign-in that asks for a second step is a failure (ADR 0088). An owner
+ * with no passkey signs in to a setup-only session (ADR 0094): a session
+ * all the same.
  */
 const oneStepTokens = (body: unknown) => {
   const result = signInResult.parse(body);
-  if (result.outcome !== 'signed_in') {
+  if (result.outcome === 'second_step') {
     throw new Error('expected a one-step sign-in');
   }
   return result;

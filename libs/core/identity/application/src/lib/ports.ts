@@ -470,6 +470,11 @@ export interface DirectoryEntry {
   businessId: string;
   /** True while the membership is active. */
   active: boolean;
+  /**
+   * The membership's role requires a passkey or the authenticator app
+   * (ADR 0094): the owner role, or a role marked so.
+   */
+  strongFactorRequired: boolean;
 }
 
 /**
@@ -490,6 +495,27 @@ export interface MembershipDirectory {
   find(userId: string, businessId: string): Promise<DirectoryEntry | null>;
   /** The businesses the person may enter now. */
   listActive(userId: string): Promise<DirectoryEntry[]>;
+  /**
+   * Does the person hold, in any business, an active membership whose role
+   * requires a passkey or the authenticator app (ADR 0094)?
+   */
+  requiresStrongFactor(userId: string): Promise<boolean>;
+}
+
+/**
+ * Ends people's sessions after a change to access (ADR 0094). Called once
+ * the change has committed, in another unit of work: sessions are the
+ * person's, not the business's. Never throws: a failure is reported, and
+ * the rule is asked again on every request anyway.
+ */
+export interface MemberSessions {
+  /** Ends every session of these people: their role changed. */
+  endAll(userIds: readonly string[]): Promise<void>;
+  /**
+   * Ends every session of those of these people who have neither a
+   * passkey nor the authenticator app: a role they hold was just marked.
+   */
+  endWhereNoStrongFactor(userIds: readonly string[]): Promise<void>;
 }
 
 /** Which products a business has. Answered by core/entitlements when it exists. */

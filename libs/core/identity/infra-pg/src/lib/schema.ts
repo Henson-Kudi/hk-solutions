@@ -205,7 +205,7 @@ export const identityTables = (schema: PgSchema) => {
       ),
       check(
         'sessions_revoke_reason',
-        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered', 'identifier_change_cancelled')`,
+        sql`${table.revokeReason} is null or ${table.revokeReason} in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered', 'identifier_change_cancelled', 'role_changed', 'strong_factor_required')`,
       ),
       check(
         'sessions_revoked_with_reason',

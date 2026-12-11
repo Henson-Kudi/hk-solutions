@@ -17,6 +17,7 @@ import {
   type AccessService,
   type AccessStorageSubject,
   type BusinessScope,
+  createRecordingMemberSessions,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -386,6 +387,7 @@ describeWithPostgres('access on PostgreSQL', () => {
     const make = (audit?: Parameters<typeof createAccess>[0]['audit']) =>
       createAccess({
         users,
+        memberSessions: createRecordingMemberSessions(),
         ...storage,
         entitlements: createFixedEntitlements(['sales', 'pos', 'inventory']),
         audit,

@@ -15,6 +15,7 @@ import {
   createTestTotpEngine,
   testSecretBox,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 
 // Every name and phone number in this file is invented.
@@ -42,6 +43,8 @@ describe('the authenticator app and backup codes (ADR 0087)', () => {
   let otpCodec: ReturnType<typeof createTestOtpCodec>;
   let authenticators: Authenticators;
   let userId: string;
+  /** Who must keep a passkey or the authenticator (ADR 0094). */
+  let required: Set<string>;
 
   /** What the app shows now, for the secret it was given. */
   const appCode = (secret: string): string => totp.codeAt(secret, clock.now());
@@ -64,7 +67,12 @@ describe('the authenticator app and backup codes (ADR 0087)', () => {
     audit = createRecordingAccountAudit();
     otpCodec = createTestOtpCodec();
     const newId = sequentialIds(3);
+    required = new Set();
     authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(
+        { required },
+        { passkeys: store.passkeys, authenticators: store.authenticators },
+      ),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,
@@ -327,6 +335,34 @@ describe('the authenticator app and backup codes (ADR 0087)', () => {
       IDENTITY_ERRORS.AUTHENTICATOR_NOT_SET_UP,
     );
     expect(audit.events.map((event) => event.action)).toContain('delete');
+  });
+
+  it('stays while it is the only strong factor of someone who must have one (ADR 0094)', async () => {
+    await turnedOn();
+    required.add(userId);
+    expect(await codeOf(() => authenticators.remove({ userId }))).toBe(
+      IDENTITY_ERRORS.STRONG_FACTOR_LAST,
+    );
+    expect(await authenticators.hasAuthenticator({ userId })).toBe(true);
+
+    // With a passkey beside it, it can go.
+    await store.unitOfWork.run(() =>
+      store.passkeys.create({
+        id: 'passkey-kept',
+        userId,
+        credentialId: 'credential-kept',
+        publicKey: 'public-key',
+        signCount: 0,
+        transports: ['internal'],
+        multiDevice: true,
+        backedUp: true,
+        name: 'Phone',
+        createdAt: '2026-12-12T10:00:00.000Z',
+        lastUsedAt: null,
+      }),
+    );
+    await authenticators.remove({ userId });
+    expect(await authenticators.hasAuthenticator({ userId })).toBe(false);
   });
 });
 

@@ -27,6 +27,7 @@ import {
   createFixedEntitlements,
   createInMemoryAccessStore,
   createRecordingAccessAudit,
+  createRecordingMemberSessions,
   type InMemoryAccessStore,
 } from './in-memory-access';
 import type { BusinessScope } from './ports';
@@ -69,6 +70,9 @@ describe('access', () => {
   let newId: () => string;
   let owner: string;
   let userCount: number;
+  /** Who has neither a passkey nor the authenticator, for the sign-outs. */
+  let lacking: Set<string>;
+  let signOuts: ReturnType<typeof createRecordingMemberSessions>;
 
   /** An account that may sign in. */
   const person = async (name: string): Promise<string> => {
@@ -147,6 +151,8 @@ describe('access', () => {
     clock = new FixedClock(START);
     newId = sequentialIds(6);
     userCount = 0;
+    lacking = new Set();
+    signOuts = createRecordingMemberSessions((userId) => lacking.has(userId));
     access = createAccess({
       users: people.users,
       roles: store.roles,
@@ -154,6 +160,7 @@ describe('access', () => {
       directory: store.directory,
       unitOfWork: store.unitOfWork,
       entitlements,
+      memberSessions: signOuts,
       audit,
       clock,
       newId,
@@ -507,6 +514,8 @@ describe('access', () => {
         key: null,
         name: 'Shift lead',
         permissions: ['invoices:view', 'stock:view'],
+        // Unmarked unless asked (ADR 0094).
+        requiresStrongFactor: false,
         version: 1,
       });
       expect((await access.listRoles(as(owner))).at(-1)).toEqual(role);
@@ -1028,6 +1037,163 @@ describe('access', () => {
     });
   });
 
+  describe('a passkey or the authenticator, required by a role (ADR 0094)', () => {
+    const requires = (userId: string) =>
+      store.unitOfWork.system(() =>
+        store.directory.requiresStrongFactor(userId),
+      );
+
+    it('is required of the owner, from the moment the business is provisioned', async () => {
+      expect(await requires(owner)).toBe(true);
+      const ownerRole = await roleByKey('owner');
+      expect(ownerRole.requiresStrongFactor).toBe(true);
+    });
+
+    it('is required of whoever is given a marked role, and of nobody else', async () => {
+      const marked = await access.createRole({
+        ...as(owner),
+        name: 'Money keeper',
+        permissions: ['invoices:view'],
+        requiresStrongFactor: true,
+      });
+      expect(marked.requiresStrongFactor).toBe(true);
+      const keeper = await person('Kim Keeper');
+      await access.addMember({
+        ...as(owner),
+        userId: keeper,
+        roleId: marked.id,
+      });
+      const { userId: plain } = await memberWithCustomRole('Plain', [
+        'invoices:view',
+      ]);
+      expect(await requires(keeper)).toBe(true);
+      expect(await requires(plain)).toBe(false);
+      // Joining signs nobody out: the rule is asked on the next request.
+      expect(signOuts.ended).toEqual([]);
+    });
+
+    it('follows a role marked later to all its holders, and signs out those without one', async () => {
+      const first = await memberWithCustomRole('Teller', ['invoices:view']);
+      const second = await person('Sam Second');
+      await access.addMember({
+        ...as(owner),
+        userId: second,
+        roleId: first.role.id,
+      });
+      lacking.add(first.userId);
+
+      const updated = await access.updateRole({
+        ...as(owner),
+        roleId: first.role.id,
+        requiresStrongFactor: true,
+      });
+
+      expect(updated.requiresStrongFactor).toBe(true);
+      expect(await requires(first.userId)).toBe(true);
+      expect(await requires(second)).toBe(true);
+      expect(signOuts.ended).toEqual([
+        { userId: first.userId, reason: 'strong_factor_required' },
+      ]);
+      expect(audit.events.at(-1)?.details).toMatchObject({
+        requiresStrongFactor: true,
+      });
+
+      // Taking the mark off signs nobody out, and requires nothing more.
+      await access.updateRole({
+        ...as(owner),
+        roleId: first.role.id,
+        requiresStrongFactor: false,
+      });
+      expect(await requires(first.userId)).toBe(false);
+      expect(signOuts.ended).toHaveLength(1);
+    });
+
+    it('signs nobody out when a role is changed without marking it', async () => {
+      const { role, userId } = await memberWithCustomRole('Clerk', [
+        'invoices:view',
+      ]);
+      lacking.add(userId);
+      await access.updateRole({ ...as(owner), roleId: role.id, name: 'Desk' });
+      expect(signOuts.ended).toEqual([]);
+    });
+
+    it('cannot be taken off the owner role', async () => {
+      const ownerRole = await roleByKey('owner');
+      await expect(
+        access.updateRole({
+          ...as(owner),
+          roleId: ownerRole.id,
+          requiresStrongFactor: false,
+        }),
+      ).rejects.toMatchObject({ code: IDENTITY_ERRORS.ROLE_LOCKED });
+      expect(await requires(owner)).toBe(true);
+    });
+  });
+
+  describe('a change of role ends the person’s sessions (ADR 0094)', () => {
+    it('when the role changes, or the member is suspended or removed', async () => {
+      const { userId, membershipId } = await memberWithCustomRole('Runner', [
+        'invoices:view',
+      ]);
+      const other = await access.createRole({
+        ...as(owner),
+        name: 'Walker',
+        permissions: ['invoices:view'],
+      });
+      await access.changeMemberRole({
+        ...as(owner),
+        membershipId,
+        roleId: other.id,
+      });
+      expect(signOuts.ended).toEqual([{ userId, reason: 'role_changed' }]);
+
+      await access.suspendMember({ ...as(owner), membershipId });
+      expect(signOuts.ended).toHaveLength(2);
+      // Back in: nothing is lost by keeping their sessions.
+      await access.reinstateMember({ ...as(owner), membershipId });
+      expect(signOuts.ended).toHaveLength(2);
+      await access.removeMember({ ...as(owner), membershipId });
+      expect(signOuts.ended).toEqual([
+        { userId, reason: 'role_changed' },
+        { userId, reason: 'role_changed' },
+        { userId, reason: 'role_changed' },
+      ]);
+    });
+
+    it('not when only the branches change, or the same role is given again', async () => {
+      const { userId, membershipId, role } = await memberWithCustomRole(
+        'Shelver',
+        ['invoices:view'],
+      );
+      await access.setMemberBranches({
+        ...as(owner),
+        membershipId,
+        branchIds: null,
+      });
+      await access.changeMemberRole({
+        ...as(owner),
+        membershipId,
+        roleId: role.id,
+      });
+      expect(signOuts.ended.filter((item) => item.userId === userId)).toEqual(
+        [],
+      );
+    });
+
+    it('not when the change is refused', async () => {
+      const ownerMembership = (await access.listMembers(as(owner))).find(
+        (item) => item.userId === owner,
+      );
+      await expect(
+        access.suspendMember({
+          ...as(owner),
+          membershipId: ownerMembership?.id as string,
+        }),
+      ).rejects.toBeDefined();
+      expect(signOuts.ended).toEqual([]);
+    });
+  });
+
   describe('protections', () => {
     it('never lets the owner’s membership be changed, by anyone', async () => {
       const ownerMembership = (await access.listMembers(as(owner)))[0]
@@ -1196,6 +1362,7 @@ describe('access', () => {
         directory: store.directory,
         unitOfWork: store.unitOfWork,
         entitlements,
+        memberSessions: createRecordingMemberSessions(),
         audit: {
           record: async () => {
             throw new Error('the audit log is down');
@@ -1262,6 +1429,7 @@ describe('access', () => {
         directory: store.directory,
         unitOfWork: store.unitOfWork,
         entitlements,
+        memberSessions: createRecordingMemberSessions(),
         clock,
         newId,
       });

@@ -18,6 +18,7 @@ import {
   createFixedEntitlements,
   createInvites,
   type AccessService,
+  createRecordingMemberSessions,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -525,7 +526,10 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
       clock = new FixedClock(START);
       phones = 0;
       users = new PgUserRepository(schema.tables);
-      access = createAccess(identityStorage());
+      access = createAccess({
+        ...identityStorage(),
+        memberSessions: createRecordingMemberSessions(),
+      });
       businesses = make();
     });
 

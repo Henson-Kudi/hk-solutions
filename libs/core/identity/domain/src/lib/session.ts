@@ -55,6 +55,16 @@ export const SESSION_REVOKE_REASONS = [
    * made it had a session, so every session ends (ADR 0092).
    */
   'identifier_change_cancelled',
+  /**
+   * The person's role in a business changed, or they were suspended or
+   * removed: they sign in again under the new role (ADR 0094).
+   */
+  'role_changed',
+  /**
+   * A role the person holds was marked as requiring a passkey or the
+   * authenticator, and they have neither (ADR 0094).
+   */
+  'strong_factor_required',
 ] as const;
 
 export type SessionRevokeReason = (typeof SESSION_REVOKE_REASONS)[number];

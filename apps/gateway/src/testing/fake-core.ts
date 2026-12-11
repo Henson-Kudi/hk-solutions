@@ -75,6 +75,7 @@ export const SIGNED_IN: AuthenticatedSession = {
   method: 'password',
   signedInAt: '2030-01-01T00:00:00.000Z',
   accessExpiresAt: '2030-01-01T00:15:00.000Z',
+  setupOnly: false,
 };
 
 /** Core says whose session the token is. */

@@ -2,6 +2,7 @@ import {
   createAuthenticators,
   createInMemoryIdentityStore,
   createTestOtpCodec,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { FixedClock } from '@hk/platform/universal';
 import {
@@ -180,6 +181,7 @@ describe('the adapters together, in the use case (ADR 0087)', () => {
     const clock = new FixedClock('2026-12-11T10:00:00.000Z');
     const engine = createTotpEngine();
     const authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,

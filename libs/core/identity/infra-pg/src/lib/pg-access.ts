@@ -74,6 +74,7 @@ const toRole = (row: Row<RolesTable>): Role => ({
   key: row.key as SystemRoleKey | null,
   name: row.name,
   permissions: row.permissions,
+  requiresStrongFactor: row.requiresStrongFactor,
   version: row.version,
 });
 
@@ -102,11 +103,13 @@ class RoleRows extends ScopedRepository<RolesTable> {
       key: role.key,
       name: role.name,
       permissions: [...role.permissions],
+      requiresStrongFactor: role.requiresStrongFactor,
     });
   change = (role: Role) =>
     this.update(role.id, role.version, {
       name: role.name,
       permissions: [...role.permissions],
+      requiresStrongFactor: role.requiresStrongFactor,
     });
   drop = (id: string) => this.delete(id);
 }
@@ -287,12 +290,14 @@ export class PgMembershipDirectory implements MembershipDirectory {
         businessId: entry.businessId,
         tenantId: entry.tenantId,
         active: entry.active,
+        strongFactorRequired: entry.strongFactorRequired,
       })
       .onConflictDoUpdate({
         target: [userBusinesses.userId, userBusinesses.businessId],
         set: {
           tenantId: entry.tenantId,
           active: entry.active,
+          strongFactorRequired: entry.strongFactorRequired,
           updatedAt: sql`now()`,
         },
       });
@@ -320,6 +325,7 @@ export class PgMembershipDirectory implements MembershipDirectory {
           tenantId: row.tenantId,
           businessId: row.businessId,
           active: row.active,
+          strongFactorRequired: row.strongFactorRequired,
         }
       : null;
   }
@@ -338,7 +344,24 @@ export class PgMembershipDirectory implements MembershipDirectory {
       tenantId: row.tenantId,
       businessId: row.businessId,
       active: row.active,
+      strongFactorRequired: row.strongFactorRequired,
     }));
+  }
+
+  async requiresStrongFactor(userId: string): Promise<boolean> {
+    const { userBusinesses } = this.tables;
+    const rows = await requireSystemTransaction()
+      .select({ userId: userBusinesses.userId })
+      .from(userBusinesses)
+      .where(
+        and(
+          eq(userBusinesses.userId, userId),
+          eq(userBusinesses.active, true),
+          eq(userBusinesses.strongFactorRequired, true),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 }
 

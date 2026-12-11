@@ -1522,3 +1522,34 @@ export const tokensOf = (result: SignInResult): SessionTokens => {
     refreshExpiresAt: result.refreshExpiresAt,
   };
 };
+
+/**
+ * Strong factors for tests (ADR 0094): the people in `setupOnly` may only
+ * set one up, and the people in `required` must keep one. Nobody, unless
+ * a test adds someone. `heldNow` asks the test's own repositories, when
+ * given; without them it says nothing is held.
+ */
+export const createFixedStrongFactors = (
+  sets: { setupOnly?: Set<string>; required?: Set<string> } = {},
+  held?: {
+    passkeys: Pick<PasskeyRepository, 'listForUser'>;
+    authenticators: Pick<AuthenticatorRepository, 'find'>;
+  },
+) => {
+  const setupOnly = sets.setupOnly ?? new Set<string>();
+  const required = sets.required ?? new Set<string>();
+  return {
+    setupOnly,
+    required,
+    isSetupOnly: async (userId: string) => setupOnly.has(userId),
+    isRequired: async (userId: string) => required.has(userId),
+    heldNow: async (userId: string) => ({
+      passkeyIds: held
+        ? (await held.passkeys.listForUser(userId)).map((passkey) => passkey.id)
+        : [],
+      hasAuthenticator: held
+        ? (await held.authenticators.find(userId))?.status === 'active'
+        : false,
+    }),
+  };
+};

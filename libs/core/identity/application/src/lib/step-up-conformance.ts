@@ -406,6 +406,7 @@ export const runStepUpParityScenario = async (
       key: null,
       name: 'Floor manager',
       permissions: ['invoices:void', 'invoices:view'],
+      requiresStrongFactor: false,
       version: 1,
     });
     await roles.create({
@@ -413,6 +414,7 @@ export const runStepUpParityScenario = async (
       key: null,
       name: 'Till',
       permissions: ['invoices:view'],
+      requiresStrongFactor: false,
       version: 1,
     });
     for (const [person, roleId, branchIds] of [
