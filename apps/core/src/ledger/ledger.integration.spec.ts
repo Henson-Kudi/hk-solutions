@@ -1,0 +1,619 @@
+import { randomUUID } from 'node:crypto';
+import {
+  CORE_AUTH_ROUTES,
+  CORE_LEDGER_ROUTES,
+  GATEWAY_FORWARD_SCOPE,
+  STEP_UP_REFUSALS,
+  STEP_UP_TOKEN_HEADER,
+  exceptionRetried,
+  fiscalYearOpened,
+  journalView,
+  openingBalancesPosted,
+  openingBalancesView,
+  periodList,
+  postingExceptionList,
+  signedUp,
+  type JournalView,
+  type PeriodView,
+} from '@hk/contracts/core-api';
+import { STAFF_PERMISSIONS } from '@hk/core/entitlements/application';
+import {
+  giveFakePasskey,
+  type FakePasskeyDevice,
+} from '@hk/core/identity/application';
+import { LEDGER_ERRORS } from '@hk/core/ledger/domain';
+import { postgresTestUrl } from '@hk/platform/testing';
+import request from 'supertest';
+import { lastCodeOf, startStepUp, stepUpToken } from '../testing/step-up';
+import { startTestServer, type TestServer } from '../testing/test-server';
+
+/**
+ * The books over HTTP (ADR 0105), as the gateway forwards each request.
+ * Core's real services on a real PostgreSQL. Needs HK_TEST_DATABASE_URL.
+ *
+ * Every name, number, amount and password here is invented.
+ */
+const adminUrl = postgresTestUrl();
+const describeWithPostgres = adminUrl ? describe : describe.skip;
+
+const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
+const ROUTES = CORE_LEDGER_ROUTES;
+const REOPEN = 'core.periods.reopen';
+const ALL = [
+  'accounts:view',
+  'accounts:opening_balances',
+  'journals:view',
+  'journals:create',
+  'journals:reverse',
+  'periods:view',
+  'periods:soft_close',
+  'periods:close',
+  'periods:reopen',
+];
+
+interface Person {
+  userId: string;
+  sessionId: string;
+  device: FakePasskeyDevice;
+}
+
+const at = (route: string, id: string): string =>
+  route.replace(/:(journalId|periodId|exceptionId)/, id);
+
+describe('test setup', () => {
+  it('has a PostgreSQL to test against when running in CI', () => {
+    if (process.env['CI']) {
+      expect(adminUrl).toBeDefined();
+    }
+  });
+});
+
+describeWithPostgres('the books', () => {
+  let server: TestServer;
+  let owner: Person;
+  let scope: { tenantId: string; businessId: string };
+  let main: string;
+  let ids: Map<string, string>;
+  let periods: PeriodView[];
+  let people = 0;
+
+  const http = () => request(server.app.getHttpServer());
+  const publicly = async (route: string, body: object) =>
+    http()
+      .post(route)
+      .set(
+        'Authorization',
+        `Bearer ${await server.gateway.serviceToken({
+          audience: 'core',
+          scopes: [GATEWAY_FORWARD_SCOPE],
+        })}`,
+      )
+      .send(body);
+
+  const person = async (name: string): Promise<Person> => {
+    people += 1;
+    const phone = `+2376000058${String(people).padStart(2, '0')}`;
+    const made = await publicly(CORE_AUTH_ROUTES.signUp, {
+      name,
+      phone,
+      password: PASSWORD,
+    });
+    await publicly(CORE_AUTH_ROUTES.verifyCode, {
+      identifier: phone,
+      code: lastCodeOf(server),
+    });
+    const { userId } = signedUp.parse(made.body);
+    return {
+      userId,
+      sessionId: randomUUID(),
+      device: await giveFakePasskey(server.parts.core.passkeys, userId),
+    };
+  };
+  const personAuth = async (who: Person): Promise<string> =>
+    `Bearer ${await server.gateway.personToken({
+      audience: 'core',
+      userId: who.userId,
+      sessionId: who.sessionId,
+      signedInAt: new Date().toISOString(),
+      setupOnly: false,
+    })}`;
+
+  const send = async (
+    method: 'get' | 'post' | 'put',
+    route: string,
+    body?: object,
+    options: {
+      who?: Person;
+      key?: string;
+      stepUp?: string;
+      permissions?: string[];
+    } = {},
+  ) => {
+    const who = options.who ?? owner;
+    const call = http()
+      [method](route)
+      .set(
+        'Authorization',
+        `Bearer ${await server.gateway.userToken({
+          audience: 'core',
+          userId: who.userId,
+          ...scope,
+          sessionId: who.sessionId,
+          permissions: options.permissions ?? ALL,
+        })}`,
+      );
+    if (method !== 'get') {
+      call.set('Idempotency-Key', options.key ?? randomUUID());
+    }
+    if (options.stepUp) call.set(STEP_UP_TOKEN_HEADER, options.stepUp);
+    return body === undefined ? call : call.send(body);
+  };
+
+  const acting = () => ({
+    scope,
+    actor: { userId: owner.userId, isOwner: true, permissions: [] },
+  });
+  const account = (code: string): string => {
+    const found = ids.get(code);
+    if (!found) throw new Error('no such account');
+    return found;
+  };
+  const line = (
+    code: string,
+    debit: string,
+    credit: string,
+    amountTxn = credit === '0' ? debit : `-${credit}`,
+    branchId = main,
+  ) => ({ accountId: account(code), branchId, debit, credit, amountTxn });
+  /** The owner brings money into the shop, on the first day of a period. */
+  const capital = (amount: string, period = 0) => ({
+    journalType: 'GENERAL',
+    postingDate: periods[period]?.startDate ?? '',
+    currency: 'XAF',
+    exchangeRate: '1',
+    lines: [line('571', amount, '0'), line('101', '0', amount)],
+  });
+  const post = async (
+    body: object,
+    options?: Parameters<typeof send>[3],
+  ): Promise<JournalView> => {
+    const answer = await send('post', ROUTES.journals, body, options);
+    if (answer.status !== 201) throw new Error(JSON.stringify(answer.body));
+    return journalView.parse(answer.body);
+  };
+  const journals = async (): Promise<number> => {
+    const { rows } = await server.schema.admin.query(
+      `select count(*)::int as n from ${server.schema.name}.journals
+        where business_id = $1`,
+      [scope.businessId],
+    );
+    return rows[0].n;
+  };
+  const listPeriods = async (): Promise<PeriodView[]> =>
+    periodList.parse((await send('get', ROUTES.periods)).body).periods;
+  const periodId = (index: number): string => periods[index]?.id ?? '';
+  const change = (route: string, index: number, options = {}) =>
+    send('post', at(route, periodId(index)), undefined, options);
+  const reopen = async (index: number, to: 'OPEN' | 'SOFT_CLOSED') => {
+    const key = randomUUID();
+    const body = { to };
+    const stepUp = await stepUpToken(server, await personAuth(owner), {
+      action: REOPEN,
+      businessId: scope.businessId,
+      params: { periodId: periodId(index) },
+      body,
+      idempotencyKey: key,
+      device: owner.device,
+    });
+    return send('post', at(ROUTES.reopen, periodId(index)), body, {
+      key,
+      stepUp,
+    });
+  };
+  const member = async (key: string, branchIds: string[] | null = null) => {
+    const { access } = server.parts.core;
+    const asOwner = { scope, actorUserId: owner.userId };
+    const who = await person('Cy Example');
+    const roles = await access.listRoles(asOwner);
+    await access.addMember({
+      ...asOwner,
+      userId: who.userId,
+      roleId: roles.find((role) => role.key === key)?.id ?? '',
+      branchIds,
+    });
+    return who;
+  };
+
+  beforeAll(async () => {
+    server = await startTestServer(adminUrl as string);
+  }, 120_000);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  beforeEach(async () => {
+    owner = await person('Ada Example');
+    const { businesses, chart, entitlements, locations, onboarding } =
+      server.parts.core;
+    const { business } = await onboarding.startBusiness({
+      userId: owner.userId,
+      country: 'CM',
+      name: 'Ada Boutique',
+      legalForm: 'sarl',
+      registration: { niu: 'M012345678901A', tax_regime: 'real' },
+    });
+    scope = { tenantId: business.tenantId, businessId: business.id };
+    await onboarding.setUpBooks({ ...acting(), chart: { from: 'template' } });
+    await businesses.completeSetupStep({ ...acting(), step: 'products' });
+    await entitlements.grant({
+      staff: {
+        staffId: randomUUID(),
+        permissions: [STAFF_PERMISSIONS.grant],
+      },
+      scope,
+      product: 'accounting',
+      included: {},
+      reason: 'For the tests',
+      endsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    });
+    main = (await locations.listBranches(acting()))[0]?.id ?? '';
+    ids = new Map(
+      (await chart.listAccounts(acting())).map(({ code, id }) => [code, id]),
+    );
+    periods = await listPeriods();
+  }, 60_000);
+
+  it('posts a journal entered by hand, once for one key, and shows it', async () => {
+    const key = randomUUID();
+    const body = capital('250000');
+    const journal = await post(body, { key });
+    expect(journal).toMatchObject({
+      journalType: 'GENERAL',
+      status: 'POSTED',
+      periodId: periodId(0),
+      reversalOf: null,
+      lines: [{ debit: '250000' }, { credit: '250000' }],
+    });
+    expect(await post(body, { key })).toEqual(journal);
+    expect(await journals()).toBe(1);
+    const read = await send('get', at(ROUTES.journal, journal.id));
+    expect(journalView.parse(read.body)).toEqual(journal);
+    expect((await send('get', at(ROUTES.journal, randomUUID()))).status).toBe(
+      404,
+    );
+  });
+
+  it('refuses a key that someone else used for another journal', async () => {
+    const who = await member('accountant');
+    const key = randomUUID();
+    await post(capital('1000'), { key });
+    const other = await send('post', ROUTES.journals, capital('2000'), {
+      key,
+      who,
+    });
+    expect(other.status).toBe(422);
+    expect(other.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect((await post(capital('2000'), { who })).lines[0]?.debit).toBe('2000');
+    expect(await journals()).toBe(2);
+  });
+
+  it('refuses a journal that does not balance, and stores nothing', async () => {
+    const body = capital('1000');
+    const unbalanced = {
+      ...body,
+      lines: [line('571', '1000', '0'), line('101', '0', '900')],
+    };
+    const answer = await send('post', ROUTES.journals, unbalanced);
+    expect(answer.status).toBe(422);
+    expect(answer.body.code).toBe(LEDGER_ERRORS.JOURNAL_INVALID);
+    for (const wrong of [
+      { ...body, lines: [{ ...line('571', '1000', '0'), debit: 1000 }] },
+      { ...body, postingDate: '01/02/2026' },
+      { ...body, requestId: 'mine' },
+    ]) {
+      expect((await send('post', ROUTES.journals, wrong)).status).toBe(400);
+    }
+    expect(await journals()).toBe(0);
+  });
+
+  it('reverses a journal once, and keeps both', async () => {
+    const journal = await post(capital('1000'));
+    const route = at(ROUTES.reverse, journal.id);
+    const body = { postingDate: journal.postingDate };
+    const key = randomUUID();
+    const answer = await send('post', route, body, { key });
+    expect(answer.status).toBe(201);
+    const reversal = journalView.parse(answer.body);
+    expect(reversal).toMatchObject({
+      reversalOf: journal.id,
+      lines: [{ credit: '1000' }, { debit: '1000' }],
+    });
+    expect((await send('post', route, body, { key })).body).toEqual(
+      answer.body,
+    );
+    const twice = await send('post', route, body);
+    expect(twice.status).toBe(409);
+    expect(twice.body.code).toBe(LEDGER_ERRORS.ALREADY_REVERSED);
+    expect(await journals()).toBe(2);
+  });
+
+  it('closes periods in order, and takes nothing in a closed one', async () => {
+    const early = await change(ROUTES.close, 1);
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe(LEDGER_ERRORS.PERIOD_CHANGE_INVALID);
+
+    expect((await change(ROUTES.softClose, 0)).body.status).toBe('SOFT_CLOSED');
+    expect((await change(ROUTES.open, 0)).body.status).toBe('OPEN');
+    expect((await change(ROUTES.close, 0)).body.status).toBe('CLOSED');
+    const late = await send('post', ROUTES.journals, capital('1000'));
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe(LEDGER_ERRORS.PERIOD_CLOSED);
+    const unknown = await send('post', at(ROUTES.close, randomUUID()));
+    expect(unknown.status).toBe(404);
+  });
+
+  it('reopens a closed period only with a step-up, by no other route', async () => {
+    await change(ROUTES.close, 0);
+    for (const route of [ROUTES.open, ROUTES.softClose]) {
+      const around = await change(route, 0);
+      expect(around.status).toBe(409);
+      expect(around.body.code).toBe(LEDGER_ERRORS.PERIOD_CHANGE_INVALID);
+    }
+    const without = await send('post', at(ROUTES.reopen, periodId(0)), {
+      to: 'OPEN',
+    });
+    expect(without.status).toBe(403);
+    expect(without.body.code).toBe(STEP_UP_REFUSALS.REQUIRED);
+    expect((await listPeriods())[0]?.status).toBe('CLOSED');
+
+    const reopened = await reopen(0, 'SOFT_CLOSED');
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.status).toBe('SOFT_CLOSED');
+  });
+
+  it('says which month is reopened before it is confirmed', async () => {
+    await change(ROUTES.close, 0);
+    const started = await startStepUp(server, await personAuth(owner), {
+      action: REOPEN,
+      businessId: scope.businessId,
+      params: { periodId: periodId(0) },
+      body: { to: 'OPEN' },
+      idempotencyKey: randomUUID(),
+    });
+    const month = new Intl.DateTimeFormat('en-GB', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(periods[0]?.startDate ?? ''));
+    expect(started.summary).toBe(
+      `Reopen ${month} in the books of Ada Boutique to every posting: figures already reported can change`,
+    );
+  });
+
+  it('opens the fiscal year that follows, and no other', async () => {
+    const last = periods.at(-1)?.endDate ?? '';
+    const next = new Date(`${last}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const startDate = next.toISOString().slice(0, 10);
+    const answer = await send('post', ROUTES.fiscalYears, { startDate });
+    expect(answer.status).toBe(201);
+    const year = fiscalYearOpened.parse(answer.body);
+    expect(year.startDate).toBe(startDate);
+    expect(year.periods).toHaveLength(12);
+    expect(await listPeriods()).toHaveLength(periods.length + 12);
+    const again = await send('post', ROUTES.fiscalYears, { startDate });
+    expect(again.status).toBe(422);
+    expect(again.body.code).toBe(LEDGER_ERRORS.FISCAL_YEAR_INVALID);
+  });
+
+  it('records opening balances, then replaces only the ones that were read', async () => {
+    const none = await send('get', ROUTES.openingBalances);
+    expect(openingBalancesView.parse(none.body).opening).toBeNull();
+    const opening = (amount: string, replaces: string | null) => ({
+      asOf: periods[0]?.startDate,
+      lines: [
+        {
+          accountId: account('571'),
+          branchId: main,
+          debit: amount,
+          credit: '0',
+        },
+      ],
+      difference: { accountId: account('101'), branchId: main },
+      replaces,
+    });
+    const first = await send(
+      'put',
+      ROUTES.openingBalances,
+      opening('5000', null),
+    );
+    expect(first.status).toBe(200);
+    const posted = openingBalancesPosted.parse(first.body);
+    expect(posted).toMatchObject({
+      replacements: 0,
+      difference: { amount: '5000', side: 'credit' },
+      reversal: null,
+      replayed: false,
+    });
+    const blind = await send(
+      'put',
+      ROUTES.openingBalances,
+      opening('6000', null),
+    );
+    expect(blind.status).toBe(409);
+    expect(blind.body.code).toBe(LEDGER_ERRORS.OPENING_BALANCES_EXIST);
+
+    const second = await send(
+      'put',
+      ROUTES.openingBalances,
+      opening('6000', posted.journal.id),
+    );
+    expect(openingBalancesPosted.parse(second.body)).toMatchObject({
+      replacements: 1,
+      reversal: { reversalOf: posted.journal.id },
+    });
+    const stands = await send('get', ROUTES.openingBalances);
+    expect(
+      openingBalancesView.parse(stands.body).opening?.journal.lines[0]?.debit,
+    ).toBe('6000');
+  });
+
+  it('lists what could not be posted, and tries it again', async () => {
+    await server.parts.core.ledger.postEvent({
+      scope,
+      intent: {
+        eventId: randomUUID(),
+        eventType: 'sales.nothing.known',
+        product: 'sales',
+        documentType: 'sales.invoice',
+        documentId: 'INV-1',
+        journalType: 'SALES',
+        documentDate: periods[0]?.startDate ?? '',
+        currency: 'XAF',
+        exchangeRate: '1',
+        branchId: main,
+        lines: [{ kind: 'line.unknown', amount: '7777' }],
+      },
+    });
+    const answer = await send('get', ROUTES.exceptions);
+    const [found] = postingExceptionList.parse(answer.body).exceptions;
+    expect(found).toMatchObject({
+      documentId: 'INV-1',
+      reason: 'rule_missing',
+      attempts: 1,
+    });
+    expect(JSON.stringify(answer.body)).not.toContain('7777');
+
+    const route = at(ROUTES.retryException, found?.id ?? '');
+    const retried = await send('post', route);
+    expect(retried.status).toBe(200);
+    expect(exceptionRetried.parse(retried.body)).toEqual({
+      outcome: 'exception',
+      journalId: null,
+      reason: 'rule_missing',
+    });
+    const again = await send('get', ROUTES.exceptions);
+    expect(again.body.exceptions[0].attempts).toBe(2);
+  });
+
+  it('is refused without the permission, from the token and from the role', async () => {
+    const viewer = await member('viewer');
+    const journal = await post(capital('1000'));
+    const asOf = periods[0]?.startDate;
+    const requests: ['get' | 'post' | 'put', string, object | undefined][] = [
+      ['post', ROUTES.journals, capital('1000')],
+      ['post', at(ROUTES.reverse, journal.id), { postingDate: asOf }],
+      ['post', ROUTES.fiscalYears, { startDate: asOf }],
+      ['post', at(ROUTES.softClose, periodId(0)), undefined],
+      ['post', at(ROUTES.open, periodId(0)), undefined],
+      ['post', at(ROUTES.close, periodId(0)), undefined],
+      ['post', at(ROUTES.reopen, periodId(0)), { to: 'OPEN' }],
+      [
+        'put',
+        ROUTES.openingBalances,
+        {
+          asOf,
+          lines: [
+            {
+              accountId: account('571'),
+              branchId: main,
+              debit: '1',
+              credit: '0',
+            },
+          ],
+          difference: null,
+          replaces: null,
+        },
+      ],
+      ['post', at(ROUTES.retryException, randomUUID()), undefined],
+    ];
+    for (const [method, route, body] of requests) {
+      expect((await send(method, route, body, { who: viewer })).status).toBe(
+        403,
+      );
+      const permissions = ['accounts:view', 'journals:view', 'periods:view'];
+      const fromToken = await send(method, route, body, { permissions });
+      expect(fromToken.status).toBe(403);
+      expect(fromToken.body.code).not.toBe(STEP_UP_REFUSALS.REQUIRED);
+    }
+    for (const route of [
+      ROUTES.periods,
+      ROUTES.exceptions,
+      ROUTES.openingBalances,
+      at(ROUTES.journal, journal.id),
+    ]) {
+      expect(
+        (await send('get', route, undefined, { who: viewer })).status,
+      ).toBe(200);
+      expect(
+        (await send('get', route, undefined, { permissions: [] })).status,
+      ).toBe(403);
+    }
+    expect(await journals()).toBe(1);
+  });
+
+  it('keeps someone limited to a branch to the journals of that branch', async () => {
+    const other = await server.parts.core.locations.createBranch({
+      ...acting(),
+      name: 'Bonaberi',
+      code: 'BONA',
+    });
+    const who = await member('accountant', [main]);
+    const elsewhere = {
+      ...capital('1000'),
+      lines: [
+        line('571', '1000', '0', '1000', other.id),
+        line('521', '0', '1000', '-1000', other.id),
+      ],
+    };
+    const refused = await send('post', ROUTES.journals, elsewhere, { who });
+    expect(refused.status).toBe(403);
+    const journal = await post(elsewhere);
+    const hidden = await send(
+      'get',
+      at(ROUTES.journal, journal.id),
+      undefined,
+      {
+        who,
+      },
+    );
+    expect(hidden.status).toBe(404);
+  });
+
+  it('writes what people do in the trail of the business, never an amount', async () => {
+    const journal = await post(capital('987654'));
+    await change(ROUTES.close, 0);
+    await reopen(0, 'OPEN');
+    const { rows } = await server.schema.admin.query(
+      `select actor_id, action, entity_type, entity_id, details
+         from ${server.schema.name}.audit_events
+        where business_id = $1
+          and entity_type in ('core.journal', 'core.period')
+        order by sequence`,
+      [scope.businessId],
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({
+        actor_id: owner.userId,
+        action: 'create',
+        entity_type: 'core.journal',
+        entity_id: journal.id,
+        details: expect.objectContaining({ number: journal.number }),
+      }),
+      expect.objectContaining({
+        entity_type: 'core.period',
+        details: expect.objectContaining({ from: 'OPEN', to: 'CLOSED' }),
+      }),
+      expect.objectContaining({
+        entity_type: 'core.period',
+        details: expect.objectContaining({
+          from: 'CLOSED',
+          to: 'OPEN',
+          stepUpId: expect.any(String),
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('987654');
+  });
+});

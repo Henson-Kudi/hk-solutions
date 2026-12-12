@@ -11,6 +11,7 @@ import {
   PASSKEYS_OFF,
   CORE_INVITE_ROUTES,
   CORE_MEMBER_ROUTES,
+  CORE_LEDGER_ROUTES,
   CORE_ME_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
@@ -792,6 +793,18 @@ describe('the Compose stack (plan row 3.11)', () => {
       id,
     );
     expect(bank.status).toBe(201);
+    // Its books: what it has not recorded yet, and what it has not bought
+    // (ADR 0105).
+    const opening = await send(
+      'GET',
+      CORE_LEDGER_ROUTES.openingBalances,
+      undefined,
+      id,
+    );
+    expect(await opening.json()).toEqual({ opening: null });
+    expect(
+      (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,
+    ).toBe(403);
     // What it now has, and what it would pay (ADR 0101).
     const has = await send(
       'GET',

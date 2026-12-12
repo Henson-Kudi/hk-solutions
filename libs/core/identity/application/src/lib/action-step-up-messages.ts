@@ -131,6 +131,13 @@ export interface MemberInBusiness {
   businessName: string | null;
 }
 
+/** A period of the books of a business, for the summary of reopening it. */
+export interface PeriodInBusiness {
+  businessName: string | null;
+  /** "March 2026". Null when the business has no such period. */
+  month: { en: string; fr: string } | null;
+}
+
 /** The subscription of a business, for the summary of cancelling it. */
 export interface SubscriptionInBusiness {
   businessName: string | null;
@@ -267,6 +274,12 @@ export const coreStepUpSummaries = (options: {
     businessId: string;
     memberId: string;
   }) => Promise<MemberInBusiness | null>;
+  /** A period of a business's books, or null when nothing is known of it. */
+  periodIn: (input: {
+    userId: string;
+    businessId: string;
+    periodId: string;
+  }) => Promise<PeriodInBusiness | null>;
   /** The subscription of a business, or null when nothing is known of it. */
   subscriptionIn: (input: {
     userId: string;
@@ -400,6 +413,29 @@ export const coreStepUpSummaries = (options: {
           }),
       languageOf(input.locale) === 'fr',
     ),
+  'core.periods.reopen': async (input) => {
+    const { userId, businessId } = input;
+    const fr = languageOf(input.locale) === 'fr';
+    const { periodId } = input.request.params as { periodId?: string };
+    const found =
+      businessId === null || periodId === undefined
+        ? null
+        : await options.periodIn({ userId, businessId, periodId });
+    const { to } = (input.request.body ?? {}) as { to?: string };
+    const everyone = to === 'OPEN';
+    if (fr) {
+      const month = found?.month?.fr ?? 'une période clôturée';
+      const whose = found?.businessName ?? 'cette entreprise';
+      return `Rouvrir ${month} dans les livres de ${whose} ${
+        everyone ? 'à toutes les écritures' : 'aux seuls comptables'
+      } : des chiffres déjà communiqués peuvent changer`;
+    }
+    const month = found?.month?.en ?? 'a closed period';
+    const whose = found?.businessName ?? 'this business';
+    return `Reopen ${month} in the books of ${whose} ${
+      everyone ? 'to every posting' : 'to accountants only'
+    }: figures already reported can change`;
+  },
   'core.billing.cancel_subscription': async (input) => {
     const { userId, businessId } = input;
     const fr = languageOf(input.locale) === 'fr';

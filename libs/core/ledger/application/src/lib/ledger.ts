@@ -207,7 +207,14 @@ export interface LedgerService {
     input: InBusiness & { startDate: unknown },
   ): Promise<{ fiscalYear: FiscalYear; periods: Period[] }>;
   changePeriodStatus(
-    input: InBusiness & { periodId: string; to: unknown },
+    input: InBusiness & {
+      periodId: string;
+      to: unknown;
+      /** Refuses to reopen a closed period: that takes a step-up (ADR 0105). */
+      keepClosed?: boolean;
+      /** The step-up that confirmed a reopening, for the audit trail. */
+      stepUpId?: string;
+    },
   ): Promise<Period>;
   getJournal(input: InBusiness & { journalId: string }): Promise<JournalEntry>;
   listPeriods(input: InBusiness): Promise<Period[]>;
@@ -679,6 +686,18 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
             ? LEDGER_PERMISSIONS.reopenPeriods
             : LEDGER_PERMISSIONS.softClosePeriods;
       if (!may(input.actor, needed)) throw denied();
+      if (
+        input.keepClosed === true &&
+        current?.status === 'CLOSED' &&
+        input.to !== 'CLOSED'
+      ) {
+        throw failure(
+          LEDGER_ERRORS.PERIOD_CHANGE_INVALID,
+          'The period is closed. Reopening it is asked for on its own.',
+          'conflict',
+          { reason: 'is_closed' },
+        );
+      }
 
       const plan = planPeriodStatus(periods, input.periodId, input.to);
       if (!plan.ok) throw plan.error;
@@ -693,6 +712,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
           startDate: plan.value.startDate,
           from: current?.status ?? null,
           to: plan.value.status,
+          ...(input.stepUpId === undefined ? {} : { stepUpId: input.stepUpId }),
         },
       );
       return plan.value;

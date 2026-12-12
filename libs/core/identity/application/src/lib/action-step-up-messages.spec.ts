@@ -3,6 +3,7 @@ import {
   coreStepUpSummaries,
   type MemberInBusiness,
   type LegalChangeInBusiness,
+  type PeriodInBusiness,
   type SubscriptionInBusiness,
   type RoleInBusiness,
 } from './action-step-up-messages';
@@ -38,6 +39,7 @@ describe('the summary of a change to a role', () => {
   ): Promise<string> => {
     const store = createInMemoryIdentityStore();
     const summaries = coreStepUpSummaries({
+      periodIn: async () => null,
       subscriptionIn: async () => null,
       legalChangeIn: async () => null,
       passkeys: store.passkeys,
@@ -167,6 +169,7 @@ describe('the summaries of changes to a member (ADR 0097)', () => {
         ? { ...ROLE, id: 'next', name: 'Manager' }
         : options.next;
     const summarize = coreStepUpSummaries({
+      periodIn: async () => null,
       subscriptionIn: async () => null,
       legalChangeIn: async () => null,
       passkeys: store.passkeys,
@@ -241,6 +244,7 @@ describe('the summary of a change to the legal details of a business', () => {
       unitOfWork: store.unitOfWork,
       roleIn: async () => null,
       memberIn: async () => null,
+      periodIn: async () => null,
       subscriptionIn: async () => null,
       legalChangeIn: async () => change,
     })['core.business.change_legal_details']?.({
@@ -297,6 +301,7 @@ describe('the summary of cancelling a subscription', () => {
       roleIn: async () => null,
       memberIn: async () => null,
       legalChangeIn: async () => null,
+      periodIn: async () => null,
       subscriptionIn: async () => held,
     })['core.billing.cancel_subscription']?.({
       userId: USER,
@@ -328,6 +333,49 @@ describe('the summary of cancelling a subscription', () => {
     );
     expect(await say(running, 'en', null)).toBe(
       'Cancel the subscription of this business: it will not be renewed',
+    );
+  });
+});
+
+describe('the summary of reopening a period', () => {
+  const say = (
+    found: PeriodInBusiness | null,
+    locale: 'en' | 'fr',
+    to: 'OPEN' | 'SOFT_CLOSED',
+  ) => {
+    const store = createInMemoryIdentityStore();
+    return coreStepUpSummaries({
+      passkeys: store.passkeys,
+      unitOfWork: store.unitOfWork,
+      roleIn: async () => null,
+      memberIn: async () => null,
+      legalChangeIn: async () => null,
+      subscriptionIn: async () => null,
+      periodIn: async ({ periodId }) => (periodId === 'march' ? found : null),
+    })['core.periods.reopen']?.({
+      userId: USER,
+      businessId: BUSINESS,
+      request: { params: { periodId: 'march' }, query: {}, body: { to } },
+      locale,
+    });
+  };
+  const march: PeriodInBusiness = {
+    businessName: 'Ada Boutique',
+    month: { en: 'March 2026', fr: 'mars 2026' },
+  };
+
+  it('names the month, whose books, and for whom, in both languages', async () => {
+    expect(await say(march, 'en', 'OPEN')).toBe(
+      'Reopen March 2026 in the books of Ada Boutique to every posting: figures already reported can change',
+    );
+    expect(await say(march, 'fr', 'SOFT_CLOSED')).toBe(
+      'Rouvrir mars 2026 dans les livres de Ada Boutique aux seuls comptables : des chiffres déjà communiqués peuvent changer',
+    );
+  });
+
+  it('names nothing it does not know', async () => {
+    expect(await say(null, 'en', 'SOFT_CLOSED')).toBe(
+      'Reopen a closed period in the books of this business to accountants only: figures already reported can change',
     );
   });
 });

@@ -1,3 +1,4 @@
+export * from './lib/audit';
 export * from './lib/account-ledger';
 export * from './lib/closing-conformance';
 export * from './lib/conformance';

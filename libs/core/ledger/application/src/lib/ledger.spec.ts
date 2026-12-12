@@ -350,3 +350,54 @@ describe('the balances', () => {
     });
   });
 });
+
+describe('a closed period, and the step-up that reopens it (ADR 0105)', () => {
+  const change = async (
+    from: 'OPEN' | 'CLOSED',
+    to: string,
+    options: { keepClosed?: boolean; stepUpId?: string },
+  ) => {
+    const made = await opened();
+    const asked = {
+      scope: SHOP,
+      actor: owner,
+      periodId: (made.periods[0] as Period).id,
+    };
+    if (from === 'CLOSED') {
+      await made.ledger.changePeriodStatus({ ...asked, to: 'CLOSED' });
+    }
+    const result = await made.ledger
+      .changePeriodStatus({ ...asked, to, ...options })
+      .then(
+        ({ status }) => status,
+        (error) => `${error.kind} ${error.details?.reason}`,
+      );
+    return { result, details: made.audit.events.at(-1)?.details };
+  };
+
+  it('stays closed when it is asked to, whatever it would become', async () => {
+    for (const to of ['OPEN', 'SOFT_CLOSED']) {
+      const { result, details } = await change('CLOSED', to, {
+        keepClosed: true,
+      });
+      expect(result).toBe('conflict is_closed');
+      expect(details).toMatchObject({ to: 'CLOSED' });
+    }
+  });
+
+  it('does not hold back what reopens nothing', async () => {
+    const options = { keepClosed: true };
+    expect((await change('CLOSED', 'CLOSED', options)).result).toBe('CLOSED');
+    expect((await change('OPEN', 'SOFT_CLOSED', options)).result).toBe(
+      'SOFT_CLOSED',
+    );
+  });
+
+  it('is reopened with the step-up in the trail', async () => {
+    const { result, details } = await change('CLOSED', 'OPEN', {
+      stepUpId: 'step-up-1',
+    });
+    expect(result).toBe('OPEN');
+    expect(details).toMatchObject({ from: 'CLOSED', stepUpId: 'step-up-1' });
+  });
+});

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CORE_BILLING_ROUTES } from './billing';
+import { CORE_LEDGER_ROUTES, reopenPeriodRequest } from './ledger';
 import { CORE_BUSINESS_ROUTES, changeLegalDetailsRequest } from './business';
 import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
@@ -200,6 +201,19 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'business',
     permission: 'billing:manage',
     request: { params: z.strictObject({}), body: null },
+  },
+  {
+    // What was reported or filed from a closed period can change (ADR 0105).
+    action: 'core.periods.reopen',
+    service: 'core',
+    method: 'POST',
+    route: CORE_LEDGER_ROUTES.reopen,
+    scope: 'business',
+    permission: 'periods:reopen',
+    request: {
+      params: z.strictObject({ periodId: z.uuid() }),
+      body: reopenPeriodRequest,
+    },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

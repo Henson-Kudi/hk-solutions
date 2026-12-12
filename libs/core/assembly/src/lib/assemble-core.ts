@@ -101,8 +101,11 @@ import {
 import {
   createAccountLedger,
   createLedger,
+  createLedgerAudit,
+  createOpeningBalances,
   createPackLedgerProfiles,
   type LedgerService,
+  type OpeningBalancesService,
 } from '@hk/core/ledger/application';
 import {
   PgLedgerRepository,
@@ -246,6 +249,8 @@ export interface Core {
   locations: LocationsService;
   chart: ChartOfAccountsService;
   ledger: LedgerService;
+  /** What the accounts held on the first day the books were kept here. */
+  openingBalances: OpeningBalancesService;
   entitlements: EntitlementsService;
   billing: BillingService;
   charging: ChargingService;
@@ -452,6 +457,24 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
             role && { role, businessName: await businessNames.nameOf(scope) }
           );
         },
+        periodIn: async ({ userId, businessId, periodId }) => {
+          const scope = await scopeFor(userId, businessId);
+          if (!scope) return null;
+          const period = (
+            await ledgerUnitOfWork.tenant(scope, () => ledgerRows.listPeriods())
+          ).find(({ id }) => id === periodId);
+          const month = (locale: string): string =>
+            new Intl.DateTimeFormat(locale, {
+              month: 'long',
+              year: 'numeric',
+              timeZone: 'UTC',
+            }).format(new Date(`${period?.startDate}T00:00:00Z`));
+          return {
+            businessName: await businessNames.nameOf(scope),
+            // A period is a calendar month (ADR 0029).
+            month: period ? { en: month('en-GB'), fr: month('fr-FR') } : null,
+          };
+        },
         subscriptionIn: async ({ userId, businessId }) => {
           const scope = await scopeFor(userId, businessId);
           if (!scope) return null;
@@ -597,6 +620,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   // The chart of accounts and the ledger.
   const accountRows = new PgAccountRepository(tables);
   const ledgerRows = new PgLedgerRepository(tables, newId);
+  const ledgerUnitOfWork = createPgLedgerUnitOfWork(database);
   const chartReader = createChartReader(accountRows);
   const ledgerProfiles = createPackLedgerProfiles({ business, packs });
   const chart = createChartOfAccounts({
@@ -622,15 +646,18 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     audit: createAccountsAudit(businessTrail),
   });
-  const ledger = createLedger({
+  const ledgerParts = {
     ledger: ledgerRows,
     chart: chartReader,
     profiles: ledgerProfiles,
     gate,
-    unitOfWork: createPgLedgerUnitOfWork(database),
+    unitOfWork: ledgerUnitOfWork,
     newId,
     today,
-  });
+    audit: createLedgerAudit(businessTrail),
+  };
+  const ledger = createLedger(ledgerParts);
+  const openingBalances = createOpeningBalances(ledgerParts);
 
   // Billing, with entitlements behind its ports (assemble-billing.ts).
   const { billing, charging, changes, usage, parts } = assembleBilling({
@@ -679,6 +706,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     locations,
     chart,
     ledger,
+    openingBalances,
     entitlements,
     billing,
     charging,

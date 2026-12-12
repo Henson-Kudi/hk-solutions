@@ -5,6 +5,7 @@ import { AUTH_PREFIX } from './identity';
 import { BILLING_PREFIX, ENTITLEMENTS_PREFIX } from './billing';
 import { BUSINESS_PREFIX, COUNTRIES_PREFIX } from './business';
 import { INVITES_PREFIX } from './invites';
+import { LEDGER_PREFIX } from './ledger';
 import { BRANCHES_PREFIX, WAREHOUSES_PREFIX } from './locations';
 import { ME_PREFIX } from './me';
 import { MEMBERS_PREFIX } from './members';
@@ -134,6 +135,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: WAREHOUSES_PREFIX, kind: 'business' },
   // Its chart of accounts (ADR 0104).
   { prefix: ACCOUNTS_PREFIX, kind: 'business' },
+  // Its books (ADR 0105).
+  { prefix: LEDGER_PREFIX, kind: 'business' },
   // What it has of HK's products, and what it pays (ADR 0101).
   { prefix: ENTITLEMENTS_PREFIX, kind: 'business' },
   { prefix: BILLING_PREFIX, kind: 'business' },
