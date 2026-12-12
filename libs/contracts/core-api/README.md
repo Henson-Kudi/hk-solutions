@@ -108,6 +108,14 @@ and answer `billingChangeView`: products added or dropped, monthly or yearly, re
 after a step-up (`core.billing.cancel_subscription`). `POST /billing/charges` gives the charge to
 pay. A 409 `BILLING_CHANGED_MEANWHILE` means something else changed first: load it and ask again.
 
+## The chart of accounts (ADR 0104)
+
+`GET /accounts` gives the chart by code (`accounts:view`). Accounts are added, changed with the
+`version` that was read, archived, restored, or deleted when never used. The first account beneath
+one in use must say `takesOverParent: true`: the balance and the role move to it. Someone limited to
+branches adds `?branchId=`, one of theirs. `POST /accounts/import/preview` says what a CSV file
+still needs before `POST /onboarding/books` makes a chart of it.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

@@ -1,4 +1,5 @@
 import {
+  createAccountsAudit,
   createChartOfAccounts,
   createChartReader,
   createPackChartProfiles,
@@ -619,6 +620,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     gate,
     unitOfWork: createPgAccountsUnitOfWork(database),
     newId,
+    audit: createAccountsAudit(businessTrail),
   });
   const ledger = createLedger({
     ledger: ledgerRows,

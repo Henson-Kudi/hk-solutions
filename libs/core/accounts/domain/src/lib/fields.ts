@@ -9,11 +9,38 @@ import {
   err,
   ok,
   parseLocalizedText,
+  type DomainErrorKind,
   type LocalizedText,
   type Result,
 } from '@hk/platform/universal';
 import { ACCOUNT_RULES } from './account';
 import { ACCOUNT_ERRORS } from './errors';
+
+/**
+ * What kind of refusal each code is, whoever gives it. A code not listed
+ * says that a value is wrong. These say that the request is sound and the
+ * chart, as it stands, does not allow it.
+ */
+const KINDS: Readonly<Record<string, DomainErrorKind>> = {
+  [ACCOUNT_ERRORS.ACCOUNT_NOT_FOUND]: 'not-found',
+  [ACCOUNT_ERRORS.BRANCH_NOT_ALLOWED]: 'forbidden',
+  [ACCOUNT_ERRORS.CODE_TAKEN]: 'conflict',
+  [ACCOUNT_ERRORS.CURRENCY_FIXED]: 'conflict',
+  [ACCOUNT_ERRORS.PARENT_ARCHIVED]: 'conflict',
+  [ACCOUNT_ERRORS.PARENT_NEEDS_HEIR]: 'conflict',
+  [ACCOUNT_ERRORS.HEIR_NOT_NEEDED]: 'conflict',
+  [ACCOUNT_ERRORS.LOCKED]: 'conflict',
+  [ACCOUNT_ERRORS.BRANCH_POLICY_IN_USE]: 'conflict',
+  [ACCOUNT_ERRORS.ROLE_NEEDS_POSTABLE]: 'conflict',
+  [ACCOUNT_ERRORS.ROLE_LOCKED]: 'conflict',
+  [ACCOUNT_ERRORS.ROLE_REQUIRED]: 'conflict',
+  [ACCOUNT_ERRORS.HOLDS_ROLE]: 'conflict',
+  [ACCOUNT_ERRORS.HAS_CHILDREN]: 'conflict',
+  [ACCOUNT_ERRORS.HAS_POSTINGS]: 'conflict',
+  [ACCOUNT_ERRORS.BALANCE_NOT_ZERO]: 'conflict',
+  [ACCOUNT_ERRORS.ARCHIVED]: 'conflict',
+  [ACCOUNT_ERRORS.CHANGED_MEANWHILE]: 'conflict',
+};
 
 /**
  * The checks on one field of an account. Used when an account is added or
@@ -25,7 +52,8 @@ export const accountFailure = (
   code: string,
   message: string,
   details?: Record<string, string | number | boolean | null>,
-): DomainError => new DomainError(code, message, { details });
+): DomainError =>
+  new DomainError(code, message, { kind: KINDS[code], details });
 
 const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
