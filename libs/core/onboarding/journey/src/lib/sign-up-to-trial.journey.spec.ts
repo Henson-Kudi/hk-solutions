@@ -1,4 +1,6 @@
 import {
+  createFakePasskeyVerifier,
+  giveFakePasskey,
   testSecretBox,
   testStepUpSigning,
 } from '@hk/core/identity/application';
@@ -165,6 +167,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
   let entitlements: Core['entitlements'];
   let billing: Core['billing'];
   let onboarding: Core['onboarding'];
+  let passkeys: Core['passkeys'];
   /** Billing with a store that cannot save a subscription. */
   let brokenBilling: BillingService;
   let charging: Core['charging'];
@@ -220,6 +223,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
 
   const start = async (fixture: Fixture) => {
     const userId = await signUp(fixture.signUpBy);
+    await giveFakePasskey(passkeys, userId);
     const made = await onboarding.startBusiness({
       ...fixture.business,
       userId,
@@ -297,8 +301,8 @@ describeWithPostgres('from sign-up to a business on trial', () => {
           `https://app.example.com/identifier-change#${token}`,
         // Not what these tests are about.
         warn: () => undefined,
-        // Off: no domain is set for them here.
-        passkeyVerifier: null,
+        // Stands in for WebAuthn: an owner needs a passkey (ADR 0094).
+        passkeyVerifier: createFakePasskeyVerifier(),
         // Not what these tests are about (ADR 0086).
         stepUp: testStepUpSigning,
         authenticatorSecrets: testSecretBox,
@@ -320,6 +324,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       entitlements,
       billing,
       onboarding,
+      passkeys,
       charging,
       usage,
       locations,
@@ -414,6 +419,19 @@ describeWithPostgres('from sign-up to a business on trial', () => {
       ]);
       // Never the phone number or the email itself.
       expect(JSON.stringify(await trail())).not.toContain(lastIdentifier);
+    });
+
+    it('they cannot create a business yet: first a passkey or the authenticator (ADR 0094)', async () => {
+      const create = () =>
+        onboarding.startBusiness({
+          ...fixture.business,
+          userId,
+          country: pack.code,
+        });
+      expect(await errorOf(create)).toBe('IDENTITY_STRONG_FACTOR_REQUIRED');
+      expect(await access.listBusinesses({ userId })).toEqual([]);
+
+      await giveFakePasskey(passkeys, userId);
     });
 
     it('they create their business: in set-up, with its country’s currency and time zone', async () => {

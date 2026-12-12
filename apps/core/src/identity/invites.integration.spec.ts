@@ -12,6 +12,7 @@ import {
   waitingInvites,
   type SessionTokens,
 } from '@hk/contracts/core-api';
+import { giveFakePasskey } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
 import request from 'supertest';
 import { startTestServer, type TestServer } from '../testing/test-server';
@@ -102,6 +103,7 @@ describeWithPostgres('invites', () => {
           userId: tokens.userId,
           sessionId: tokens.sessionId,
           signedInAt: new Date().toISOString(),
+          setupOnly: false,
         })}`,
       )
       .send(body);
@@ -116,6 +118,7 @@ describeWithPostgres('invites', () => {
   /** A business its owner has started, and the id of its cashier role. */
   const shop = async (name = 'Ada Boutique'): Promise<Shop> => {
     const owner = await signedIn();
+    await giveFakePasskey(server.parts.core.passkeys, owner.userId);
     const made = await server.parts.core.onboarding.startBusiness({
       userId: owner.userId,
       country: 'CM',
@@ -256,6 +259,7 @@ describeWithPostgres('invites', () => {
           userId: invitee.userId,
           sessionId: invitee.sessionId,
           signedInAt: new Date().toISOString(),
+          setupOnly: false,
         })}`,
       );
     expect(myBusinesses.parse(theirs.body).businesses).toEqual([]);

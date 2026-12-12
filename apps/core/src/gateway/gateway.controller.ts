@@ -9,6 +9,7 @@ import {
   type AuthenticatedSession,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
+import { strongFactorRequired } from '@hk/core/identity/application';
 import { RequireScope } from '@hk/platform/internal-auth';
 import { IdempotencyExempt, ZodValidationPipe } from '@hk/platform/nest';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
@@ -58,6 +59,9 @@ export class GatewayController {
     const session = await sessions.authenticate({
       accessToken: input.accessToken,
     });
+    //    And may it do more than set up a passkey or the authenticator
+    //    (ADR 0094)? Said before anything about the business.
+    if (session.setupOnly) throw strongFactorRequired();
     // 2. Identity: is the person a member, and may they work in this branch?
     const allowed = await access.authorize({
       userId: session.userId,

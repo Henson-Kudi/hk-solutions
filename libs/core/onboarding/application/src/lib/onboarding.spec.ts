@@ -53,6 +53,7 @@ const world = (
     now?: string;
     timeZone?: string;
     fiscalYearStartMonth?: number;
+    held?: { hasPasskey: boolean; hasAuthenticator: boolean };
   } = {},
 ) => {
   /** Everything that wrote something, in order. */
@@ -88,6 +89,10 @@ const world = (
   let subscription: StoredSubscription | null = null;
 
   const services = {
+    security: {
+      factsFor: async () =>
+        options.held ?? { hasPasskey: true, hasAuthenticator: false },
+    },
     businesses: {
       createBusiness: async () => {
         attempt('createBusiness');
@@ -230,6 +235,7 @@ describe('from a new business to one that is open', () => {
     });
     expect(started.business.status).toBe('SETUP');
     expect(summary(started.progress)).toEqual([
+      'security: done',
       'business: done',
       'books: todo',
       'products: todo',
@@ -257,10 +263,42 @@ describe('from a new business to one that is open', () => {
     ]);
   });
 
+  it.each([
+    ['a passkey', { hasPasskey: true, hasAuthenticator: false }],
+    ['the authenticator', { hasPasskey: false, hasAuthenticator: true }],
+  ])('creates the business of a person with %s', async (_label, held) => {
+    const made = world({ held });
+    await made.onboarding.startBusiness({
+      userId: owner.userId,
+      country: 'CM',
+      name: 'Ada Shop',
+      legalForm: 'ltd',
+    });
+    expect(made.done).toEqual(['createBusiness']);
+  });
+
+  it('creates none for a person with neither, and says what to do first (ADR 0094)', async () => {
+    const made = world({
+      held: { hasPasskey: false, hasAuthenticator: false },
+    });
+    expect(
+      await errorOf(() =>
+        made.onboarding.startBusiness({
+          userId: owner.userId,
+          country: 'CM',
+          name: 'Ada Shop',
+          legalForm: 'ltd',
+        }),
+      ),
+    ).toBe(ONBOARDING_ERRORS.STRONG_FACTOR_REQUIRED);
+    expect(made.done).toEqual([]);
+  });
+
   it('takes the two steps in either order', async () => {
     const made = world();
     const products = await made.products();
     expect(summary(products.progress)).toEqual([
+      'security: done',
       'business: done',
       'books: todo',
       'products: done',
@@ -390,7 +428,7 @@ describe('a step interrupted half-way', () => {
         actor: owner,
       });
       expect(between.next).toBe('books');
-      expect(between.steps[1]?.parts).toEqual({
+      expect(between.steps.find(({ key }) => key === 'books')?.parts).toEqual({
         chart: before.includes('createChartFromTemplate'),
         fiscalYear: before.includes('openFiscalYear 2027-01-01'),
         marked: false,
@@ -472,18 +510,21 @@ describe('where a business is', () => {
     const ask = async () =>
       summary(await made.onboarding.getProgress({ scope: SHOP, actor: owner }));
     expect(await ask()).toEqual([
+      'security: done',
       'business: done',
       'books: todo',
       'products: todo',
     ]);
     await made.books();
     expect(await ask()).toEqual([
+      'security: done',
       'business: done',
       'books: done',
       'products: todo',
     ]);
     await made.products();
     expect(await ask()).toEqual([
+      'security: done',
       'business: done',
       'books: done',
       'products: done',

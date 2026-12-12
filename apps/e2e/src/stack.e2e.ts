@@ -1,4 +1,6 @@
 import {
+  createFakePasskeyVerifier,
+  giveFakePasskey,
   testSecretBox,
   testStepUpSigning,
 } from '@hk/core/identity/application';
@@ -12,6 +14,7 @@ import {
   invitePreview,
   myBusinesses,
   mySessions,
+  preparedAuthenticator,
   signInResult,
   signedUp,
 } from '@hk/contracts/core-api';
@@ -28,6 +31,7 @@ import { createPackRegistry } from '@hk/country-packs/kernel';
 import { createDatabase, type Database } from '@hk/platform/db';
 import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
 import { pgSchema } from 'drizzle-orm/pg-core';
+import { Secret, TOTP } from 'otpauth';
 import { PORTS, startStack, type Stack } from './stack';
 
 /**
@@ -54,13 +58,13 @@ const local = (port: number, path: string): string =>
 
 /**
  * The tokens of a one-step sign-in. No one here has an authenticator app, so
- * a sign-in that asks for a second step is a failure (ADR 0088). An owner
- * with no passkey signs in to a setup-only session (ADR 0094): a session
- * all the same.
+ * a sign-in that asks for a second step is a failure (ADR 0088), and one
+ * that must set up a strong factor first is the test's to ask for
+ * (ADR 0094).
  */
 const oneStepTokens = (body: unknown) => {
   const result = signInResult.parse(body);
-  if (result.outcome === 'second_step') {
+  if (result.outcome !== 'signed_in') {
     throw new Error('expected a one-step sign-in');
   }
   return result;
@@ -95,8 +99,8 @@ describe('the Compose stack (plan row 3.11)', () => {
           `https://app.example.com/identifier-change#${token}`,
         // Not what these tests are about.
         warn: () => undefined,
-        // Off: no domain is set for them here.
-        passkeyVerifier: null,
+        // Stands in for WebAuthn: an owner needs a passkey (ADR 0094).
+        passkeyVerifier: createFakePasskeyVerifier(),
         // Not what these tests are about (ADR 0086).
         stepUp: testStepUpSigning,
         authenticatorSecrets: testSecretBox,
@@ -135,6 +139,9 @@ describe('the Compose stack (plan row 3.11)', () => {
       throw new Error('expected a one-step sign-in (ADR 0088)');
     }
     accessToken = signedIn.accessToken;
+
+    // They set up a passkey, as an owner must (ADR 0094).
+    await giveFakePasskey(core.passkeys, signedUp.userId);
 
     // They open a business, and take a trial of Sales: not of Purchases.
     const made = await core.onboarding.startBusiness({
@@ -402,6 +409,71 @@ describe('the Compose stack (plan row 3.11)', () => {
         roleKey: 'cashier',
       }),
     ]);
+  });
+
+  it('holds a member whose role requires it to setting up the authenticator, through the gateway, and then lets them in (ADR 0094)', async () => {
+    const email = `e2e-${randomUUID()}@example.com`;
+    const owner = await signInThrough(PHONE);
+    await signUpByEmail(email, 'Dia Example');
+    const { userId } = await signInThrough(email);
+    const scope = { tenantId, businessId };
+    const role = await core.access.createRole({
+      scope,
+      actorUserId: owner.userId,
+      name: 'Back office',
+      permissions: ['invoices:view'],
+      requiresStrongFactor: true,
+    });
+    await core.access.addMember({
+      scope,
+      actorUserId: owner.userId,
+      userId,
+      roleId: role.id,
+    });
+
+    const answer = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
+      identifier: email,
+      password: PASSWORD,
+    });
+    const held = signInResult.parse(await answer.json());
+    if (held.outcome !== 'setup_required') {
+      throw new Error('expected a setup-only session');
+    }
+    const authorization = `Bearer ${held.accessToken}`;
+    const send = (method: string, path: string, body?: object) =>
+      fetch(local(PORTS.gateway, `/v1${path}`), {
+        method,
+        headers: {
+          authorization,
+          'x-business-id': businessId,
+          'idempotency-key': randomUUID(),
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+    // Neither their account nor the business, until one is set up.
+    for (const path of [CORE_ME_ROUTES.sessions, '/sales/invoices']) {
+      const refused = await send('GET', path);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        code: 'IDENTITY_STRONG_FACTOR_REQUIRED',
+      });
+    }
+
+    // The app, with no step-up: they have only just signed in.
+    const setup = await send('POST', CORE_ME_ROUTES.authenticatorSetup);
+    const { secret } = preparedAuthenticator.parse(await setup.json());
+    const checked = await send('POST', CORE_ME_ROUTES.authenticatorCheck, {
+      code: TOTP.generate({ secret: Secret.fromBase32(secret) }),
+    });
+    expect(checked.status).toBe(204);
+    const on = await send('POST', CORE_ME_ROUTES.authenticator);
+    expect(on.status).toBe(200);
+
+    // The same session is now a whole one.
+    expect((await send('GET', CORE_ME_ROUTES.sessions)).status).toBe(200);
+    expect((await send('GET', '/sales/invoices')).status).toBe(503);
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

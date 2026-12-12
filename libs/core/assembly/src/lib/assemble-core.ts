@@ -555,6 +555,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   const onboarding = createOnboarding({
+    security: strongFactors,
     access,
     businesses,
     chart,

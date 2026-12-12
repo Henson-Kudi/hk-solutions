@@ -127,6 +127,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
  * gateway must know before it forwards a request made in a business:
  *
  * 1. the session is live                      else 401 IDENTITY_SESSION_INVALID
+ *    and not held to setting up a passkey or
+ *    the authenticator (ADR 0094)             else 403 IDENTITY_STRONG_FACTOR_REQUIRED
  * 2. the person is an active member, and may
  *    work in the branch the request names     else 403 IDENTITY_ACCESS_DENIED
  * 3. the business is open to them (while it is
@@ -145,6 +147,7 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
  */
 export const ADMISSION_REFUSALS = {
   IDENTITY_SESSION_INVALID: 401,
+  IDENTITY_STRONG_FACTOR_REQUIRED: 403,
   IDENTITY_ACCESS_DENIED: 403,
   TENANCY_BUSINESS_IN_SETUP: 403,
   TENANCY_BRANCH_NOT_FOUND: 404,

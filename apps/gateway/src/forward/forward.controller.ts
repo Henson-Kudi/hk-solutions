@@ -141,6 +141,8 @@ export class ForwardController {
           userId: session.userId,
           sessionId: session.sessionId,
           signedInAt: session.signedInAt,
+          // Core refuses what such a session may not do (ADR 0094).
+          setupOnly: session.setupOnly,
         });
       }
       case 'business': {

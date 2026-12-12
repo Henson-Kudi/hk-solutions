@@ -95,6 +95,7 @@ describeWithPostgres('the authenticator app (ADR 0087)', () => {
         userId: tokens.userId,
         sessionId: tokens.sessionId,
         signedInAt: new Date().toISOString(),
+        setupOnly: false,
       })}`,
     };
   };

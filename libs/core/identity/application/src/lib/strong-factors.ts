@@ -24,6 +24,15 @@ export const lastStrongFactor = () =>
     'conflict',
   );
 
+/** A setup-only session, asking for anything but the setup (ADR 0094). */
+export const strongFactorRequired = () =>
+  identityFailure(
+    IDENTITY_ERRORS.STRONG_FACTOR_REQUIRED,
+    'Set up a passkey or the authenticator app first.',
+    undefined,
+    'forbidden',
+  );
+
 /** What is known about a person's strong factors, and how many passkeys. */
 export type StrongFactorCount = StrongFactorFacts & { passkeys: number };
 

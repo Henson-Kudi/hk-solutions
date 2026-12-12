@@ -38,6 +38,12 @@ export interface PersonPrincipal {
   readonly sessionId: string;
   /** When that session was signed in, ISO 8601: a recent sign-in can be required. */
   readonly signedInAt: string;
+  /**
+   * The person must set up a passkey or the authenticator app first
+   * (ADR 0094). Such a session reaches only the routes marked
+   * @AllowSetupOnly().
+   */
+  readonly setupOnly: boolean;
   /** The service that minted the token. */
   readonly issuer: string;
   /** The token's unique id (jti), for audit and log correlation. */

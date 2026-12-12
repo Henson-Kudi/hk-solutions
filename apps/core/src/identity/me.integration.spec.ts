@@ -14,6 +14,7 @@ import {
 } from '@hk/contracts/core-api';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
+import { giveFakePasskey } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
 import { createUuidV7Generator } from '@hk/platform/universal';
 import request from 'supertest';
@@ -87,6 +88,7 @@ describeWithPostgres("a person's own account", () => {
       userId: tokens.userId,
       sessionId: tokens.sessionId,
       signedInAt: new Date().toISOString(),
+      setupOnly: false,
     });
 
   /** A request to /me, as the gateway forwards it for this session. */
@@ -360,14 +362,16 @@ describeWithPostgres("a person's own account", () => {
 
   describe('businesses', () => {
     /** A business the person starts: in set-up, theirs. */
-    const startBusiness = (userId: string, name: string) =>
-      server.parts.core.onboarding.startBusiness({
+    const startBusiness = async (userId: string, name: string) => {
+      await giveFakePasskey(server.parts.core.passkeys, userId);
+      return server.parts.core.onboarding.startBusiness({
         userId,
         country: 'CM',
         name,
         legalForm: 'sarl',
         registration: { niu: 'M012345678901A', tax_regime: 'real' },
       });
+    };
 
     const listOf = async (tokens: SessionTokens) => {
       const answer = await asPerson(tokens, 'get', CORE_ME_ROUTES.businesses);
@@ -496,6 +500,7 @@ describeWithPostgres("a person's own account", () => {
         userId: newId(),
         sessionId: newId(),
         signedInAt: new Date().toISOString(),
+        setupOnly: false,
       });
 
       const answer = await http()

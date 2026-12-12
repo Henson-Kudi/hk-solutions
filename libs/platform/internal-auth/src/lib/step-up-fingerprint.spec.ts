@@ -97,6 +97,7 @@ describe('a step-up token, checked with the service fingerprint (ADR 0089)', () 
       userId: USER,
       sessionId: SESSION,
       signedInAt: NOW.toISOString(),
+      setupOnly: false,
     });
     return request(app.getHttpServer())
       .put(ROUTE)

@@ -36,6 +36,7 @@ import {
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
 import {
+  AllowSetupOnly,
   CurrentPrincipal,
   RequirePerson,
   RequireStepUp,
@@ -98,6 +99,10 @@ const stepUpIdParam = new ZodValidationPipe(z.uuid());
  * core has said whose session the request carries. The person and the
  * session are the token's: nothing in the body or the address can name
  * someone else.
+ *
+ * A setup-only session (ADR 0094) reaches only the routes marked
+ * @AllowSetupOnly: those that set up a passkey or the authenticator, and
+ * signing out.
  */
 @Controller()
 @RequirePerson()
@@ -141,6 +146,7 @@ export class MeController {
   }
 
   @Post(CORE_ME_ROUTES.signOut)
+  @AllowSetupOnly()
   @HttpCode(204)
   @IdempotencyExempt(ENDING_AGAIN)
   async signOut(@CurrentPrincipal() person: PersonPrincipal): Promise<void> {
@@ -212,6 +218,7 @@ export class MeController {
    * in words to show, and how to prove it is you.
    */
   @Post(CORE_ME_ROUTES.stepUp)
+  @AllowSetupOnly()
   @HttpCode(201)
   @IdempotencyExempt(STARTS_A_STEP_UP)
   startStepUp(
@@ -234,6 +241,7 @@ export class MeController {
 
   /** The proof: answered with a token for exactly the request started. */
   @Post(CORE_ME_ROUTES.verifyStepUp)
+  @AllowSetupOnly()
   @HttpCode(200)
   @IdempotencyExempt(STEP_UP_USED_UP)
   verifyStepUp(
@@ -252,6 +260,7 @@ export class MeController {
 
   /** Starts adding a passkey (ADR 0085): the options for the device. */
   @Post(CORE_ME_ROUTES.passkeyRegistrationOptions)
+  @AllowSetupOnly()
   @HttpCode(200)
   @IdempotencyExempt(STARTS_A_CEREMONY)
   passkeyRegistrationOptions(
@@ -267,6 +276,7 @@ export class MeController {
    * step-up (ADR 0086): a stolen session must not leave a way back in.
    */
   @Post(CORE_ME_ROUTES.passkeys)
+  @AllowSetupOnly()
   @HttpCode(201)
   @RequireStepUp('core.passkeys.add')
   @Idempotent({ transactions: 'own' })
@@ -283,6 +293,7 @@ export class MeController {
   }
 
   @Get(CORE_ME_ROUTES.passkeys)
+  @AllowSetupOnly()
   async passkeys(
     @CurrentPrincipal() person: PersonPrincipal,
   ): Promise<MyPasskeys> {
@@ -329,6 +340,7 @@ export class MeController {
 
   /** Whether the authenticator app is on, and backup codes left (ADR 0087). */
   @Get(CORE_ME_ROUTES.authenticator)
+  @AllowSetupOnly()
   authenticator(
     @CurrentPrincipal() person: PersonPrincipal,
   ): Promise<AuthenticatorStatus> {
@@ -340,6 +352,7 @@ export class MeController {
    * Nothing is on until a code from the app is checked and it is turned on.
    */
   @Post(CORE_ME_ROUTES.authenticatorSetup)
+  @AllowSetupOnly()
   @HttpCode(200)
   @IdempotencyExempt(SHOWS_A_SECRET)
   setUpAuthenticator(
@@ -350,6 +363,7 @@ export class MeController {
 
   /** A code from the app, proving it holds the secret. */
   @Post(CORE_ME_ROUTES.authenticatorCheck)
+  @AllowSetupOnly()
   @HttpCode(204)
   @IdempotencyExempt(CODE_USED_UP)
   async checkAuthenticator(
@@ -368,6 +382,7 @@ export class MeController {
    * step-up: a stolen session must not choose the second factor.
    */
   @Post(CORE_ME_ROUTES.authenticator)
+  @AllowSetupOnly()
   @HttpCode(200)
   @RequireStepUp('core.authenticator.turn_on')
   @Idempotent({ transactions: 'own' })

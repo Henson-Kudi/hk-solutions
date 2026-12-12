@@ -55,9 +55,10 @@ describe('what the gateway asks core', () => {
 });
 
 describe('the refusals of an admission', () => {
-  it('are the six of the five questions, each with the status the client gets', () => {
+  it('are the seven of the five questions, each with the status the client gets', () => {
     expect(ADMISSION_REFUSALS).toEqual({
       IDENTITY_SESSION_INVALID: 401,
+      IDENTITY_STRONG_FACTOR_REQUIRED: 403,
       IDENTITY_ACCESS_DENIED: 403,
       TENANCY_BUSINESS_IN_SETUP: 403,
       TENANCY_BRANCH_NOT_FOUND: 404,

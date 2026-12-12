@@ -114,6 +114,8 @@ export interface PersonTokenInput {
   sessionId: string;
   /** When the session was signed in, ISO 8601. */
   signedInAt: string;
+  /** As core said of the session: it may only set up a strong factor (ADR 0094). */
+  setupOnly: boolean;
 }
 
 export interface ServiceTokenInput {
@@ -189,6 +191,7 @@ export const createTokenSigner = (options: TokenSignerOptions): TokenSigner => {
         token_use: 'person',
         sid: input.sessionId,
         sat: input.signedInAt,
+        suo: input.setupOnly,
       }),
     serviceToken: (input) =>
       sign(input.audience, issuer, {
@@ -378,12 +381,16 @@ export const createTokenVerifier = (
       }
       const sessionId = payload['sid'];
       const signedInAt = payload['sat'];
+      // Never left out: a token that does not say is refused, so that
+      // forgetting it cannot open every route.
+      const setupOnly = payload['suo'];
       // A person token names no business. One that does is not a person
       // token that can be read as a user token, or the other way round.
       if (
         !isUuid(subject) ||
         !isUuid(sessionId) ||
         !isInstant(signedInAt) ||
+        typeof setupOnly !== 'boolean' ||
         'tid' in payload ||
         'bid' in payload ||
         'brid' in payload ||
@@ -396,6 +403,7 @@ export const createTokenVerifier = (
         userId: subject,
         sessionId,
         signedInAt,
+        setupOnly,
         issuer,
         tokenId,
       });

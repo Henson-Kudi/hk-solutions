@@ -44,12 +44,23 @@ contacts() {}
 @Get('health/live')
 @Public() // no token needed
 live() {}
+
+@Get('me/sessions')
+@RequirePerson() // a person signed in, in no business (ADR 0079)
+sessions(@CurrentPrincipal() person: PersonPrincipal) {}
+
+@Post('me/sign-out')
+@RequirePerson()
+@AllowSetupOnly() // also while they must set up a strong factor first (ADR 0095)
+signOut() {}
 ```
 
 - **Deny by default.** A route that is not `@Public()` needs a valid token: 401 without one.
 - **A user request runs in the tenant context of its token.** `internalAuth()` starts it, so
   `withTenantTransaction` and every repository are scoped to the user's business with no ids passed
   around. The caller is also on every log line.
+- **A setup-only person reaches only `@AllowSetupOnly()` routes**: 403
+  `IDENTITY_STRONG_FACTOR_REQUIRED` anywhere else. A new route is closed to them until it is marked.
 - **403** when the token is valid but the caller is the wrong kind, or lacks a permission or scope.
 
 ## Making calls

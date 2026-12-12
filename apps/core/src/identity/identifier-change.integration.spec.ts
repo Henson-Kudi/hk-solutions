@@ -101,6 +101,7 @@ describeWithPostgres(
         userId: tokens.userId,
         sessionId: tokens.sessionId,
         signedInAt: new Date().toISOString(),
+        setupOnly: false,
       })}`;
       return { phone, tokens, userId: tokens.userId, auth };
     };
