@@ -1,6 +1,6 @@
 # ADR 0051: Billing's use cases: changing a subscription
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0102
 - **Date:** 2026-12-03
 - **Decided by:** Henson
 - **Relates to:** ADR 0045 (entitlements), ADR 0047 (subscriptions), ADR 0048 (charges and credit),
