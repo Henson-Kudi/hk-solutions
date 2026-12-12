@@ -251,6 +251,77 @@ describe('a subscription', () => {
   });
 });
 
+/**
+ * ⚑ Money path (ADR 0102). Written before the code and merged marked
+ * `it.failing`: the implementation PR turns each into `it` and changes
+ * nothing else in them.
+ */
+describe('the next period, paid before it starts', () => {
+  const END = addDays(NOW, 30);
+  const next = (products: readonly string[], startsAt = END) => ({
+    scope: SHOP,
+    items: products.map((product) => ({
+      product,
+      included: product === 'core' ? { users: 5 } : {},
+      startsAt,
+      endsAt: addDays(startsAt, 30),
+    })),
+  });
+
+  it.failing(
+    'extends what the business has: nothing stops meanwhile',
+    async () => {
+      const made = world();
+      const [, first] = await made.subscribe(['core', 'sales']);
+      made.clock.set(addDays(NOW, 28));
+      const before = await made.service.entitlements({ scope: SHOP });
+      const [, renewed] = await made.service.setSubscription(
+        next(['core', 'sales']),
+      );
+      expect(renewed).toMatchObject({
+        id: first?.id,
+        startsAt: NOW,
+        endsAt: addDays(END, 30),
+      });
+      // The same standing and the same included, to a later end.
+      expect(await made.service.entitlements({ scope: SHOP })).toEqual(
+        before.map((each) =>
+          each.product === 'core'
+            ? each
+            : {
+                ...each,
+                endsAt: addDays(END, 30),
+                nextChangeAt: addDays(END, 30),
+              },
+        ),
+      );
+      expect(await made.service.enabledProducts(SHOP)).toEqual(['sales']);
+    },
+  );
+
+  // Already so, and to stay so.
+  it('gives a product it did not have from the start of that period', async () => {
+    const made = world();
+    await made.subscribe(['sales']);
+    made.clock.set(addDays(NOW, 28));
+    await made.service.setSubscription(next(['purchases']));
+    expect(await made.standings()).toEqual({ core: 'ACTIVE', sales: 'ACTIVE' });
+    made.clock.set(END);
+    expect(await made.standings()).toMatchObject({ purchases: 'ACTIVE' });
+  });
+
+  it('does not fill a gap: after a restart it counts from the restart', async () => {
+    const made = world();
+    await made.subscribe(['sales']);
+    const restart = addDays(END, 60);
+    made.clock.set(restart);
+    const [restarted] = await made.service.setSubscription(
+      next(['sales'], restart),
+    );
+    expect(restarted).toMatchObject({ startsAt: restart });
+  });
+});
+
 describe('a trial', () => {
   it('gives a product from now for its days', async () => {
     const made = world();

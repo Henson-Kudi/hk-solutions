@@ -55,7 +55,7 @@ these before proposing a change to how the repo is structured.
 | [0048](./0048-charges-and-credit.md)                                        | Charges, payments and credit                                                    | Accepted                           |
 | [0049](./0049-billing-price-books-and-starting.md)                          | Billing's use cases: price books, quotes and starting a subscription            | Accepted                           |
 | [0050](./0050-billing-charges-and-payments.md)                              | Billing's use cases: a charge for a period, and what a payment does             | Accepted                           |
-| [0051](./0051-billing-changing-a-subscription.md)                           | Billing's use cases: changing a subscription                                    | Accepted                           |
+| [0051](./0051-billing-changing-a-subscription.md)                           | Billing's use cases: changing a subscription                                    | Partly superseded by 0102          |
 | [0052](./0052-billing-on-postgresql.md)                                     | Billing on PostgreSQL                                                           | Accepted                           |
 | [0053](./0053-fiscal-years-opened-by-postings.md)                           | Fiscal years are opened by the postings that need them                          | Accepted                           |
 | [0054](./0054-a-business-has-a-time-zone.md)                                | A business has a time zone                                                      | Accepted                           |
@@ -106,6 +106,7 @@ these before proposing a change to how the repo is structured.
 | [0099](./0099-a-business-over-http.md)                                      | A business over HTTP, with a step-up for its legal details                      | Accepted                           |
 | [0100](./0100-branches-and-warehouses-over-http.md)                         | Branches and warehouses over HTTP                                               | Accepted                           |
 | [0101](./0101-what-a-business-has-and-pays-over-http.md)                    | What a business has and pays, over HTTP                                         | Accepted                           |
+| [0102](./0102-paying-early-and-changes-that-meet.md)                        | Paying early, and changes to a subscription that meet                           | Accepted                           |
 
 ## Adding one
 
