@@ -904,6 +904,40 @@ describeWithPostgres('from sign-up to a business on trial', () => {
           clock.set(START);
         }
       });
+
+      it('renews before its period ends, and has its products all along (ADR 0102)', async () => {
+        const products = async () =>
+          (await entitlements.entitlements({ scope }))
+            .filter((each) => each.product !== 'core')
+            .map((each) => `${each.product} ${each.standing} ${each.endsAt}`);
+        const early = new Date(new Date(paidUntil).getTime() - 2 * DAY_MS);
+        clock.set(early);
+        try {
+          const { charge } = await charging.issuePeriodCharge({ scope });
+          const renewed = await charging.confirmPayment({
+            scope,
+            chargeId: charge.id,
+            paymentId: createUuidV7Generator()(),
+            amount: charge.due,
+            currency: charge.currency,
+            receivedAt: early.toISOString(),
+          });
+          const next = renewed.subscription.subscription.period;
+          if (!next) throw new Error('the subscription has no period');
+          expect(next.startsAt).toBe(paidUntil);
+          const held = [...fixture.products]
+            .sort()
+            .map((product) => `${product} ACTIVE ${next.endsAt}`);
+          // Now, when the old period ends, and on the new one's last day.
+          const last = new Date(new Date(next.endsAt).getTime() - DAY_MS);
+          for (const at of [early, next.startsAt, last]) {
+            clock.set(at);
+            expect(await products()).toEqual(held);
+          }
+        } finally {
+          clock.set(START);
+        }
+      });
     },
   );
 

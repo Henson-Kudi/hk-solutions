@@ -19,7 +19,12 @@ import {
 } from '@hk/platform/universal';
 import { BILLING_PERMISSIONS, BILLING_STAFF_PERMISSIONS } from './billing';
 import type { ChargingService } from './charging';
-import { cancelStoredCharge, giveWithinPeriod, valueOf } from './internal';
+import {
+  cancelStoredCharge,
+  changedMeanwhile,
+  giveWithinPeriod,
+  valueOf,
+} from './internal';
 import type {
   Actor,
   BillingAudit,
@@ -127,14 +132,19 @@ export interface ChangesService {
    *   Henson).
    * - **While a paid period runs**, the business gets the products when
    *   it has paid for them (decided by Henson). An `addition` charge is
-   *   issued for the days left, payable until the period ends, with the
+   *   issued for the days left, payable until the period ends or the
+   *   next one is paid for, with the
    *   products on its terms; the subscription is not changed. It uses
    *   credit first: covered in full, it is paid at once and the products
    *   are given at once. `confirmPayment` gives them otherwise.
    * - An open addition charge is cancelled, its credit given back, and
    *   the new one is for its products and these together.
    * - When the days left cost nothing, the products are given at once,
-   *   with no charge.
+   *   with no charge, and those of an open addition with them: it is
+   *   cancelled (ADR 0102).
+   * - Refused with BILLING_CHANGED_MEANWHILE, and nothing written, when the
+   *   subscription or the open addition changed since it was read
+   *   (ADR 0102).
    * - **With no paid period running** (a trial, or a period that has
    *   ended), the products join the subscription at once and are on its
    *   next charge. The open charge for a period is replaced.
@@ -432,6 +442,13 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           actorId: actor.userId,
           details,
           replace: 'reissue',
+          // Its products are given with these: it is not to be paid.
+          first: async () => {
+            const open = await charges.findOpenAddition();
+            if (open?.charge.id !== waiting?.charge.id)
+              throw changedMeanwhile();
+            if (open) await cancelStoredCharge(chargePorts, open, now);
+          },
           save: () =>
             giveWithinPeriod(
               { subscriptions, claims },
@@ -455,7 +472,15 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
       );
       const done = await unitOfWork.tenant(scope, async () => {
         await renewals.noteDue(scope, now);
+        // The note is held: what is read now stands until this is done.
+        const standing = await subscriptions.getSubscription();
         const open = await charges.findOpenAddition();
+        if (
+          standing?.version !== stored.version ||
+          open?.charge.id !== waiting?.charge.id
+        ) {
+          throw changedMeanwhile();
+        }
         if (open) await cancelStoredCharge(chargePorts, open, now);
         const issued = valueOf(
           issueCharge({

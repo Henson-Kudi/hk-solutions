@@ -652,81 +652,75 @@ describeWithPostgres('billing on PostgreSQL', () => {
 
     // Written before the code (ADR 0102): the implementation PR turns it
     // into `it` and changes nothing else in it.
-    it.failing(
-      'add two products: one is charged, the other is refused, and none is lost',
-      async () => {
-        // Both have read that no addition is open before either writes.
-        let meet = false;
-        let arrived = 0;
-        let open: () => void = () => undefined;
-        const both = new Promise<void>((resolve) => {
-          open = resolve;
-        });
-        const { charges } = storage;
-        const meeting: ChargeRepository = {
-          insertCharge: (stored) => charges.insertCharge(stored),
-          findCharge: (chargeId) => charges.findCharge(chargeId),
-          findOpenCharge: () => charges.findOpenCharge(),
-          saveCharge: (charge, was) => charges.saveCharge(charge, was),
-          listCharges: () => charges.listCharges(),
-          findOpenAddition: async () => {
-            const found = await charges.findOpenAddition();
-            if (!meet) return found;
-            arrived += 1;
-            if (arrived === 2) open();
-            await both;
-            return found;
-          },
-        };
-        const { billing, charging, changes, clock } = servicesOver({
-          ...storage,
-          charges: meeting,
-        });
-        await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
-        await billing.startSubscription({
-          scope: SHOP,
-          actor: owner,
-          products: ['sales'],
-          cycle: 'monthly',
-        });
-        const first = await charging.issuePeriodCharge({ scope: SHOP });
-        await charging.confirmPayment({
-          scope: SHOP,
-          chargeId: first.charge.id,
-          paymentId: 'pay-1',
-          amount: '15000',
-          currency: 'XAF',
-          receivedAt: '2026-03-25T12:00:00.000Z',
-        });
-        clock.set('2026-04-29T09:00:00.000Z');
-        meet = true;
-        const add = (product: 'inventory' | 'purchases') =>
-          outcomeOf(
-            changes.addProducts({
-              scope: SHOP,
-              actor: owner,
-              products: [product],
-            }),
-            () => product,
-          );
-        const outcomes = await Promise.all([
-          add('inventory'),
-          add('purchases'),
-        ]);
-        const charged = outcomes.filter(
-          (each) => each !== 'BILLING_CHANGED_MEANWHILE',
+    it('add two products: one is charged, the other is refused, and none is lost', async () => {
+      // Both have read that no addition is open before either writes.
+      let meet = false;
+      let arrived = 0;
+      let open: () => void = () => undefined;
+      const both = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { charges } = storage;
+      const meeting: ChargeRepository = {
+        insertCharge: (stored) => charges.insertCharge(stored),
+        findCharge: (chargeId) => charges.findCharge(chargeId),
+        findOpenCharge: () => charges.findOpenCharge(),
+        saveCharge: (charge, was) => charges.saveCharge(charge, was),
+        listCharges: () => charges.listCharges(),
+        findOpenAddition: async () => {
+          const found = await charges.findOpenAddition();
+          if (!meet) return found;
+          arrived += 1;
+          if (arrived === 2) open();
+          await both;
+          return found;
+        },
+      };
+      const { billing, charging, changes, clock } = servicesOver({
+        ...storage,
+        charges: meeting,
+      });
+      await billing.publishPriceBook({ staff: pricing, book: CM_BOOK });
+      await billing.startSubscription({
+        scope: SHOP,
+        actor: owner,
+        products: ['sales'],
+        cycle: 'monthly',
+      });
+      const first = await charging.issuePeriodCharge({ scope: SHOP });
+      await charging.confirmPayment({
+        scope: SHOP,
+        chargeId: first.charge.id,
+        paymentId: 'pay-1',
+        amount: '15000',
+        currency: 'XAF',
+        receivedAt: '2026-03-25T12:00:00.000Z',
+      });
+      clock.set('2026-04-29T09:00:00.000Z');
+      meet = true;
+      const add = (product: 'inventory' | 'purchases') =>
+        outcomeOf(
+          changes.addProducts({
+            scope: SHOP,
+            actor: owner,
+            products: [product],
+          }),
+          () => product,
         );
-        expect(charged).toHaveLength(1);
-        const account = await charging.getAccount({
-          scope: SHOP,
-          actor: owner,
-        });
-        expect(account.openAddition?.terms.products).toEqual([
-          'sales',
-          ...charged,
-        ]);
-      },
-    );
+      const outcomes = await Promise.all([add('inventory'), add('purchases')]);
+      const charged = outcomes.filter(
+        (each) => each !== 'BILLING_CHANGED_MEANWHILE',
+      );
+      expect(charged).toHaveLength(1);
+      const account = await charging.getAccount({
+        scope: SHOP,
+        actor: owner,
+      });
+      expect(account.openAddition?.terms.products).toEqual([
+        'sales',
+        ...charged,
+      ]);
+    });
 
     it('issue one charge for an addition, not two', async () => {
       const { billing, charging, changes, clock } = servicesOver(storage);

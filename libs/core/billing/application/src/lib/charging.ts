@@ -12,7 +12,12 @@ import {
   type PriceBook,
   type Subscription,
 } from '@hk/core/billing/domain';
-import { cancelStoredCharge, claimItemsOf, giveWithinPeriod } from './internal';
+import {
+  cancelStoredCharge,
+  claimItemsOf,
+  giveWithinPeriod,
+  changedMeanwhile,
+} from './internal';
 import {
   Decimal,
   DomainError,
@@ -150,6 +155,8 @@ export interface ChargingService {
    *   may be made at any time.
    * - An open charge whose time has passed is expired first, its credit
    *   given back, and a new one issued.
+   * - Refused with BILLING_CHANGED_MEANWHILE, and nothing written, when the
+   *   subscription changed since it was read (ADR 0102).
    * - Rejects with BILLING_SUBSCRIPTION_NOT_FOUND, and as `planRenewal`
    *   refuses (a cancelled subscription within its grace).
    */
@@ -172,6 +179,9 @@ export interface ChargingService {
    *   credit, with a line saying why.
    * - Changes asked for after the charge was issued stay pending: the
    *   charge is paid as issued.
+   * - A charge for a period that is paid, by money or by credit, cancels an
+   *   open addition, which was for the days left of the period before, and
+   *   gives its credit back (ADR 0102).
    * - Everything is one unit of work: the charge, the subscription, the
    *   claims, the credit and the payment's record are all written, or none
    *   is, so that a confirmation that fails can be sent again.
@@ -376,6 +386,15 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
       ...stored,
       subscription,
     });
+    // An open addition was for the days left of the period before (ADR 0102).
+    const addition = await charges.findOpenAddition();
+    if (addition) {
+      await cancelStoredCharge(
+        { charges, credit, newId },
+        addition,
+        clock.now(),
+      );
+    }
     const period = subscription.period;
     if (period) {
       await claims.setSubscription({
@@ -412,6 +431,9 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
       await renewals.noteDue(scope, now);
       const open = await charges.findOpenCharge();
       if (open && !(await expireIfDue(open, now))) return open;
+      // The note is held: what is read now stands until this is done.
+      const standing = await subscriptions.getSubscription();
+      if (standing?.version !== stored.version) throw changedMeanwhile();
 
       const previousEndsAt = subscription.period?.endsAt ?? stored.trialEndsAt;
       const timing = valueOf(
