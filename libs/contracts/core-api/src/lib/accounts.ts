@@ -125,8 +125,10 @@ export const changeAccountRequest = z
     version: z.number().int().positive(),
   })
   .refine(
-    ({ version: _, ...changes }) =>
-      Object.values(changes).some((value) => value !== undefined),
+    (value) =>
+      Object.entries(value).some(
+        ([field, given]) => field !== 'version' && given !== undefined,
+      ),
     'changes nothing',
   );
 export type ChangeAccountRequest = z.infer<typeof changeAccountRequest>;
