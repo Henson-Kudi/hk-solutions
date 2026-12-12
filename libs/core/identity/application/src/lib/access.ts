@@ -33,6 +33,7 @@ import {
   forbidden,
   notFound,
   type Acting,
+  type CheckedActor,
 } from './access-core';
 import type {
   AccessAudit,
@@ -176,7 +177,12 @@ export interface AccessService {
     },
   ): Promise<Membership>;
   changeMemberRole(
-    input: Acting & { membershipId: string; roleId: string },
+    input: Acting & {
+      membershipId: string;
+      roleId: string;
+      /** The step-up it was confirmed with, for the audit trail (ADR 0086). */
+      stepUpId?: string;
+    },
   ): Promise<Membership>;
   setMemberBranches(
     input: Acting & {
@@ -188,7 +194,9 @@ export interface AccessService {
   reinstateMember(
     input: Acting & { membershipId: string },
   ): Promise<Membership>;
-  removeMember(input: Acting & { membershipId: string }): Promise<Membership>;
+  removeMember(
+    input: Acting & { membershipId: string; stepUpId?: string },
+  ): Promise<Membership>;
 }
 
 export const createAccess = (options: AccessOptions): AccessService => {
@@ -219,6 +227,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
     record,
     actorIn,
     mustNotExceed,
+    mustBeWithinBranches,
     setDirectory,
     assignableRole,
     admit,
@@ -560,6 +569,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
     return unitOfWork.tenant(input.scope, async () => {
       const actor = await actorIn(input, 'members:invite');
       const role = await assignableRole(input.roleId, actor.granted);
+      mustBeWithinBranches(actor, branches.value);
       return admit(input.scope, {
         userId: input.userId,
         role,
@@ -572,16 +582,14 @@ export const createAccess = (options: AccessOptions): AccessService => {
   /**
    * Changes one membership. The checks every such change shares are here:
    * the actor's permission, the protections of the owner and of oneself,
-   * and that the member being changed does not out-rank the actor.
+   * and that the member being changed does not out-rank the actor, in what
+   * they may do or in the branches they may work in.
    */
   const changeMember = async (
-    input: Acting & { membershipId: string },
+    input: Acting & { membershipId: string; stepUpId?: string },
     change: MemberChange,
     needed: Permission,
-    apply: (
-      target: Membership,
-      actorGranted: readonly string[],
-    ) => Promise<Membership>,
+    apply: (target: Membership, actor: CheckedActor) => Promise<Membership>,
   ): Promise<Membership> => {
     let endSessionsOf: string | null = null;
     const result = await unitOfWork.tenant(input.scope, async () => {
@@ -615,7 +623,8 @@ export const createAccess = (options: AccessOptions): AccessService => {
         }
       }
       if (targetRole) mustNotExceed(actor.granted, grantedBy(targetRole));
-      const updated = await apply(target, actor.granted);
+      mustBeWithinBranches(actor, target.branchIds);
+      const updated = await apply(target, actor);
       await setDirectory(input.scope, updated);
       // A new role, a suspension or a removal signs the person out
       // everywhere: they sign in again under what they hold now (ADR 0094).
@@ -635,6 +644,10 @@ export const createAccess = (options: AccessOptions): AccessService => {
           userId: updated.userId,
           roleId: updated.roleId,
           status: updated.status,
+          ...(change === 'branches'
+            ? { branchIds: updated.branchIds && [...updated.branchIds] }
+            : {}),
+          ...(input.stepUpId === undefined ? {} : { stepUpId: input.stepUpId }),
         },
       });
       return updated;
@@ -644,8 +657,8 @@ export const createAccess = (options: AccessOptions): AccessService => {
   };
 
   const changeMemberRole: AccessService['changeMemberRole'] = (input) =>
-    changeMember(input, 'role', 'members:update', async (target, granted) => {
-      const role = await assignableRole(input.roleId, granted);
+    changeMember(input, 'role', 'members:update', async (target, actor) => {
+      const role = await assignableRole(input.roleId, actor.granted);
       return memberships.update({ ...target, roleId: role.id });
     });
 
@@ -654,8 +667,14 @@ export const createAccess = (options: AccessOptions): AccessService => {
   ) => {
     const branches = parseBranchScope(input.branchIds);
     if (!branches.ok) throw branches.error;
-    return changeMember(input, 'branches', 'members:update', (target) =>
-      memberships.update({ ...target, branchIds: branches.value }),
+    return changeMember(
+      input,
+      'branches',
+      'members:update',
+      (target, actor) => {
+        mustBeWithinBranches(actor, branches.value);
+        return memberships.update({ ...target, branchIds: branches.value });
+      },
     );
   };
 

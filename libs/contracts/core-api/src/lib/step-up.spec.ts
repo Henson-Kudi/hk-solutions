@@ -1,5 +1,6 @@
 import { ALL_PERMISSIONS } from '@hk/contracts/permissions';
 import { CORE_ME_ROUTES } from './me';
+import { CORE_MEMBER_ROUTES } from './members';
 import { CORE_ROLE_ROUTES } from './roles';
 import {
   CORE_STEP_UP_ACTIONS,
@@ -8,7 +9,7 @@ import {
 } from './step-up';
 
 describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () => {
-  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, renewing backup codes, adding or changing the phone number or email, and changing a role', () => {
+  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, renewing backup codes, adding or changing the phone number or email, changing a role, changing the role of a member, and removing a member', () => {
     expect(
       CORE_STEP_UP_ACTIONS.map(({ action, method, route }) => ({
         action,
@@ -56,6 +57,16 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
         method: 'PATCH',
         route: CORE_ROLE_ROUTES.role,
       },
+      {
+        action: 'core.members.change_role',
+        method: 'PUT',
+        route: CORE_MEMBER_ROUTES.role,
+      },
+      {
+        action: 'core.members.remove',
+        method: 'DELETE',
+        route: CORE_MEMBER_ROUTES.member,
+      },
     ]);
   });
 
@@ -73,7 +84,11 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
       CORE_STEP_UP_ACTIONS.filter(({ scope }) => scope === 'business').map(
         ({ action, permission }) => [action, permission],
       ),
-    ).toEqual([['core.roles.update', 'roles:manage']]);
+    ).toEqual([
+      ['core.roles.update', 'roles:manage'],
+      ['core.members.change_role', 'members:update'],
+      ['core.members.remove', 'members:remove'],
+    ]);
   });
 
   it('have names that are unique', () => {

@@ -80,6 +80,8 @@ export const IDENTITY_ERRORS = {
   ROLE_LIMIT: 'IDENTITY_ROLE_LIMIT',
   /** Nobody can grant a permission they do not hold themselves. */
   PERMISSION_EXCEEDS_OWN: 'IDENTITY_PERMISSION_EXCEEDS_OWN',
+  /** Nobody gives, or acts on, branches they may not work in themselves. */
+  BRANCHES_EXCEED_OWN: 'IDENTITY_BRANCHES_EXCEED_OWN',
   MEMBER_NOT_FOUND: 'IDENTITY_MEMBER_NOT_FOUND',
   /** The person is already a member of the business. */
   MEMBER_EXISTS: 'IDENTITY_MEMBER_EXISTS',

@@ -25,6 +25,7 @@ import { GatewayController } from '../gateway/gateway.controller';
 import { AuthController } from '../identity/auth.controller';
 import { InvitesController } from '../identity/invites.controller';
 import { MeController } from '../identity/me.controller';
+import { MembersController } from '../identity/members.controller';
 import { RolesController } from '../identity/roles.controller';
 import { RefusalStatusInterceptor } from './refusal-status';
 import { CORE, SHUTDOWN } from './tokens';
@@ -59,6 +60,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   AuthController,
   MeController,
   InvitesController,
+  MembersController,
   RolesController,
 ];
 

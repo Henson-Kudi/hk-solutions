@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
+import { CORE_MEMBER_ROUTES, changeMemberRoleRequest } from './members';
 import { CORE_ROLE_ROUTES, updateRoleRequest } from './roles';
 
 /**
@@ -154,6 +155,28 @@ export const CORE_STEP_UP_ACTIONS = [
       params: z.strictObject({ roleId: z.uuid() }),
       body: updateRoleRequest,
     },
+  },
+  {
+    // Giving a member another role (ADR 0097).
+    action: 'core.members.change_role',
+    service: 'core',
+    method: 'PUT',
+    route: CORE_MEMBER_ROUTES.role,
+    scope: 'business',
+    permission: 'members:update',
+    request: {
+      params: z.strictObject({ memberId: z.uuid() }),
+      body: changeMemberRoleRequest,
+    },
+  },
+  {
+    action: 'core.members.remove',
+    service: 'core',
+    method: 'DELETE',
+    route: CORE_MEMBER_ROUTES.member,
+    scope: 'business',
+    permission: 'members:remove',
+    request: { params: z.strictObject({ memberId: z.uuid() }), body: null },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

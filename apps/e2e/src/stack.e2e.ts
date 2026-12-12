@@ -9,10 +9,12 @@ import {
   CORE_AUTH_ROUTES,
   PASSKEYS_OFF,
   CORE_INVITE_ROUTES,
+  CORE_MEMBER_ROUTES,
   CORE_ME_ROUTES,
   CORE_ROLE_ROUTES,
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
+  businessMembers,
   businessRoles,
   codeVerified,
   invitePreview,
@@ -60,6 +62,7 @@ const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
 const WRONG_PASSWORD = 'Lantern58-amber'; // gitleaks:allow (made up for the tests)
 const PHONE = '+237600000199';
 const TEAM_LEAD_PHONE = '+237600000198';
+const HELPER_PHONE = '+237600000197';
 
 const local = (port: number, path: string): string =>
   `http://127.0.0.1:${port}${path}`;
@@ -602,6 +605,74 @@ describe('the Compose stack (plan row 3.11)', () => {
       permissions: ['roles:view'],
       requiresStrongFactor: false,
     });
+  });
+
+  it('signs a suspended member out at once, through the gateway, and asks to confirm a removal (ADR 0097)', async () => {
+    // Made by core's own code, to keep off the limit on /auth.
+    const { userId } = await core.accounts.signUp({
+      name: 'Hal Example',
+      phone: HELPER_PHONE,
+      password: PASSWORD,
+    });
+    await core.accounts.verifyCode({
+      identifier: HELPER_PHONE,
+      code: /\b(\d{6})\b/.exec(sms.last()?.text ?? '')?.[1] ?? '',
+    });
+    const acting = {
+      scope: { tenantId, businessId },
+      actorUserId: ownerId,
+    };
+    const cashier = (await core.access.listRoles(acting)).find(
+      ({ key }) => key === 'cashier',
+    );
+    const { id } = await core.access.addMember({
+      ...acting,
+      userId,
+      roleId: cashier?.id ?? '',
+    });
+    const signedIn = await core.sessions.signInWithPassword({
+      identifier: HELPER_PHONE,
+      password: PASSWORD,
+    });
+    if (signedIn.outcome !== 'signed_in') {
+      throw new Error('expected a one-step sign-in');
+    }
+    const theirs = async () =>
+      (
+        await through(`/v1${CORE_ME_ROUTES.sessions}`, {
+          authorization: `Bearer ${signedIn.accessToken}`,
+        })
+      ).status;
+    expect(await theirs()).toBe(200);
+
+    const asOwner = (method: string, path: string) =>
+      fetch(local(PORTS.gateway, `/v1${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'x-business-id': businessId,
+          'idempotency-key': randomUUID(),
+        },
+      });
+    const suspended = await asOwner(
+      'POST',
+      CORE_MEMBER_ROUTES.suspend.replace(':memberId', id),
+    );
+    expect(suspended.status).toBe(200);
+    expect(await theirs()).toBe(401);
+
+    const removed = await asOwner(
+      'DELETE',
+      CORE_MEMBER_ROUTES.member.replace(':memberId', id),
+    );
+    expect(removed.status).toBe(403);
+    expect(await removed.json()).toMatchObject({
+      code: STEP_UP_REFUSALS.REQUIRED,
+    });
+    const listed = await asOwner('GET', CORE_MEMBER_ROUTES.members);
+    expect(businessMembers.parse(await listed.json()).members).toContainEqual(
+      expect.objectContaining({ id, name: 'Hal Example', status: 'suspended' }),
+    );
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

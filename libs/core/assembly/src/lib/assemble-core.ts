@@ -437,6 +437,28 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
             role && { role, businessName: await businessNames.nameOf(scope) }
           );
         },
+        memberIn: async ({ userId, businessId, memberId }) => {
+          const scope = await scopeFor(userId, businessId);
+          if (!scope) return null;
+          const found = await accessUnitOfWork.tenant(scope, async () => {
+            const member = await memberships.findById(memberId);
+            // One removed is no longer there, as the routes say.
+            if (!member || member.status === 'removed') return null;
+            return {
+              userId: member.userId,
+              role: await roles.findById(member.roleId),
+            };
+          });
+          if (!found) return null;
+          const person = await accessUnitOfWork.system(() =>
+            users.findById(found.userId),
+          );
+          return {
+            name: person?.name ?? null,
+            role: found.role,
+            businessName: await businessNames.nameOf(scope),
+          };
+        },
       }),
     ),
     businessTrail: {

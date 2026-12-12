@@ -1,6 +1,7 @@
 import { ALL_PERMISSIONS } from '@hk/contracts/permissions';
 import type { Result } from '@hk/platform/universal';
 import {
+  branchesWithin,
   ACCESS_RULES,
   canEnterBranch,
   grantedBy,
@@ -188,6 +189,25 @@ describe('branches', () => {
   it('lets a limited member into their branches only', () => {
     expect(canEnterBranch({ branchIds: [BRANCH_A] }, BRANCH_A)).toBe(true);
     expect(canEnterBranch({ branchIds: [BRANCH_A] }, BRANCH_B)).toBe(false);
+  });
+});
+
+describe('branchesWithin', () => {
+  it.each([
+    ['anything, for someone with every branch', null, [BRANCH_A], true],
+    ['every branch, for someone with every branch', null, null, true],
+    ['one of their own', [BRANCH_A, BRANCH_B], [BRANCH_B], true],
+    ['another branch', [BRANCH_A], [BRANCH_B], false],
+    ['one of their own and another', [BRANCH_A], [BRANCH_A, BRANCH_B], false],
+    // However many they have: "every" includes branches not yet open.
+    [
+      'every branch, for someone with a list',
+      [BRANCH_A, BRANCH_B],
+      null,
+      false,
+    ],
+  ])('%s', (_label, own, wanted, expected) => {
+    expect(branchesWithin(own, wanted)).toBe(expected);
   });
 });
 

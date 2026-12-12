@@ -1,6 +1,7 @@
 import type { Role } from '@hk/core/identity/domain';
 import {
   coreStepUpSummaries,
+  type MemberInBusiness,
   type RoleInBusiness,
 } from './action-step-up-messages';
 import { createInMemoryIdentityStore } from './in-memory';
@@ -37,6 +38,7 @@ describe('the summary of a change to a role', () => {
     const summaries = coreStepUpSummaries({
       passkeys: store.passkeys,
       unitOfWork: store.unitOfWork,
+      memberIn: async () => null,
       roleIn: async (input) => {
         asked.push(input);
         return options.found === undefined
@@ -136,5 +138,87 @@ describe('the summary of a change to a role', () => {
   it('looks in no business when none is named', async () => {
     await summaryOf({ name: 'Till' }, { businessId: null });
     expect(asked).toEqual([]);
+  });
+});
+
+describe('the summaries of changes to a member (ADR 0097)', () => {
+  const MEMBER = '018f0000-0000-7000-8000-00000000d001';
+  const CY: MemberInBusiness = {
+    name: 'Cy Example',
+    role: ROLE,
+    businessName: 'Ada Boutique',
+  };
+
+  const say = (
+    action: 'core.members.change_role' | 'core.members.remove',
+    options: {
+      locale?: 'en' | 'fr';
+      member?: MemberInBusiness | null;
+      next?: Role | null;
+    } = {},
+  ): Promise<string> => {
+    const store = createInMemoryIdentityStore();
+    const next =
+      options.next === undefined
+        ? { ...ROLE, id: 'next', name: 'Manager' }
+        : options.next;
+    const summarize = coreStepUpSummaries({
+      passkeys: store.passkeys,
+      unitOfWork: store.unitOfWork,
+      memberIn: async ({ memberId, businessId }) =>
+        memberId !== MEMBER || businessId !== BUSINESS
+          ? null
+          : options.member === undefined
+            ? CY
+            : options.member,
+      roleIn: async ({ roleId }) =>
+        next && roleId === next.id
+          ? { role: next, businessName: 'Ada Boutique' }
+          : null,
+    })[action];
+    if (!summarize) throw new Error('no summary is registered');
+    return summarize({
+      userId: USER,
+      businessId: BUSINESS,
+      request: {
+        params: { memberId: MEMBER },
+        query: {},
+        body: action === 'core.members.remove' ? null : { roleId: 'next' },
+      },
+      locale: options.locale ?? 'en',
+    });
+  };
+
+  it('name the person, both roles and the business', async () => {
+    expect(await say('core.members.change_role')).toBe(
+      'Change the role of Cy Example in Ada Boutique from “Cashier” to “Manager”: they will have to sign in again',
+    );
+    expect(await say('core.members.change_role', { locale: 'fr' })).toBe(
+      'Changer le rôle de Cy Example dans Ada Boutique de « Cashier » à « Manager » : cette personne devra se reconnecter',
+    );
+    expect(await say('core.members.remove')).toBe(
+      'Remove Cy Example (Cashier) from Ada Boutique: they will no longer have access to it',
+    );
+    expect(await say('core.members.remove', { locale: 'fr' })).toBe(
+      'Retirer Cy Example (Cashier) de Ada Boutique : cette personne n’y aura plus accès',
+    );
+  });
+
+  it('name nobody who is not there, nor a role that is not', async () => {
+    for (const absent of [{ member: null }, { next: null }]) {
+      expect(await say('core.members.change_role', absent)).toBe(
+        'Change the role of a member of this business',
+      );
+    }
+    expect(await say('core.members.remove', { member: null })).toBe(
+      'Remove a member from this business: they will no longer have access to it',
+    );
+  });
+
+  it('still say what they can when the account, its role or the name is gone', async () => {
+    const member = { name: null, role: null, businessName: null };
+    expect(await say('core.members.change_role', { member })).toBe(
+      'Change the role of a member to “Manager”: they will have to sign in again',
+    );
   });
 });

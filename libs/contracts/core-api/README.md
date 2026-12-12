@@ -68,6 +68,14 @@ them. Each write needs an `Idempotency-Key`. `PATCH /roles/:roleId` also needs a
 action `core.roles.update`, started with the `businessId`: it changes at once what everyone who
 holds the role may do.
 
+## Members (ADR 0097)
+
+`CORE_MEMBER_ROUTES` lists core's routes under `/members`, which need a business. A member with
+`members:view` lists them (`businessMembers`); `members:update` changes a role or branches, suspends
+and reinstates; `members:remove` removes. Each write needs an `Idempotency-Key`. Changing a role and
+removing need a step-up too (`core.members.change_role`, `core.members.remove`), started with the
+`businessId`. A new role, a suspension and a removal sign the person out everywhere.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

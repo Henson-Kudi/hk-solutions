@@ -65,6 +65,7 @@ const DEPOT: BusinessScope = {
   businessId: '018f0000-0000-7000-8000-00000000b002',
 };
 const BRANCH_1 = '018f0000-0000-7000-8000-00000000bb01';
+const BRANCH_2 = '018f0000-0000-7000-8000-00000000bb02';
 const LINK = 'https://app.example.test/invite/';
 
 const CY_PHONE = '+237600000500';
@@ -1301,6 +1302,70 @@ describe('invites', () => {
         ),
       ).toBe(IDENTITY_ERRORS.INVITE_INVALID);
       expect(await membershipOf(cy)).toBeNull();
+    });
+
+    describe('offers only the branches its sender has (ADR 0097)', () => {
+      let sender: { userId: string; membershipId: string; role: Role };
+      const limitTo = (branchIds: readonly string[] | null) =>
+        access.setMemberBranches({
+          ...as(owner),
+          membershipId: sender.membershipId,
+          branchIds,
+        });
+      const send = (branchIds: readonly string[] | null) =>
+        invites.inviteMember({
+          ...as(sender.userId),
+          identifier: CY_PHONE,
+          roleId: sender.role.id,
+          branchIds,
+        });
+
+      beforeEach(async () => {
+        sender = await memberWith('Bo Branch', ['members:invite']);
+      });
+
+      it('when it is made', async () => {
+        await limitTo([BRANCH_1]);
+        for (const branchIds of [null, [BRANCH_2], [BRANCH_1, BRANCH_2]]) {
+          expect(await codeOf(() => send(branchIds))).toBe(
+            IDENTITY_ERRORS.BRANCHES_EXCEED_OWN,
+          );
+        }
+        expect((await send([BRANCH_1])).invite.branchIds).toEqual([BRANCH_1]);
+      });
+
+      it('when it is sent again', async () => {
+        const made = await invite(CY_PHONE, 'viewer');
+        await limitTo([BRANCH_1]);
+        await access.updateRole({
+          ...as(owner),
+          roleId: sender.role.id,
+          permissions: [
+            'members:invite',
+            ...(await roleByKey('viewer')).permissions,
+          ],
+        });
+        clock.advance(DAY);
+        expect(
+          await codeOf(() =>
+            invites.resendInvite({
+              ...as(sender.userId),
+              inviteId: made.invite.id,
+            }),
+          ),
+        ).toBe(IDENTITY_ERRORS.BRANCHES_EXCEED_OWN);
+      });
+
+      it('when it is accepted: the sender may have lost some since', async () => {
+        await send(null);
+        const token = lastToken();
+        await limitTo([BRANCH_1]);
+        const cy = await account('Cy Cashier', [CY]);
+        expect(
+          await codeOf(() => invites.acceptInvite({ token, userId: cy })),
+        ).toBe(IDENTITY_ERRORS.INVITE_INVALID);
+        expect(await membershipOf(cy)).toBeNull();
+      });
     });
 
     describe('is only as good as the member who sent it', () => {
