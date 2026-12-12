@@ -103,6 +103,11 @@ write needs an `Idempotency-Key`.
 shows its subscription, what it owes and its credit, and `GET /billing/quote?products=sales&cycle=monthly`
 what a choice would cost; both need `billing:view`. Amounts are decimal strings.
 
+The routes that change the subscription (ADR 0103) need `billing:manage` and an `Idempotency-Key`,
+and answer `billingChangeView`: products added or dropped, monthly or yearly, resumed, or cancelled
+after a step-up (`core.billing.cancel_subscription`). `POST /billing/charges` gives the charge to
+pay. A 409 `BILLING_CHANGED_MEANWHILE` means something else changed first: load it and ask again.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

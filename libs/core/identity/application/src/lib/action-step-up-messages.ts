@@ -131,6 +131,13 @@ export interface MemberInBusiness {
   businessName: string | null;
 }
 
+/** The subscription of a business, for the summary of cancelling it. */
+export interface SubscriptionInBusiness {
+  businessName: string | null;
+  /** The day its period or its trial ends, in words. Null when it has ended. */
+  runsUntil: { en: string; fr: string } | null;
+}
+
 /** What a change to a business's legal details will do, from tenancy. */
 export interface LegalChangeInBusiness {
   businessName: string;
@@ -260,6 +267,11 @@ export const coreStepUpSummaries = (options: {
     businessId: string;
     memberId: string;
   }) => Promise<MemberInBusiness | null>;
+  /** The subscription of a business, or null when nothing is known of it. */
+  subscriptionIn: (input: {
+    userId: string;
+    businessId: string;
+  }) => Promise<SubscriptionInBusiness | null>;
   /** What a change to a business's legal details will do, or null. */
   legalChangeIn: (input: {
     userId: string;
@@ -388,6 +400,25 @@ export const coreStepUpSummaries = (options: {
           }),
       languageOf(input.locale) === 'fr',
     ),
+  'core.billing.cancel_subscription': async (input) => {
+    const { userId, businessId } = input;
+    const fr = languageOf(input.locale) === 'fr';
+    const held =
+      businessId === null
+        ? null
+        : await options.subscriptionIn({ userId, businessId });
+    const until = held?.runsUntil;
+    if (fr) {
+      const whose = held?.businessName ?? 'cette entreprise';
+      return until
+        ? `Résilier l’abonnement de ${whose} : il reste tel quel jusqu’au ${until.fr}, sans remboursement, et ne sera pas renouvelé`
+        : `Résilier l’abonnement de ${whose} : il ne sera pas renouvelé`;
+    }
+    const whose = held?.businessName ?? 'this business';
+    return until
+      ? `Cancel the subscription of ${whose}: it stays as it is until ${until.en}, with no refund, and will not be renewed`
+      : `Cancel the subscription of ${whose}: it will not be renewed`;
+  },
   // The new one masked: the person recognises it; the request carries it.
   'core.identifier.change': async ({ request, locale }) => {
     const body = request.body as Record<string, unknown> | null;

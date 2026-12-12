@@ -14,6 +14,7 @@ import type {
   ChargingOptions,
   ChargingService,
   UsageReader,
+  ChangesService,
 } from '@hk/core/billing/application';
 import {
   createMessenger,
@@ -247,6 +248,8 @@ export interface Core {
   entitlements: EntitlementsService;
   billing: BillingService;
   charging: ChargingService;
+  /** Changing a subscription: its products, its cycle, cancelling. */
+  subscriptionChanges: ChangesService;
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   onboarding: OnboardingService;
@@ -448,6 +451,32 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
             role && { role, businessName: await businessNames.nameOf(scope) }
           );
         },
+        subscriptionIn: async ({ userId, businessId }) => {
+          const scope = await scopeFor(userId, businessId);
+          if (!scope) return null;
+          const { unitOfWork, subscriptions, profiles } = parts.billing;
+          const { held, timeZone } = await unitOfWork.tenant(
+            scope,
+            async () => ({
+              held: await subscriptions.getSubscription(),
+              timeZone: (await profiles.profileOf(scope))?.timeZone,
+            }),
+          );
+          const until = held?.subscription.period?.endsAt ?? held?.trialEndsAt;
+          const day = (locale: string): string =>
+            new Intl.DateTimeFormat(locale, {
+              dateStyle: 'long',
+              timeZone,
+            }).format(new Date(until ?? 0));
+          return {
+            businessName: await businessNames.nameOf(scope),
+            // As its own people read the date. Null once it has passed.
+            runsUntil:
+              until && until > now.now()
+                ? { en: day('en-GB'), fr: day('fr-FR') }
+                : null,
+          };
+        },
         legalChangeIn: async ({ userId, businessId, changes }) => {
           const scope = await scopeFor(userId, businessId);
           return scope && legalChangeOf(scope, changes);
@@ -602,7 +631,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   // Billing, with entitlements behind its ports (assemble-billing.ts).
-  const { billing, charging, usage, parts } = assembleBilling({
+  const { billing, charging, changes, usage, parts } = assembleBilling({
     database,
     tables,
     packs,
@@ -651,6 +680,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     entitlements,
     billing,
     charging,
+    subscriptionChanges: changes,
     usage,
     onboarding,
     parts,

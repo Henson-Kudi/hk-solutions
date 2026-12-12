@@ -107,6 +107,7 @@ these before proposing a change to how the repo is structured.
 | [0100](./0100-branches-and-warehouses-over-http.md)                         | Branches and warehouses over HTTP                                               | Accepted                           |
 | [0101](./0101-what-a-business-has-and-pays-over-http.md)                    | What a business has and pays, over HTTP                                         | Accepted                           |
 | [0102](./0102-paying-early-and-changes-that-meet.md)                        | Paying early, and changes to a subscription that meet                           | Accepted                           |
+| [0103](./0103-changing-a-subscription-over-http.md)                         | Changing a subscription over HTTP                                               | Accepted                           |
 
 ## Adding one
 
