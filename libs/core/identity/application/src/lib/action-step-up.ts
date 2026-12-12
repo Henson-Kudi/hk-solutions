@@ -28,10 +28,12 @@ import type { Authenticators } from './authenticators';
 import type { Passkeys } from './passkeys';
 import type {
   AccountAudit,
+  BusinessStepUpTrail,
   IdentityUnitOfWork,
   OtpCodec,
   PasswordHasher,
   RequestFingerprint,
+  StepUpAuditEvent,
   StepUpLockoutRepository,
   StepUpStartRepository,
   StepUpTokenIssuer,
@@ -93,6 +95,8 @@ export interface ActionStepUpOptions {
   /** Needed once a business action is registered. */
   permissionsIn?: BusinessPermissions;
   audit?: AccountAudit;
+  /** Needed once a business action is registered, as permissionsIn is. */
+  businessTrail?: BusinessStepUpTrail;
 }
 
 export interface StepUpBegun {
@@ -177,18 +181,46 @@ export const createActionStepUp = (
   const { users, starts, lockouts, unitOfWork, clock, newId } = options;
   const rules = new Map(options.rules.map((rule) => [rule.action, rule]));
 
+  if (
+    options.rules.some((rule) => rule.scope === 'business') &&
+    !(options.permissionsIn && options.businessTrail)
+  ) {
+    // Found when the service starts, not when someone first tries one.
+    throw new Error(
+      'A step-up action in a business needs permissionsIn and businessTrail.',
+    );
+  }
+
+  const eventOf = (
+    action: StepUpAuditEvent['action'],
+    start: StepUpStart,
+    details: StepUpAuditEvent['details'] = {},
+  ): StepUpAuditEvent => ({
+    actorUserId: start.userId,
+    action,
+    entityType: 'core.step_up',
+    entityId: start.id,
+    details: { action: start.action, factor: start.factor, ...details },
+  });
   const record = async (
     userId: string,
-    action: 'create' | 'approve' | 'reject',
-    start: StepUpStart,
-    details: Record<string, string | number | boolean | null> = {},
+    ...event: Parameters<typeof eventOf>
   ): Promise<void> => {
-    await options.audit?.record(userId, {
-      actorUserId: userId,
-      action,
-      entityType: 'core.step_up',
-      entityId: start.id,
-      details: { action: start.action, factor: start.factor, ...details },
+    await options.audit?.record(userId, eventOf(...event));
+  };
+  /**
+   * The same step, in the trail of the business it is in (ADR 0086). After
+   * the unit of work of the step: the two trails are in different ones.
+   */
+  const recordInBusiness = async (
+    ...event: Parameters<typeof eventOf>
+  ): Promise<void> => {
+    const { userId, businessId } = event[1];
+    if (businessId === null) return;
+    await options.businessTrail?.record({
+      userId,
+      businessId,
+      event: eventOf(...event),
     });
   };
 
@@ -262,6 +294,7 @@ export const createActionStepUp = (
 
     const summary = await rule.summarize({
       userId: user.id,
+      businessId: input.businessId,
       request,
       locale: user.locale,
     });
@@ -334,6 +367,7 @@ export const createActionStepUp = (
       await starts.create(begun);
       await record(user.id, 'create', begun);
     });
+    await recordInBusiness('create', begun);
 
     let codeSent: CodeSent | null = null;
     if (code !== null) {
@@ -468,6 +502,7 @@ export const createActionStepUp = (
         if (ended) await starts.remove(begun.id);
         await record(input.userId, 'reject', begun, { answers });
       });
+      await recordInBusiness('reject', begun, { answers });
       throw proofInvalid(ended ? 0 : ACTION_STEP_UP_RULES.maxAnswers - answers);
     }
 
@@ -484,8 +519,11 @@ export const createActionStepUp = (
       return true;
     });
     if (!won) throw expired();
+    // Before the token: no business action is confirmed without a line.
+    await recordInBusiness('approve', begun);
 
     return options.tokens.issue({
+      stepUpId: begun.id,
       userId: begun.userId,
       sessionId: begun.sessionId,
       businessId: begun.businessId,

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AUTH_PREFIX } from './identity';
 import { INVITES_PREFIX } from './invites';
 import { ME_PREFIX } from './me';
+import { ROLES_PREFIX } from './roles';
 
 /**
  * What the gateway asks core, for each request it lets through (plan
@@ -120,6 +121,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: ME_PREFIX, kind: 'account' },
   // Inviting people into a business (ADR 0084).
   { prefix: INVITES_PREFIX, kind: 'business' },
+  // The roles of a business, and what each allows (ADR 0096).
+  { prefix: ROLES_PREFIX, kind: 'business' },
 ];
 
 /**

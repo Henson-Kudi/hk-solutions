@@ -1,8 +1,12 @@
 import type { Channel, OutgoingMessage } from '@hk/core/comms/domain';
+import { isPermission } from '@hk/contracts/permissions';
 import {
   maskIdentifier,
   parseIdentifier,
+  parseRoleName,
+  roleRequiresStrongFactor,
   type Identifier,
+  type Role,
 } from '@hk/core/identity/domain';
 import type { Locale } from '@hk/platform/universal';
 import type { IdentityUnitOfWork, PasskeyRepository } from './ports';
@@ -99,6 +103,8 @@ export interface StepUpRequest {
 /** Writes what an action will do, from its request, in the person's language. */
 export type StepUpSummarizer = (input: {
   userId: string;
+  /** The business the action is in, or null for one on the account. */
+  businessId: string | null;
   request: StepUpRequest;
   locale: Locale;
 }) => Promise<string>;
@@ -111,6 +117,72 @@ const nameIn = (body: unknown): string | null => {
     : null;
 };
 
+/** A role, and the name of the business it is in. */
+export interface RoleInBusiness {
+  role: Role;
+  businessName: string | null;
+}
+
+/**
+ * What a change to a role will do, compared with the role as it is now.
+ * Permissions are written as they are in the registry until the shared i18n
+ * catalog has words for them (plan phase 4). Only real ones are shown: the
+ * request is the client's, and any other is refused when the action runs.
+ */
+const roleChangeSummary = (
+  { role, businessName }: RoleInBusiness,
+  body: Readonly<Record<string, unknown>>,
+  fr: boolean,
+): string => {
+  const wanted = Array.isArray(body['permissions'])
+    ? [...new Set<unknown>(body['permissions'])].filter(isPermission)
+    : null;
+  const added = (wanted ?? []).filter((one) => !role.permissions.includes(one));
+  const taken = wanted
+    ? role.permissions.filter(
+        (one) => !(wanted as readonly string[]).includes(one),
+      )
+    : [];
+  const name = parseRoleName(body['name']);
+  const mark = body['requiresStrongFactor'];
+  const changes: string[] = [];
+  if (name.ok && name.value !== role.name) {
+    changes.push(
+      fr ? `le renommer « ${name.value} »` : `rename it “${name.value}”`,
+    );
+  }
+  if (added.length > 0) {
+    changes.push(`${fr ? 'autoriser' : 'allow'} ${added.join(', ')}`);
+  }
+  if (taken.length > 0) {
+    changes.push(
+      `${fr ? 'ne plus autoriser' : 'no longer allow'} ${taken.join(', ')}`,
+    );
+  }
+  if (typeof mark === 'boolean' && mark !== roleRequiresStrongFactor(role)) {
+    if (fr) {
+      changes.push(
+        mark
+          ? "exiger une clé d'accès ou l'application d'authentification"
+          : "ne plus exiger de clé d'accès ni d'application d'authentification",
+      );
+    } else {
+      changes.push(
+        mark
+          ? 'require a passkey or the authenticator app'
+          : 'no longer require a passkey or the authenticator app',
+      );
+    }
+  }
+  const where =
+    businessName === null ? '' : `${fr ? ' de' : ' in'} ${businessName}`;
+  const what = fr
+    ? `Modifier le rôle « ${role.name} »${where}`
+    : `Change the role “${role.name}”${where}`;
+  if (changes.length === 0) return what;
+  return `${what}${fr ? ' :' : ':'} ${changes.join(fr ? ' ; ' : '; ')}`;
+};
+
 /**
  * The summaries of core's own step-up actions, by action. Every action
  * registered for core needs one; the assembly checks.
@@ -118,6 +190,12 @@ const nameIn = (body: unknown): string | null => {
 export const coreStepUpSummaries = (options: {
   passkeys: Pick<PasskeyRepository, 'listForUser'>;
   unitOfWork: IdentityUnitOfWork;
+  /** A role of a business, or null when it is not there. */
+  roleIn: (input: {
+    userId: string;
+    businessId: string;
+    roleId: string;
+  }) => Promise<RoleInBusiness | null>;
 }): Readonly<Record<string, StepUpSummarizer>> => ({
   'core.passkeys.add': async ({ request, locale }) => {
     const name = nameIn(request.body);
@@ -164,6 +242,24 @@ export const coreStepUpSummaries = (options: {
     languageOf(locale) === 'fr'
       ? 'Remplacer vos codes de secours : les anciens ne fonctionneront plus'
       : 'Replace your backup codes: the old ones will stop working',
+  'core.roles.update': async ({ userId, businessId, request, locale }) => {
+    const fr = languageOf(locale) === 'fr';
+    const roleId = request.params['roleId'];
+    const found =
+      businessId !== null && roleId !== undefined
+        ? await options.roleIn({ userId, businessId, roleId })
+        : null;
+    // Not there: the route says so when the action runs.
+    return found
+      ? roleChangeSummary(
+          found,
+          (request.body ?? {}) as Record<string, unknown>,
+          fr,
+        )
+      : fr
+        ? 'Modifier un rôle de cette entreprise'
+        : 'Change a role of this business';
+  },
   // The new one masked: the person recognises it; the request carries it.
   'core.identifier.change': async ({ request, locale }) => {
     const body = request.body as Record<string, unknown> | null;

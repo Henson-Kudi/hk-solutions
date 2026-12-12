@@ -54,6 +54,8 @@ export const SETUP_ONLY_ERROR = 'IDENTITY_STRONG_FACTOR_REQUIRED';
 interface AuthenticatedRequest extends IncomingMessage {
   hkAuth?: AuthState;
   hkStepUp?: StepUpChecking;
+  /** The step-up this request was confirmed with, once the guard checked it. */
+  hkStepUpId?: string;
   hkLogger?: Logger;
   // As Express fills them in.
   params?: Record<string, unknown>;
@@ -301,6 +303,7 @@ const checkStepUp = async (
     ) {
       throw new StepUpError('mismatch');
     }
+    request.hkStepUpId = grant.stepUpId;
   } catch (error) {
     const refusal =
       error instanceof StepUpError
@@ -445,4 +448,18 @@ export const CurrentPrincipal = createParamDecorator(
       .getRequest<AuthenticatedRequest>().hkAuth;
     return state?.status === 'authenticated' ? state.principal : undefined;
   },
+);
+
+/**
+ * Handler parameter that receives the id of the step-up the request was
+ * confirmed with (ADR 0086), for the action's own audit record:
+ *
+ *   @RequireStepUp('core.roles.update')
+ *   update(@CurrentStepUp() stepUpId: string) {}
+ *
+ * Undefined on a route that needs none, or where it was waived.
+ */
+export const CurrentStepUp = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): string | undefined =>
+    context.switchToHttp().getRequest<AuthenticatedRequest>().hkStepUpId,
 );

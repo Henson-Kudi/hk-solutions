@@ -82,6 +82,7 @@ describe('a step-up token, checked with the service fingerprint (ADR 0089)', () 
   let core: StepUpSigner;
 
   const grant = (requestHash: string): StepUpGrant => ({
+    stepUpId: SESSION,
     userId: USER,
     sessionId: SESSION,
     businessId: null,

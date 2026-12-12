@@ -32,7 +32,7 @@ import {
 } from './in-memory';
 import { createAuthenticators } from './authenticators';
 import { createPasskeys, type Passkeys } from './passkeys';
-import type { StepUpTokenGrant } from './ports';
+import type { StepUpAuditEvent, StepUpTokenGrant } from './ports';
 
 // Every phone number, password and code in this file is invented.
 
@@ -93,6 +93,7 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
   let audit: ReturnType<typeof createRecordingAccountAudit>;
   let grants: StepUpTokenGrant[];
   let held: Record<string, readonly string[] | null>;
+  let trail: { userId: string; businessId: string; event: StepUpAuditEvent }[];
   let stepUp: ActionStepUp;
   let newId: () => string;
   let people = 0;
@@ -127,6 +128,11 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
       rules: [REMOVE, CHANGE_ROLE],
       permissionsIn: async ({ userId }) => held[userId] ?? null,
       audit,
+      businessTrail: {
+        record: async (line) => {
+          trail.push(line);
+        },
+      },
       authenticators: null,
       ...overrides,
     });
@@ -185,6 +191,7 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
     audit = createRecordingAccountAudit();
     grants = [];
     held = {};
+    trail = [];
     people = 0;
     newId = sequentialIds(7);
     passkeys = createPasskeys({
@@ -377,6 +384,7 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
       expect(granted.token).toBe('token-1');
       expect(grants).toEqual([
         {
+          stepUpId: begun.stepUpId,
           userId,
           sessionId: SESSION,
           businessId: null,
@@ -629,6 +637,119 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
       expect(written).not.toContain(lastCode());
       expect(written).not.toContain(PASSWORD);
       expect(written).not.toContain('token-');
+      // Not in any business, so in no business's trail.
+      expect(trail).toEqual([]);
+    });
+
+    describe('for an action in a business', () => {
+      const startChange = (userId: string) =>
+        stepUp.start({
+          userId,
+          sessionId: SESSION,
+          action: CHANGE_ROLE.action,
+          businessId: BUSINESS,
+          idempotencyKey: 'k',
+          request: { params: { memberId: 'm' }, query: {}, body: {} },
+        });
+      const prove = (userId: string, stepUpId: string, password = PASSWORD) =>
+        stepUp.verify({
+          userId,
+          sessionId: SESSION,
+          stepUpId,
+          proof: { factor: 'password_and_code', password, code: lastCode() },
+        });
+
+      it('writes each step to the trail of the business as well, and no secret', async () => {
+        const userId = await person();
+        held[userId] = ['members:manage'];
+        const begun = await startChange(userId);
+        await failure(() => prove(userId, begun.stepUpId, 'Wrong-pass-1'));
+        await prove(userId, begun.stepUpId);
+
+        expect(trail.map(({ event }) => event.action)).toEqual([
+          'create',
+          'reject',
+          'approve',
+        ]);
+        for (const line of trail) {
+          expect(line).toMatchObject({
+            userId,
+            businessId: BUSINESS,
+            event: {
+              actorUserId: userId,
+              entityType: 'core.step_up',
+              entityId: begun.stepUpId,
+              details: { action: CHANGE_ROLE.action },
+            },
+          });
+        }
+        const written = JSON.stringify(trail);
+        expect(written).not.toContain(lastCode());
+        expect(written).not.toContain(PASSWORD);
+        expect(
+          audit.events.filter((event) => event.entityType === 'core.step_up'),
+        ).toHaveLength(3);
+      });
+
+      it('names the step-up in the token, for the record of the action', async () => {
+        const userId = await person();
+        held[userId] = ['members:manage'];
+        const begun = await startChange(userId);
+        await prove(userId, begun.stepUpId);
+        expect(grants).toEqual([
+          expect.objectContaining({
+            stepUpId: begun.stepUpId,
+            businessId: BUSINESS,
+          }),
+        ]);
+      });
+
+      it('gives no token when the business trail cannot be written', async () => {
+        const userId = await person();
+        held[userId] = ['members:manage'];
+        const begun = await startChange(userId);
+        stepUp = build({
+          businessTrail: {
+            record: async () => {
+              throw new Error('the trail is down');
+            },
+          },
+        });
+        await expect(prove(userId, begun.stepUpId)).rejects.toThrow(
+          'the trail is down',
+        );
+        expect(grants).toEqual([]);
+      });
+
+      it('tells the summary which business it is in', async () => {
+        const userId = await person();
+        held[userId] = ['members:manage'];
+        const seen: (string | null)[] = [];
+        const rule = (from: StepUpActionRule): StepUpActionRule => ({
+          ...from,
+          summarize: async ({ businessId }) => {
+            seen.push(businessId);
+            return 'Something';
+          },
+        });
+        stepUp = build({ rules: [rule(REMOVE), rule(CHANGE_ROLE)] });
+        await startChange(userId);
+        await startRemove(userId);
+        expect(seen).toEqual([BUSINESS, null]);
+      });
+
+      it.each(['permissionsIn', 'businessTrail'] as const)(
+        'is not registered without %s: it is found at start',
+        (missing) => {
+          expect(() => build({ [missing]: undefined })).toThrow(
+            'needs permissionsIn and businessTrail',
+          );
+          // An account action needs neither.
+          expect(() =>
+            build({ [missing]: undefined, rules: [REMOVE] }),
+          ).not.toThrow();
+        },
+      );
     });
   });
 });

@@ -1,4 +1,6 @@
+import { ALL_PERMISSIONS } from '@hk/contracts/permissions';
 import { CORE_ME_ROUTES } from './me';
+import { CORE_ROLE_ROUTES } from './roles';
 import {
   CORE_STEP_UP_ACTIONS,
   startStepUpRequest,
@@ -6,7 +8,7 @@ import {
 } from './step-up';
 
 describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () => {
-  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, renewing backup codes, and adding or changing the phone number or email', () => {
+  it('are adding and removing a passkey, turning on and removing the authenticator, setting the password, renewing backup codes, adding or changing the phone number or email, and changing a role', () => {
     expect(
       CORE_STEP_UP_ACTIONS.map(({ action, method, route }) => ({
         action,
@@ -49,16 +51,29 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
         method: 'PUT',
         route: CORE_ME_ROUTES.identifier,
       },
+      {
+        action: 'core.roles.update',
+        method: 'PATCH',
+        route: CORE_ROLE_ROUTES.role,
+      },
     ]);
   });
 
-  it('are all on the account: they name no business and need no permission', () => {
-    for (const entry of CORE_STEP_UP_ACTIONS) {
-      expect({ scope: entry.scope, permission: entry.permission }).toEqual({
-        scope: 'account',
-        permission: null,
+  it('are on the account, under /me, and need no permission; or in a business, and name one', () => {
+    for (const { action, scope, permission, route } of CORE_STEP_UP_ACTIONS) {
+      const onAccount = route.startsWith('/me/');
+      expect({ action, scope }).toEqual({
+        action,
+        scope: onAccount ? 'account' : 'business',
       });
+      if (onAccount) expect(permission).toBeNull();
+      else expect(ALL_PERMISSIONS).toContain(permission);
     }
+    expect(
+      CORE_STEP_UP_ACTIONS.filter(({ scope }) => scope === 'business').map(
+        ({ action, permission }) => [action, permission],
+      ),
+    ).toEqual([['core.roles.update', 'roles:manage']]);
   });
 
   it('have names that are unique', () => {

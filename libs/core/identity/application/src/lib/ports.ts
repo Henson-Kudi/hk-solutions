@@ -526,8 +526,8 @@ export interface ProductEntitlements {
 /** A change to access, for the business's audit trail. */
 export interface AccessAuditEvent {
   actorUserId: string | null;
-  action: 'create' | 'update' | 'delete';
-  /** "core.role" or "core.membership". */
+  action: 'create' | 'update' | 'delete' | 'approve' | 'reject';
+  /** "core.role", "core.membership", "core.step_up"… */
   entityType: string;
   entityId: string;
   /** What changed. Ids and permission names only: never a name or a phone number. */
@@ -721,6 +721,7 @@ export type RequestFingerprint = (
 
 /** What a step-up token proves (ADR 0086). */
 export interface StepUpTokenGrant {
+  stepUpId: string;
   userId: string;
   sessionId: string;
   businessId: string | null;
@@ -728,6 +729,29 @@ export interface StepUpTokenGrant {
   service: string;
   requestHash: string;
   idempotencyKey: string;
+}
+
+/**
+ * The trail of a business, for the steps of confirming an action in it
+ * (ADR 0086). The account's trail has them too. Called outside any unit of
+ * work: it opens the business's own.
+ */
+export interface BusinessStepUpTrail {
+  record(input: {
+    userId: string;
+    businessId: string;
+    event: StepUpAuditEvent;
+  }): Promise<void>;
+}
+
+/** A step of a step-up, for an audit trail. No code, token or password. */
+export interface StepUpAuditEvent {
+  actorUserId: string;
+  /** Started, proved, or answered wrongly. */
+  action: 'create' | 'approve' | 'reject';
+  entityType: 'core.step_up';
+  entityId: string;
+  details: Record<string, string | number | boolean | null>;
 }
 
 /** Signs step-up tokens. */

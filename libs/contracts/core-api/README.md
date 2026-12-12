@@ -60,6 +60,14 @@ message. Two more routes go with them:
 The link carries its secret token after `#`. A client reads it there and sends it in a body
 (`inviteTokenRequest`), never in an address.
 
+## Roles (ADR 0096)
+
+`CORE_ROLE_ROUTES` lists core's routes under `/roles`, which need a business. A member with
+`roles:view` lists the roles (`businessRoles`); one with `roles:manage` makes, changes and deletes
+them. Each write needs an `Idempotency-Key`. `PATCH /roles/:roleId` also needs a step-up, the
+action `core.roles.update`, started with the `businessId`: it changes at once what everyone who
+holds the role may do.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
+import { CORE_ROLE_ROUTES, updateRoleRequest } from './roles';
 
 /**
  * Step-up for sensitive actions (ADR 0086).
@@ -140,6 +141,19 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'account',
     permission: null,
     request: { params: z.strictObject({}), body: changeIdentifierRequest },
+  },
+  {
+    // Changing a role: at once, for everyone who holds it (ADR 0096).
+    action: 'core.roles.update',
+    service: 'core',
+    method: 'PATCH',
+    route: CORE_ROLE_ROUTES.role,
+    scope: 'business',
+    permission: 'roles:manage',
+    request: {
+      params: z.strictObject({ roleId: z.uuid() }),
+      body: updateRoleRequest,
+    },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

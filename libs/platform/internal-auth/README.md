@@ -59,6 +59,8 @@ signOut() {}
 - **A user request runs in the tenant context of its token.** `internalAuth()` starts it, so
   `withTenantTransaction` and every repository are scoped to the user's business with no ids passed
   around. The caller is also on every log line.
+- **`@CurrentStepUp()`** gives the handler of a `@RequireStepUp(...)` route the id of the step-up
+  the request was confirmed with, for the action's own audit record (ADR 0096).
 - **A setup-only person reaches only `@AllowSetupOnly()` routes**: 403
   `IDENTITY_STRONG_FACTOR_REQUIRED` anywhere else. A new route is closed to them until it is marked.
 - **403** when the token is valid but the caller is the wrong kind, or lacks a permission or scope.

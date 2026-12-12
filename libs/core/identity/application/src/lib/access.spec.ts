@@ -619,6 +619,23 @@ describe('access', () => {
       ).toBe(IDENTITY_ERRORS.ROLE_LOCKED);
     });
 
+    it('names the step-up a change was confirmed with in its record (ADR 0086)', async () => {
+      const cashier = await roleByKey('cashier');
+      const stepUpId = '018f0000-0000-7000-8000-00000000a001';
+      await access.updateRole({
+        ...as(owner),
+        roleId: cashier.id,
+        permissions: ['invoices:view'],
+        stepUpId,
+      });
+      expect(audit.events.at(-1)).toMatchObject({
+        entityType: 'core.role',
+        entityId: cashier.id,
+        action: 'update',
+        details: { stepUpId },
+      });
+    });
+
     it('lets a custom role be renamed, but not onto another role’s name', async () => {
       const role = await access.createRole({
         ...as(owner),

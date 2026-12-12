@@ -382,11 +382,13 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       })
     : null;
   const memberships = new PgMembershipRepository(tables);
+  const accessAudit = createAccessAudit(businessTrail);
+  const roles = new PgRoleRepository(tables);
   const accessParts = {
     // Roles, memberships and invites: the business's trail.
-    audit: createAccessAudit(businessTrail),
+    audit: accessAudit,
     users,
-    roles: new PgRoleRepository(tables),
+    roles,
     memberships,
     directory: membershipDirectory,
     unitOfWork: accessUnitOfWork,
@@ -399,6 +401,19 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     memberSessions: strongFactors,
   });
 
+  const businessRows = new PgBusinessRepository(tables);
+  const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
+  const businessNames = createBusinessNames({
+    businesses: businessRows,
+    unitOfWork: tenancyUnitOfWork,
+  });
+  /** A business the person has a line for, to look inside it. */
+  const scopeFor = async (userId: string, businessId: string) => {
+    const entry = await accessUnitOfWork.system(() =>
+      membershipDirectory.find(userId, businessId),
+    );
+    return entry && { tenantId: entry.tenantId, businessId };
+  };
   const stepUp = createActionStepUp({
     ...identityParts,
     authenticators,
@@ -412,8 +427,27 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       coreStepUpSummaries({
         passkeys: passkeyRows,
         unitOfWork: identityParts.unitOfWork,
+        roleIn: async ({ userId, businessId, roleId }) => {
+          const scope = await scopeFor(userId, businessId);
+          if (!scope) return null;
+          const role = await accessUnitOfWork.tenant(scope, () =>
+            roles.findById(roleId),
+          );
+          return (
+            role && { role, businessName: await businessNames.nameOf(scope) }
+          );
+        },
       }),
     ),
+    businessTrail: {
+      record: async ({ userId, businessId, event }) => {
+        const scope = await scopeFor(userId, businessId);
+        if (!scope) return;
+        await accessUnitOfWork.tenant(scope, () =>
+          accessAudit.record(scope, event),
+        );
+      },
+    },
     permissionsIn: async ({ userId, businessId }) => {
       try {
         return (await access.authorize({ userId, businessId })).permissions;
@@ -425,10 +459,8 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   // Tenancy, and what it answers the others.
-  const businessRows = new PgBusinessRepository(tables);
   const branches = new PgBranchRepository(tables);
   const warehouses = new PgWarehouseRepository(tables);
-  const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
   const locations = createLocations({
     businesses: businessRows,
     branches,
@@ -546,10 +578,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     inviteTokens: new PgInviteTokenDirectory(tables),
     tokenCodec,
     messenger: identityParts.messenger,
-    businesses: createBusinessNames({
-      businesses: businessRows,
-      unitOfWork: tenancyUnitOfWork,
-    }),
+    businesses: businessNames,
     appName: options.identity.appName,
     inviteLink: options.identity.inviteLink,
   });

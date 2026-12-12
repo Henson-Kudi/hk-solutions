@@ -8,7 +8,6 @@ import {
   type WaitingInvites,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
-import type { Acting } from '@hk/core/identity/application';
 import { parseUserLocale } from '@hk/core/identity/domain';
 import {
   CurrentPrincipal,
@@ -28,14 +27,9 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { CORE } from '../app/tokens';
+import { actingOf } from './acting-of';
 
 const inviteIdParam = new ZodValidationPipe(z.uuid());
-
-/** The member acting, in the business the gateway admitted them to. */
-const actingOf = (user: UserPrincipal): Acting => ({
-  scope: { tenantId: user.tenantId, businessId: user.businessId },
-  actorUserId: user.userId,
-});
 
 /** "en" or "fr", or the sender's own language when left out. */
 const localeOf = (text: string | null | undefined) =>
