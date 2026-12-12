@@ -60,6 +60,7 @@ import type {
   TotpEngine,
   UserRepository,
 } from './ports';
+import type { Passkeys } from './passkeys';
 import type { SessionTokens } from './session-starter';
 import type { SignInResult } from './sessions';
 
@@ -1552,4 +1553,24 @@ export const createFixedStrongFactors = (
         : false,
     }),
   };
+};
+
+/**
+ * Gives a person a passkey on a fake device, FOR TESTS ONLY: an owner must
+ * have one, or the authenticator, before they can open a business
+ * (ADR 0094). The passkeys must have been made with the fake verifier.
+ */
+export const giveFakePasskey = async (
+  passkeys: Pick<Passkeys, 'beginRegistration' | 'finishRegistration'> | null,
+  userId: string,
+): Promise<FakePasskeyDevice> => {
+  if (!passkeys) throw new Error('passkeys are off');
+  const ceremony = await passkeys.beginRegistration({ userId });
+  const device = new FakePasskeyDevice(`credential-${ceremony.challengeId}`);
+  await passkeys.finishRegistration({
+    userId,
+    challengeId: ceremony.challengeId,
+    response: device.register(ceremony.options),
+  });
+  return device;
 };

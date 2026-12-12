@@ -498,6 +498,7 @@ describeWithPostgres('signing up and signing in', () => {
         userId: newId(),
         sessionId: newId(),
         signedInAt: new Date().toISOString(),
+        setupOnly: false,
       });
 
       expect((await post(route, body, user)).status).toBe(403);

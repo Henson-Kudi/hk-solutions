@@ -99,6 +99,7 @@ these before proposing a change to how the repo is structured.
 | [0092](./0092-identifier-change.md)                                         | Adding or changing a phone number or email                               | Accepted                           |
 | [0093](./0093-identifier-change-over-http.md)                               | Adding or changing a phone number or email over HTTP                     | Accepted                           |
 | [0094](./0094-strong-factor-required.md)                                    | A passkey or the authenticator, required of owners and marked roles      | Accepted                           |
+| [0095](./0095-setup-only-sessions-over-http.md)                             | Setup-only sessions over HTTP, and the security step of onboarding       | Accepted                           |
 
 ## Adding one
 

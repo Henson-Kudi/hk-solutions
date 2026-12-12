@@ -7,7 +7,7 @@ import {
 } from '@hk/contracts/core-api';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
-import { tokensOf } from '@hk/core/identity/application';
+import { giveFakePasskey, tokensOf } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
 import { createUuidV7Generator } from '@hk/platform/universal';
 import request from 'supertest';
@@ -95,6 +95,7 @@ describeWithPostgres('what the gateway asks core', () => {
   /** A person with a business of theirs, still being set up. */
   const withBusiness = async () => {
     const person = await signedIn();
+    await giveFakePasskey(server.parts.core.passkeys, person.userId);
     const made = await server.parts.core.onboarding.startBusiness({
       userId: person.userId,
       country: 'CM',
@@ -139,7 +140,10 @@ describeWithPostgres('what the gateway asks core', () => {
     await admin.query(
       `insert into ${name}.user_businesses
        select (jsonb_populate_record(null::${name}.user_businesses,
-                 to_jsonb(u) || jsonb_build_object('user_id', $1::text))).*
+                 to_jsonb(u) || jsonb_build_object(
+                   'user_id', $1::text,
+                   -- The owner's mark, which this role does not have.
+                   'strong_factor_required', false))).*
          from ${name}.user_businesses u
         where u.business_id = $2 and u.user_id = $3`,
       [person.userId, owner.businessId, owner.userId],
@@ -647,6 +651,36 @@ describeWithPostgres('what the gateway asks core', () => {
         `select count(*) as n from ${server.schema.name}.idempotency_keys`,
       );
       expect(Number(keys.rows[0].n)).toBe(0);
+    });
+
+    it('not for an owner with no passkey and no authenticator, in any business: 403 (ADR 0094)', async () => {
+      const owner = await withBusiness();
+      // As recovery leaves them: their factors gone (ADR 0090).
+      await server.schema.admin.query(
+        `delete from ${server.schema.name}.passkeys where user_id = $1`,
+        [owner.userId],
+      );
+      const admit = (businessId: string) =>
+        ask(route, {
+          accessToken: owner.accessToken,
+          businessId,
+          product: 'core',
+          mode: 'read',
+        });
+
+      const refused = await admit(owner.businessId);
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({
+        code: 'IDENTITY_STRONG_FACTOR_REQUIRED',
+      });
+      // Said before anything about the business: one that is not theirs
+      // gets the same answer.
+      expect((await admit(newId())).body.code).toBe(
+        'IDENTITY_STRONG_FACTOR_REQUIRED',
+      );
+
+      await giveFakePasskey(server.parts.core.passkeys, owner.userId);
+      expect((await admit(owner.businessId)).status).toBe(200);
     });
 
     it('refuses in the ways the contract lists, each with its status, and in no other', () => {

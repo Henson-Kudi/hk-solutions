@@ -7,6 +7,8 @@ import {
 } from './onboarding';
 
 const facts = (overrides: Partial<OnboardingFacts> = {}): OnboardingFacts => ({
+  hasPasskey: true,
+  hasAuthenticator: false,
   status: 'SETUP',
   setupStepsDone: [],
   hasChart: false,
@@ -31,6 +33,7 @@ describe('progressOf', () => {
   it('starts a new business at its books', () => {
     const progress = progressOf(facts());
     expect(summary(facts())).toEqual([
+      'security: done',
       'business: done',
       'books: todo',
       'products: todo',
@@ -39,13 +42,30 @@ describe('progressOf', () => {
     expect(progress.complete).toBe(false);
   });
 
+  it.each([
+    [{ hasPasskey: true, hasAuthenticator: false }, true],
+    [{ hasPasskey: false, hasAuthenticator: true }, true],
+    [{ hasPasskey: false, hasAuthenticator: false }, false],
+  ])('counts security done with either factor: %j', (held, done) => {
+    const progress = progressOf(facts(held));
+    expect(progress.steps[0]).toEqual({
+      key: 'security',
+      done,
+      parts: {
+        passkey: held.hasPasskey,
+        authenticator: held.hasAuthenticator,
+      },
+    });
+    expect(progress.next).toBe(done ? 'books' : 'security');
+  });
+
   it('counts the books done only with a chart, a fiscal year and the step marked', () => {
     const whole = {
       hasChart: true,
       hasFiscalYear: true,
       setupStepsDone: ['chart'],
     };
-    expect(progressOf(facts(whole)).steps[1]).toEqual({
+    expect(progressOf(facts(whole)).steps[2]).toEqual({
       key: 'books',
       done: true,
       parts: { chart: true, fiscalYear: true, marked: true },
@@ -56,7 +76,7 @@ describe('progressOf', () => {
       { setupStepsDone: [] },
     ]) {
       const progress = progressOf(facts({ ...whole, ...missing }));
-      expect(progress.steps[1]?.done).toBe(false);
+      expect(progress.steps[2]?.done).toBe(false);
       expect(progress.next).toBe('books');
     }
   });
@@ -64,7 +84,7 @@ describe('progressOf', () => {
   it('counts the products done only with a subscription and the step marked', () => {
     expect(
       progressOf(facts({ hasSubscription: true, setupStepsDone: ['products'] }))
-        .steps[2],
+        .steps[3],
     ).toEqual({
       key: 'products',
       done: true,
@@ -72,7 +92,7 @@ describe('progressOf', () => {
     });
     // Marked, with no subscription behind it: not done.
     expect(
-      progressOf(facts({ setupStepsDone: ['products'] })).steps[2],
+      progressOf(facts({ setupStepsDone: ['products'] })).steps[3],
     ).toEqual({
       key: 'products',
       done: false,
@@ -82,13 +102,13 @@ describe('progressOf', () => {
 
   it('shows which parts of an interrupted step are there', () => {
     // The chart was created, and the request failed before the year was opened.
-    expect(progressOf(facts({ hasChart: true })).steps[1]?.parts).toEqual({
+    expect(progressOf(facts({ hasChart: true })).steps[2]?.parts).toEqual({
       chart: true,
       fiscalYear: false,
       marked: false,
     });
     // The subscription started, and the step was not marked.
-    expect(progressOf(facts({ hasSubscription: true })).steps[2]).toEqual({
+    expect(progressOf(facts({ hasSubscription: true })).steps[3]).toEqual({
       key: 'products',
       done: false,
       parts: { subscription: true, marked: false },
@@ -109,7 +129,12 @@ describe('progressOf', () => {
     );
     expect(
       summary(facts({ hasSubscription: true, setupStepsDone: ['products'] })),
-    ).toEqual(['business: done', 'books: todo', 'products: done']);
+    ).toEqual([
+      'security: done',
+      'business: done',
+      'books: todo',
+      'products: done',
+    ]);
     expect(progress.next).toBe('books');
   });
 

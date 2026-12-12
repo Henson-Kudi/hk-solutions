@@ -15,7 +15,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   type RequestFingerprint,
 } from '@hk/platform/idempotency';
-import type { Principal } from './principal';
+import type { PersonPrincipal, Principal } from './principal';
 import {
   STEP_UP_ERRORS,
   STEP_UP_TOKEN_HEADER,
@@ -41,7 +41,15 @@ export interface StepUpChecking {
    * core takes it with when it gives the token.
    */
   fingerprint: RequestFingerprint;
+  /**
+   * May this person run this action without a step-up, now? Asked only
+   * when the request carries no step-up token. Without it, never.
+   */
+  waive?: (person: PersonPrincipal, action: string) => boolean;
 }
+
+/** A session that may only set up a strong factor, anywhere else (ADR 0094). */
+export const SETUP_ONLY_ERROR = 'IDENTITY_STRONG_FACTOR_REQUIRED';
 
 interface AuthenticatedRequest extends IncomingMessage {
   hkAuth?: AuthState;
@@ -154,6 +162,7 @@ export const REQUIRED_SCOPES_METADATA = 'hk:required-scopes';
 export const REQUIRED_PERMISSIONS_METADATA = 'hk:required-permissions';
 export const REQUIRED_PERSON_METADATA = 'hk:required-person';
 export const REQUIRED_STEP_UP_METADATA = 'hk:required-step-up';
+export const ALLOW_SETUP_ONLY_METADATA = 'hk:allow-setup-only';
 
 /**
  * Marks a handler, or a whole controller, that needs no token: health
@@ -187,6 +196,15 @@ export const RequirePermission = (
  */
 export const RequirePerson = (): MethodDecorator & ClassDecorator =>
   SetMetadata(REQUIRED_PERSON_METADATA, true);
+
+/**
+ * A person whose session is setup-only may call the handler too (ADR 0094):
+ * it is part of setting up a passkey or the authenticator app, or signs
+ * out. On a handler, not a controller: each route is let in by name, and a
+ * route added later is closed to such a session until it is.
+ */
+export const AllowSetupOnly = (): MethodDecorator =>
+  SetMetadata(ALLOW_SETUP_ONLY_METADATA, true);
 
 /**
  * The handler runs a sensitive action: the request must carry a step-up
@@ -254,6 +272,10 @@ const checkStepUp = async (
 
   const token = headerOf(request, STEP_UP_TOKEN_HEADER);
   if (token === undefined) {
+    if (principal.kind === 'person' && checking.waive?.(principal, action)) {
+      request.hkLogger?.info('step-up waived', { action });
+      return;
+    }
     throw new AppError(
       STEP_UP_ERRORS.REQUIRED,
       403,
@@ -307,7 +329,10 @@ const checkStepUp = async (
  * - @RequirePermission and the caller is a service, or lacks a permission: 403
  * - @RequirePerson and the caller is not a person: 403
  * - a person on any route not marked @RequirePerson: 403
- * - @RequireStepUp and no step-up token: 403 STEP_UP_REQUIRED; a token not
+ * - a person whose session is setup-only, on any route not marked
+ *   @AllowSetupOnly: 403 IDENTITY_STRONG_FACTOR_REQUIRED (ADR 0094)
+ * - @RequireStepUp and no step-up token: 403 STEP_UP_REQUIRED, unless the
+ *   service waives it for this person and action (ADR 0095); a token not
  *   for this very request: 403 STEP_UP_INVALID (ADR 0086)
  */
 @Injectable()
@@ -350,6 +375,20 @@ export class InternalAuthGuard implements CanActivate {
     // Both ways: a person token opens only the routes made for it.
     if ((principal.kind === 'person') !== (forPerson === true)) {
       throw permissionDenied();
+    }
+    if (
+      principal.kind === 'person' &&
+      principal.setupOnly &&
+      this.reflector.get<boolean | undefined>(
+        ALLOW_SETUP_ONLY_METADATA,
+        context.getHandler(),
+      ) !== true
+    ) {
+      throw new AppError(
+        SETUP_ONLY_ERROR,
+        403,
+        'Set up a passkey or the authenticator app first.',
+      );
     }
     const scopes = this.reflector.getAllAndOverride<string[] | undefined>(
       REQUIRED_SCOPES_METADATA,

@@ -10,6 +10,7 @@ import type { FiscalYear } from '@hk/core/ledger/domain';
 import {
   ONBOARDING_ERRORS,
   firstFiscalYearStart,
+  hasStrongFactor,
   progressOf,
   type OnboardingProgress,
 } from '@hk/core/onboarding/domain';
@@ -87,7 +88,15 @@ export interface MyBusiness {
   roleKey: string | null;
 }
 
+/** The strong factors a person has: the shape of identity's answer. */
+export interface HeldFactors {
+  hasPasskey: boolean;
+  hasAuthenticator: boolean;
+}
+
 export interface OnboardingOptions {
+  /** What strong factors a person has (ADR 0094). */
+  security: { factsFor(userId: string): Promise<HeldFactors> };
   /** For listMyBusinesses. */
   access: MemberAccess;
   businesses: Pick<
@@ -121,6 +130,9 @@ export interface OnboardingService {
   /**
    * Creates the business: tenancy's `createBusiness`, unchanged. It is in
    * SETUP, with its main branch, and the person is its owner.
+   *
+   * Refused with IDENTITY_STRONG_FACTOR_REQUIRED while the person has
+   * neither a passkey nor the authenticator app (ADR 0094).
    *
    * This is the one step that cannot tell it was asked for twice: the
    * route that calls it must be idempotent, as every route that writes is.
@@ -186,6 +198,13 @@ export interface OnboardingService {
   listMyBusinesses(input: { userId: string }): Promise<MyBusiness[]>;
 }
 
+const securityFirst = (): DomainError =>
+  new DomainError(
+    ONBOARDING_ERRORS.STRONG_FACTOR_REQUIRED,
+    'Set up a passkey or the authenticator app first.',
+    { kind: 'forbidden' },
+  );
+
 const denied = (): DomainError =>
   new DomainError(
     ONBOARDING_ERRORS.ACCESS_DENIED,
@@ -196,7 +215,8 @@ const denied = (): DomainError =>
 export const createOnboarding = (
   options: OnboardingOptions,
 ): OnboardingService => {
-  const { access, businesses, chart, ledger, billing, clock } = options;
+  const { security, access, businesses, chart, ledger, billing, clock } =
+    options;
 
   /** The business, for its owner. */
   const enter = async (input: InBusiness): Promise<Business> => {
@@ -216,15 +236,22 @@ export const createOnboarding = (
 
   const progressFor = (
     business: Business,
+    held: HeldFactors,
     has: { chart: boolean; fiscalYear: boolean; subscription: boolean },
   ): OnboardingProgress =>
     progressOf({
+      hasPasskey: held.hasPasskey,
+      hasAuthenticator: held.hasAuthenticator,
       status: business.status,
       setupStepsDone: business.setupStepsDone,
       hasChart: has.chart,
       hasFiscalYear: has.fiscalYear,
       hasSubscription: has.subscription,
     });
+
+  /** The owner's: every step but the first is the owner's to do. */
+  const heldBy = ({ actor }: InBusiness): Promise<HeldFactors> =>
+    security.factsFor(actor.userId);
 
   const within = (input: InBusiness): InBusiness => ({
     scope: input.scope,
@@ -233,10 +260,12 @@ export const createOnboarding = (
 
   return {
     startBusiness: async (input) => {
+      const held = await security.factsFor(input.userId);
+      if (!hasStrongFactor(held)) throw securityFirst();
       const created = await businesses.createBusiness(input);
       return {
         ...created,
-        progress: progressFor(created.business, {
+        progress: progressFor(created.business, held, {
           chart: false,
           fiscalYear: false,
           subscription: false,
@@ -276,7 +305,7 @@ export const createOnboarding = (
       const after = await mark(who, business, 'chart');
       return {
         business: after,
-        progress: progressFor(after, {
+        progress: progressFor(after, await heldBy(input), {
           chart: true,
           fiscalYear: true,
           subscription: (await billing.getSubscription(who)) !== null,
@@ -304,7 +333,7 @@ export const createOnboarding = (
       const after = await mark(who, business, 'products');
       return {
         business: after,
-        progress: progressFor(after, {
+        progress: progressFor(after, await heldBy(input), {
           chart: (await chart.listAccounts(who)).length > 0,
           fiscalYear: (await ledger.listPeriods(who)).length > 0,
           subscription: true,
@@ -317,7 +346,7 @@ export const createOnboarding = (
     getProgress: async (input) => {
       const business = await enter(input);
       const who = within(input);
-      return progressFor(business, {
+      return progressFor(business, await heldBy(input), {
         chart: (await chart.listAccounts(who)).length > 0,
         fiscalYear: (await ledger.listPeriods(who)).length > 0,
         subscription: (await billing.getSubscription(who)) !== null,

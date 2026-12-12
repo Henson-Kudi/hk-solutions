@@ -57,6 +57,12 @@ repository as `identifierChanges`. `createMessengerIdentifierChangeNotices` send
 through core's messenger, with the cancel link built around its token (ADR 0093); core runs
 `changeIdentifier` as the step-up action `core.identifier.change`.
 
+A passkey or the authenticator, required (ADR 0094, ADR 0095): `createStrongFactors` says whether
+a person must have one and whether they do. `createSessions`, `createPasskeys` and
+`createAuthenticators` take it as `strongFactors`, and `createAccess` as `memberSessions`, for the
+sign-outs a change of role brings. While `authenticate` answers `setupOnly: true`, the caller must
+refuse everything but setting one up and signing out.
+
 Pass `audit: createAccountAudit(accountLog)` to `createAccounts`, `createSessions` and
 `createPasskeys` to record sign-ins, sign-outs, password changes and passkeys in the account's
 own audit trail. `accountLog` is an audit log over `PgAccountAuditStore`, not the business one.

@@ -92,6 +92,7 @@ describeWithPostgres('passkeys', () => {
       userId: tokens.userId,
       sessionId: tokens.sessionId,
       signedInAt: new Date().toISOString(),
+      setupOnly: false,
     })}`;
 
   const passkeyRoute = (id: string): string =>
@@ -377,6 +378,7 @@ describeWithPostgres('passkeys, off', () => {
       userId: '0190a000-0000-7000-8000-000000000001',
       sessionId: '0190a000-0000-7000-8000-000000000002',
       signedInAt: new Date().toISOString(),
+      setupOnly: false,
     })}`;
     const answers = [
       await http()

@@ -17,6 +17,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import {
+  AllowSetupOnly,
+  SETUP_ONLY_ERROR,
   CurrentPrincipal,
   InternalAuthGuard,
   Public,
@@ -76,6 +78,13 @@ class ThingsController {
     return { contacts: [] };
   }
 
+  @Get('setup')
+  @RequirePerson()
+  @AllowSetupOnly()
+  setup() {
+    return { settingUp: true };
+  }
+
   @Get('me')
   @RequirePerson()
   me(@CurrentPrincipal() principal: Principal) {
@@ -115,12 +124,13 @@ describe('internal auth over HTTP', () => {
       permissions,
     });
 
-  const personToken = (audience = 'core') =>
+  const personToken = (audience = 'core', setupOnly = false) =>
     gateway.personToken({
       audience,
       userId: USER,
       sessionId: SESSION,
       signedInAt: SIGNED_IN,
+      setupOnly,
     });
 
   const bearer = async (token: Promise<string> | string) =>
@@ -420,6 +430,7 @@ describe('internal auth over HTTP', () => {
           userId: USER,
           sessionId: SESSION,
           signedInAt: SIGNED_IN,
+          setupOnly: false,
           issuer: 'gateway',
           tokenId: expect.any(String),
         },
@@ -448,6 +459,35 @@ describe('internal auth over HTTP', () => {
 
     it('still answers 401 without a token', async () => {
       await http().get('/things/me').expect(401);
+    });
+  });
+
+  describe('a setup-only session (ADR 0094)', () => {
+    it('is refused with 403 on a route that does not let it in by name', async () => {
+      const response = await http()
+        .get('/things/me')
+        .set('Authorization', await bearer(personToken('core', true)))
+        .expect(403);
+      expect(JSON.parse(response.text)).toMatchObject({
+        status: 403,
+        code: SETUP_ONLY_ERROR,
+      });
+    });
+
+    it('is let through @AllowSetupOnly(), as any other person is', async () => {
+      for (const setupOnly of [true, false]) {
+        await http()
+          .get('/things/setup')
+          .set('Authorization', await bearer(personToken('core', setupOnly)))
+          .expect(200);
+      }
+    });
+
+    it('opens an @AllowSetupOnly() route to persons only', async () => {
+      await http()
+        .get('/things/setup')
+        .set('Authorization', await bearer(userToken()))
+        .expect(403);
     });
   });
 

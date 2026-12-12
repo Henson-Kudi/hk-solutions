@@ -22,6 +22,12 @@ export const ONBOARDING_ERRORS = {
   FIELD_INVALID: 'ONBOARDING_FIELD_INVALID',
   /** Only the owner sets a business up. */
   ACCESS_DENIED: 'ONBOARDING_ACCESS_DENIED',
+  /**
+   * The person has neither a passkey nor the authenticator. Identity's
+   * code, written out: a client shows the same screen as for a setup-only
+   * session, and onboarding does not depend on identity.
+   */
+  STRONG_FACTOR_REQUIRED: 'IDENTITY_STRONG_FACTOR_REQUIRED',
 } as const;
 
 /**
@@ -29,15 +35,26 @@ export const ONBOARDING_ERRORS = {
  * order a person is led through them. Either of the last two may be done
  * first.
  *
+ *   security   its owner has a passkey or the authenticator app (ADR 0094):
+ *              a business cannot be created before
  *   business   it exists: its identity, its account, its main branch
  *   books      its chart of accounts, and its first fiscal year
  *   products   what it uses: its subscription, and with it its trials
  */
-export const ONBOARDING_STEPS = ['business', 'books', 'products'] as const;
+export const ONBOARDING_STEPS = [
+  'security',
+  'business',
+  'books',
+  'products',
+] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** What is known about a business that exists. */
 export interface OnboardingFacts {
+  /** The owner has a passkey. */
+  hasPasskey: boolean;
+  /** The owner has the authenticator app on. */
+  hasAuthenticator: boolean;
   /** "SETUP" while it is being set up; "ACTIVE" once it is open. */
   status: 'SETUP' | 'ACTIVE';
   /** Tenancy's set-up steps finished so far: "chart", "products". */
@@ -57,7 +74,7 @@ export interface OnboardingProgress {
     /**
      * What the step is made of, and which parts are there. A step that
      * was interrupted has some and not others; doing it again does the
-     * rest.
+     * rest. `security` alone is done with either of its parts.
      */
     parts: Readonly<Record<string, boolean>>;
   }[];
@@ -67,9 +84,15 @@ export interface OnboardingProgress {
   complete: boolean;
 }
 
+/** One of the two is enough (ADR 0094). */
+export const hasStrongFactor = (
+  facts: Pick<OnboardingFacts, 'hasPasskey' | 'hasAuthenticator'>,
+): boolean => facts.hasPasskey || facts.hasAuthenticator;
+
 /**
  * Where a business is in its set-up.
  *
+ * - `security` is done when the owner has a passkey or the authenticator.
  * - `business` is done: the facts are those of a business that exists.
  * - `books` is done when the business has a chart and a fiscal year and
  *   tenancy's `chart` step is marked.
@@ -80,6 +103,10 @@ export interface OnboardingProgress {
  */
 export const progressOf = (facts: OnboardingFacts): OnboardingProgress => {
   const marked = (step: string): boolean => facts.setupStepsDone.includes(step);
+  const security = {
+    passkey: facts.hasPasskey,
+    authenticator: facts.hasAuthenticator,
+  };
   const books = {
     chart: facts.hasChart,
     fiscalYear: facts.hasFiscalYear,
@@ -92,6 +119,7 @@ export const progressOf = (facts: OnboardingFacts): OnboardingProgress => {
   const all = (parts: Readonly<Record<string, boolean>>): boolean =>
     Object.values(parts).every(Boolean);
   const steps: OnboardingProgress['steps'] = [
+    { key: 'security', done: hasStrongFactor(facts), parts: security },
     { key: 'business', done: true, parts: { created: true } },
     { key: 'books', done: all(books), parts: books },
     { key: 'products', done: all(products), parts: products },

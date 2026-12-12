@@ -534,12 +534,24 @@ describe('a request from the outside', () => {
         userId: SIGNED_IN.userId,
         sessionId: SIGNED_IN.sessionId,
         signedInAt: SIGNED_IN.signedInAt,
+        setupOnly: false,
         issuer: 'gateway',
         tokenId: expect.any(String),
       });
       expect(JSON.stringify(core.forwarded[0]?.headers)).not.toContain(
         ACCESS_TOKEN,
       );
+    });
+
+    it('says in the token that the session is setup-only, for core to refuse by (ADR 0095)', async () => {
+      core.authenticate = knows({ setupOnly: true });
+      await start({ coreRoutes: CORE_ROUTES });
+
+      expect((await asPerson('GET', '/v1/me')).status).toBe(200);
+
+      expect(
+        await verifiedBy('core', bearerOf(core.forwarded[0]?.headers ?? {})),
+      ).toMatchObject({ kind: 'person', setupOnly: true });
     });
 
     it('takes the sign-in time as core writes any instant, and gives it in UTC', async () => {

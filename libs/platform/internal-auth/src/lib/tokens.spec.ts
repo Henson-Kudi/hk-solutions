@@ -498,6 +498,7 @@ describe('internal tokens', () => {
         userId: USER,
         sessionId: SESSION,
         signedInAt: SIGNED_IN,
+        setupOnly: false,
       });
 
     /** A person token's claims, with no business: what the gateway signs. */
@@ -508,6 +509,7 @@ describe('internal tokens', () => {
       perms: undefined,
       sid: SESSION,
       sat: SIGNED_IN,
+      suo: false,
     };
 
     it('verifies a person token into a person principal, with no business', async () => {
@@ -517,6 +519,7 @@ describe('internal tokens', () => {
         userId: USER,
         sessionId: SESSION,
         signedInAt: SIGNED_IN,
+        setupOnly: false,
         issuer: 'gateway',
         tokenId: expect.any(String),
       });
@@ -549,6 +552,8 @@ describe('internal tokens', () => {
       ['a sign-in time that is not an instant', { sat: 'yesterday' }],
       ['a sign-in time as a number', { sat: 1_700_000_000 }],
       ['no sign-in time', { sat: undefined }],
+      ['no word on whether it is setup-only', { suo: undefined }],
+      ['setup-only as text', { suo: 'false' }],
       ['a subject that is not a UUID', { sub: 'henson' }],
       ['a business', { bid: BUSINESS }],
       ['a tenant', { tid: TENANT }],

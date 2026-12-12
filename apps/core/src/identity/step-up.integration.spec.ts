@@ -88,6 +88,7 @@ describeWithPostgres('step-up for sensitive actions', () => {
       userId: tokens.userId,
       sessionId,
       signedInAt: new Date().toISOString(),
+      setupOnly: false,
     })}`;
 
   const passkeyRoute = (id: string): string =>

@@ -40,6 +40,7 @@ import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
 import { CORE_STEP_UP_ACTIONS } from '@hk/contracts/core-api';
 import { pgSchema } from 'drizzle-orm/pg-core';
 import type { CoreAppParts } from './app.module';
+import { waivesStepUp } from '../identity/step-up-waiver';
 import { secretBytes, type CoreConfig } from './config';
 
 /** The name other services address core by, in a token's audience. */
@@ -241,6 +242,7 @@ export const createCoreParts = (
       verifier: stepUpVerifier,
       actions: CORE_STEP_UP_ACTIONS,
       fingerprint: settings.requestFingerprint,
+      waive: waivesStepUp(systemClock),
     },
     idempotency: createIdempotency({
       database,

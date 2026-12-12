@@ -16,6 +16,7 @@ import { Test } from '@nestjs/testing';
 import { SignJWT, importJWK } from 'jose';
 import request from 'supertest';
 import {
+  AllowSetupOnly,
   InternalAuthGuard,
   RequirePermission,
   RequirePerson,
@@ -96,6 +97,7 @@ class SensitiveController {
 
   @Delete('me/keys/:keyId')
   @RequirePerson()
+  @AllowSetupOnly()
   @RequireStepUp('test.keys.remove')
   removeKey() {
     return { removed: true };
@@ -318,6 +320,9 @@ describe('a route that needs a step-up', () => {
           }),
           actions: ACTIONS,
           fingerprint,
+          // For the person, as their token says they are.
+          waive: (person, action) =>
+            person.setupOnly && action === 'test.keys.remove',
         },
       }),
     );
@@ -415,6 +420,7 @@ describe('a route that needs a step-up', () => {
       userId: USER,
       sessionId: SESSION,
       signedInAt: NOW.toISOString(),
+      setupOnly: false,
     });
     const grant = roleGrant({
       businessId: null,
@@ -431,6 +437,43 @@ describe('a route that needs a step-up', () => {
       .set('Idempotency-Key', 'k-1')
       .set('Step-Up-Token', (await core.sign(grant)).token);
     expect(answer.status).toBe(200);
+  });
+
+  describe('when the service may waive it (ADR 0095)', () => {
+    const remove = async (setupOnly: boolean, stepUp?: string) => {
+      const person = await gateway.personToken({
+        audience: 'core',
+        userId: USER,
+        sessionId: SESSION,
+        signedInAt: NOW.toISOString(),
+        setupOnly,
+      });
+      const sent = http()
+        .delete(`/me/keys/${KEY}`)
+        .set('Authorization', `Bearer ${person}`)
+        .set('Idempotency-Key', 'k-1');
+      return stepUp === undefined ? sent : sent.set('Step-Up-Token', stepUp);
+    };
+
+    it('runs without a token for a person it waives it for, and says so in the log', async () => {
+      memory.clear();
+      expect((await remove(true)).status).toBe(200);
+      expect(
+        memory.entries.find((entry) => entry.message === 'step-up waived'),
+      ).toMatchObject({ action: 'test.keys.remove', userId: USER });
+    });
+
+    it('asks anyone else for one', async () => {
+      const refused = await remove(false);
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe('STEP_UP_REQUIRED');
+    });
+
+    it('still refuses a token that is sent and is not good', async () => {
+      const refused = await remove(true, 'not-a-token');
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe('STEP_UP_INVALID');
+    });
   });
 
   it('fails closed on a route whose action is not registered, or registered elsewhere', async () => {
