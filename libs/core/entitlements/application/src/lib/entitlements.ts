@@ -110,7 +110,9 @@ export interface EntitlementsService {
   /**
    * What the business's subscription gives, product by product: a claim
    * is made the first time and its terms changed after. A product left
-   * out keeps its claim, which runs to its own end.
+   * out keeps its claim, which runs to its own end. A claim still running
+   * when its next period is written, with no gap between them, keeps its
+   * start and takes the new end: paying early takes nothing away (ADR 0102).
    */
   setSubscription(input: {
     scope: BusinessScope;
@@ -306,8 +308,16 @@ export const createEntitlements = (
         for (const item of items) {
           const existing = await claims.findSubscriptionClaim(item.product);
           if (existing) {
-            await claims.updateClaimTerms(existing.id, item);
-            saved.push({ ...existing, ...item });
+            // Paid before it starts, with no gap: what it has runs on (ADR 0102).
+            const runsOn =
+              clock.now() < existing.endsAt &&
+              existing.startsAt < item.startsAt &&
+              item.startsAt <= existing.endsAt;
+            const terms = runsOn
+              ? { ...item, startsAt: existing.startsAt }
+              : item;
+            await claims.updateClaimTerms(existing.id, terms);
+            saved.push({ ...existing, ...terms });
           } else {
             const claim: Claim = {
               id: newId(),

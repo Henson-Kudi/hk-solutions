@@ -5,7 +5,7 @@ import {
   type PriceBook,
   type Subscription,
 } from '@hk/core/billing/domain';
-import { Decimal, type Result } from '@hk/platform/universal';
+import { Decimal, DomainError, type Result } from '@hk/platform/universal';
 import type {
   BusinessScope,
   ChargeRepository,
@@ -25,6 +25,17 @@ export const valueOf = <T>(result: Result<T>): T => {
   if (!result.ok) throw result.error;
   return result.value;
 };
+
+/**
+ * What was read before a unit of work no longer stands (ADR 0102): the
+ * change is refused, and whoever asked looks again.
+ */
+export const changedMeanwhile = (): DomainError =>
+  new DomainError(
+    'BILLING_CHANGED_MEANWHILE',
+    'This was changed meanwhile. Load it again.',
+    { kind: 'conflict' },
+  );
 
 /** Cancels an open charge, and gives back the credit it had used. */
 export const cancelStoredCharge = async (

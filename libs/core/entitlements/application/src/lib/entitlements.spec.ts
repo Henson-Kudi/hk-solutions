@@ -268,36 +268,33 @@ describe('the next period, paid before it starts', () => {
     })),
   });
 
-  it.failing(
-    'extends what the business has: nothing stops meanwhile',
-    async () => {
-      const made = world();
-      const [, first] = await made.subscribe(['core', 'sales']);
-      made.clock.set(addDays(NOW, 28));
-      const before = await made.service.entitlements({ scope: SHOP });
-      const [, renewed] = await made.service.setSubscription(
-        next(['core', 'sales']),
-      );
-      expect(renewed).toMatchObject({
-        id: first?.id,
-        startsAt: NOW,
-        endsAt: addDays(END, 30),
-      });
-      // The same standing and the same included, to a later end.
-      expect(await made.service.entitlements({ scope: SHOP })).toEqual(
-        before.map((each) =>
-          each.product === 'core'
-            ? each
-            : {
-                ...each,
-                endsAt: addDays(END, 30),
-                nextChangeAt: addDays(END, 30),
-              },
-        ),
-      );
-      expect(await made.service.enabledProducts(SHOP)).toEqual(['sales']);
-    },
-  );
+  it('extends what the business has: nothing stops meanwhile', async () => {
+    const made = world();
+    const [, first] = await made.subscribe(['core', 'sales']);
+    made.clock.set(addDays(NOW, 28));
+    const before = await made.service.entitlements({ scope: SHOP });
+    const [, renewed] = await made.service.setSubscription(
+      next(['core', 'sales']),
+    );
+    expect(renewed).toMatchObject({
+      id: first?.id,
+      startsAt: NOW,
+      endsAt: addDays(END, 30),
+    });
+    // The same standing and the same included, to a later end.
+    expect(await made.service.entitlements({ scope: SHOP })).toEqual(
+      before.map((each) =>
+        each.product === 'core'
+          ? each
+          : {
+              ...each,
+              endsAt: addDays(END, 30),
+              nextChangeAt: addDays(END, 30),
+            },
+      ),
+    );
+    expect(await made.service.enabledProducts(SHOP)).toEqual(['sales']);
+  });
 
   // Already so, and to stay so.
   it('gives a product it did not have from the start of that period', async () => {
@@ -308,6 +305,17 @@ describe('the next period, paid before it starts', () => {
     expect(await made.standings()).toEqual({ core: 'ACTIVE', sales: 'ACTIVE' });
     made.clock.set(END);
     expect(await made.standings()).toMatchObject({ purchases: 'ACTIVE' });
+  });
+
+  it('does not give the days between, when the next period starts later', async () => {
+    const made = world();
+    await made.subscribe(['sales']);
+    made.clock.set(addDays(NOW, 28));
+    const later = addDays(END, 5);
+    const [renewed] = await made.service.setSubscription(
+      next(['sales'], later),
+    );
+    expect(renewed).toMatchObject({ startsAt: later });
   });
 
   it('does not fill a gap: after a restart it counts from the restart', async () => {
