@@ -102,6 +102,7 @@ these before proposing a change to how the repo is structured.
 | [0095](./0095-setup-only-sessions-over-http.md)                             | Setup-only sessions over HTTP, and the security step of onboarding              | Accepted                           |
 | [0096](./0096-role-routes.md)                                               | The roles of a business over HTTP, and the first step-up in a business          | Accepted                           |
 | [0097](./0097-member-routes.md)                                             | The members of a business over HTTP, and nobody gives branches they do not have | Accepted                           |
+| [0098](./0098-setting-a-business-up-over-http.md)                           | Setting a business up over HTTP                                                 | Accepted                           |
 
 ## Adding one
 

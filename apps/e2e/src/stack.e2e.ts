@@ -11,16 +11,19 @@ import {
   CORE_INVITE_ROUTES,
   CORE_MEMBER_ROUTES,
   CORE_ME_ROUTES,
+  CORE_ONBOARDING_ROUTES,
   CORE_ROLE_ROUTES,
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
   businessMembers,
   businessRoles,
+  businessStarted,
   codeVerified,
   invitePreview,
   myBusinesses,
   mySessions,
   preparedAuthenticator,
+  productsChosen,
   roleView,
   signInResult,
   signedUp,
@@ -672,6 +675,55 @@ describe('the Compose stack (plan row 3.11)', () => {
     const listed = await asOwner('GET', CORE_MEMBER_ROUTES.members);
     expect(businessMembers.parse(await listed.json()).members).toContainEqual(
       expect.objectContaining({ id, name: 'Hal Example', status: 'suspended' }),
+    );
+  });
+
+  it('takes a person from creating a business to using its product, through the gateway alone (ADR 0098)', async () => {
+    const send = (method: string, path: string, body?: object, id?: string) =>
+      fetch(local(PORTS.gateway, `/v1${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'idempotency-key': randomUUID(),
+          ...(id ? { 'x-business-id': id } : {}),
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    const made = await send('POST', CORE_ME_ROUTES.businesses, {
+      country: cmPack.code,
+      name: 'Ada Grocery',
+      legalForm: 'sarl',
+      registration: { niu: 'M012345678901B', tax_regime: 'real' },
+    });
+    expect(made.status).toBe(201);
+    const { businessId: id } = businessStarted.parse(await made.json());
+
+    // Not bought yet.
+    expect((await send('GET', '/sales/invoices', undefined, id)).status).toBe(
+      402,
+    );
+    const books = await send(
+      'POST',
+      CORE_ONBOARDING_ROUTES.books,
+      { chart: { from: 'template' } },
+      id,
+    );
+    expect(books.status).toBe(200);
+    const products = await send(
+      'POST',
+      CORE_ONBOARDING_ROUTES.products,
+      { products: ['sales'], cycle: 'monthly' },
+      id,
+    );
+    expect(products.status).toBe(200);
+    expect(productsChosen.parse(await products.json())).toMatchObject({
+      started: true,
+      progress: { next: null, complete: true },
+    });
+    // On trial: let through, to a service that is not built yet.
+    expect((await send('GET', '/sales/invoices', undefined, id)).status).toBe(
+      503,
     );
   });
 

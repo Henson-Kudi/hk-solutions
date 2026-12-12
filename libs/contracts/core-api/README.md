@@ -76,6 +76,13 @@ and reinstates; `members:remove` removes. Each write needs an `Idempotency-Key`.
 removing need a step-up too (`core.members.change_role`, `core.members.remove`), started with the
 `businessId`. A new role, a suspension and a removal sign the person out everywhere.
 
+## Setting a business up (ADR 0098)
+
+A person creates a business with `POST /me/businesses` (`startBusinessRequest`), then its owner sets
+it up under `/onboarding` (`CORE_ONBOARDING_ROUTES`): the books, the products, and `GET /onboarding`
+for what is next. Each write needs an `Idempotency-Key`. A step asked for again does what is missing
+and keeps what is there.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

@@ -25,7 +25,10 @@ export const CORE_ME_ROUTES = {
    * (`core.password.change`, ADR 0088).
    */
   password: '/me/password',
-  /** GET: the businesses the person can enter now, by name. */
+  /**
+   * GET: the businesses the person can enter now, by name. POST: creates
+   * one, with the person as its owner (ADR 0098).
+   */
   businesses: '/me/businesses',
   /** POST: takes up an invite, with the token from its link (ADR 0084). */
   acceptInvite: '/me/invites/accept',
