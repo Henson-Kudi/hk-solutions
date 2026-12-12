@@ -104,6 +104,7 @@ these before proposing a change to how the repo is structured.
 | [0097](./0097-member-routes.md)                                             | The members of a business over HTTP, and nobody gives branches they do not have | Accepted                           |
 | [0098](./0098-setting-a-business-up-over-http.md)                           | Setting a business up over HTTP                                                 | Accepted                           |
 | [0099](./0099-a-business-over-http.md)                                      | A business over HTTP, with a step-up for its legal details                      | Accepted                           |
+| [0100](./0100-branches-and-warehouses-over-http.md)                         | Branches and warehouses over HTTP                                               | Accepted                           |
 
 ## Adding one
 

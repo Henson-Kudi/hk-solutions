@@ -11,6 +11,7 @@ import {
   CORE_INVITE_ROUTES,
   CORE_MEMBER_ROUTES,
   CORE_ME_ROUTES,
+  CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
   CORE_COUNTRY_ROUTES,
   CORE_ONBOARDING_ROUTES,
@@ -18,6 +19,7 @@ import {
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
   businessMembers,
+  branchList,
   businessRoles,
   businessStarted,
   businessView,
@@ -721,6 +723,25 @@ describe('the Compose stack (plan row 3.11)', () => {
       name: 'Ada Grocery',
       hiddenFields: [],
     });
+
+    // A second branch, then both, through the gateway (ADR 0100).
+    const branch = await send(
+      'POST',
+      CORE_BRANCH_ROUTES.branches,
+      { name: 'Bonamoussadi', code: 'bona' },
+      id,
+    );
+    expect(branch.status).toBe(201);
+    const branches = await send(
+      'GET',
+      `${CORE_BRANCH_ROUTES.branches}?includeArchived=true`,
+      undefined,
+      id,
+    );
+    expect(branches.status).toBe(200);
+    expect(
+      branchList.parse(await branches.json()).branches.map(({ code }) => code),
+    ).toEqual(expect.arrayContaining(['MAIN', 'BONA']));
 
     // Not bought yet.
     expect((await send('GET', '/sales/invoices', undefined, id)).status).toBe(

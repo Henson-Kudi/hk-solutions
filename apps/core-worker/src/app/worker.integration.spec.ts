@@ -419,6 +419,11 @@ describeWithBoth("core's worker", () => {
           // An upload that never ended: its record, its note, its bytes,
           // and a day gone by.
           const abandoned = randomUUID();
+          // The bytes first: once the note is due, the worker may take it at
+          // any moment, and bytes written after that would never be removed.
+          await storage.put(objectKeyFor(scope, abandoned), streamOf(pdf), {
+            contentType: 'application/pdf',
+          });
           await unitOfWork.run(scope, async () => {
             await records.create(scope, {
               id: abandoned,
@@ -434,9 +439,6 @@ describeWithBoth("core's worker", () => {
               reason: 'upload',
               dueAt: new Date(Date.now() - 1000).toISOString(),
             });
-          });
-          await storage.put(objectKeyFor(scope, abandoned), streamOf(pdf), {
-            contentType: 'application/pdf',
           });
 
           await waitFor(

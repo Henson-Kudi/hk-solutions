@@ -90,6 +90,13 @@ it. `PATCH /business` changes its everyday details. `PATCH /business/legal-detai
 legal name, legal form and registration, after a step-up (`core.business.change_legal_details`).
 `GET /countries` says what each country asks for, before there is a business.
 
+## Branches and warehouses (ADR 0100)
+
+`/branches` (`CORE_BRANCH_ROUTES`) and `/warehouses` (`CORE_WAREHOUSE_ROUTES`): list, open, rename,
+archive and restore. A list gives the open ones of the branches the person may work in;
+`?includeArchived=true` adds the closed ones, and `?branchId=` keeps one branch's warehouses. Each
+write needs an `Idempotency-Key`.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`
