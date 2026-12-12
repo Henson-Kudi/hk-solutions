@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AUTH_PREFIX } from './identity';
 import { BUSINESS_PREFIX, COUNTRIES_PREFIX } from './business';
 import { INVITES_PREFIX } from './invites';
+import { BRANCHES_PREFIX, WAREHOUSES_PREFIX } from './locations';
 import { ME_PREFIX } from './me';
 import { MEMBERS_PREFIX } from './members';
 import { ONBOARDING_PREFIX } from './onboarding';
@@ -126,6 +127,9 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: COUNTRIES_PREFIX, kind: 'account' },
   // The business itself (ADR 0099).
   { prefix: BUSINESS_PREFIX, kind: 'business' },
+  // Its branches and warehouses (ADR 0100).
+  { prefix: BRANCHES_PREFIX, kind: 'business' },
+  { prefix: WAREHOUSES_PREFIX, kind: 'business' },
   // Inviting people into a business (ADR 0084).
   { prefix: INVITES_PREFIX, kind: 'business' },
   // The members of a business (ADR 0097).
