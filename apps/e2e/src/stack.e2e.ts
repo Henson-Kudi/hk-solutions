@@ -59,6 +59,7 @@ import { PORTS, startStack, type Stack } from './stack';
 const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
 const WRONG_PASSWORD = 'Lantern58-amber'; // gitleaks:allow (made up for the tests)
 const PHONE = '+237600000199';
+const TEAM_LEAD_PHONE = '+237600000198';
 
 const local = (port: number, path: string): string =>
   `http://127.0.0.1:${port}${path}`;
@@ -84,11 +85,13 @@ describe('the Compose stack (plan row 3.11)', () => {
   let accessToken: string;
   let businessId: string;
   let tenantId: string;
+  let ownerId: string;
+  let sms: ReturnType<typeof createFakeSmsSender>;
 
   beforeAll(async () => {
     stack = startStack();
     database = createDatabase({ url: stack.coreDatabaseUrl, name: 'e2e' });
-    const sms = createFakeSmsSender();
+    sms = createFakeSmsSender();
     core = assembleCore({
       database,
       tables: coreTables(pgSchema(CORE_SCHEMA)),
@@ -146,6 +149,7 @@ describe('the Compose stack (plan row 3.11)', () => {
       throw new Error('expected a one-step sign-in (ADR 0088)');
     }
     accessToken = signedIn.accessToken;
+    ownerId = signedUp.userId;
 
     // They set up a passkey, as an owner must (ADR 0094).
     await giveFakePasskey(core.passkeys, signedUp.userId);
@@ -484,31 +488,37 @@ describe('the Compose stack (plan row 3.11)', () => {
   });
 
   it('lets a member change a role only once they have confirmed it, through the gateway (ADR 0096)', async () => {
-    // A manager of the team, with the authenticator app: the stack's own
-    // key seals its secret, so it is set up through the gateway.
-    const email = `e2e-${randomUUID()}@example.com`;
-    await signUpByEmail(email, 'Sam Example');
-    const { userId } = await signInThrough(email);
-    const owner = await signInThrough(PHONE);
+    // Someone who leads the team. Made by core's own code, as the owner is:
+    // the gateway allows one address twenty requests to /auth a minute, and
+    // the tests of signing in need those. The authenticator app is set up
+    // through the gateway, since the stack's own key seals its secret.
+    const { userId } = await core.accounts.signUp({
+      name: 'Sam Example',
+      phone: TEAM_LEAD_PHONE,
+      password: PASSWORD,
+    });
+    await core.accounts.verifyCode({
+      identifier: TEAM_LEAD_PHONE,
+      code: /\b(\d{6})\b/.exec(sms.last()?.text ?? '')?.[1] ?? '',
+    });
     const scope = { tenantId, businessId };
     const team = await core.access.createRole({
       scope,
-      actorUserId: owner.userId,
+      actorUserId: ownerId,
       name: 'Team lead',
       permissions: ['roles:view', 'roles:manage', 'invoices:view'],
       requiresStrongFactor: true,
     });
     await core.access.addMember({
       scope,
-      actorUserId: owner.userId,
+      actorUserId: ownerId,
       userId,
       roleId: team.id,
     });
-    const answer = await postThrough(CORE_AUTH_ROUTES.signInWithPassword, {
-      identifier: email,
+    const held = await core.sessions.signInWithPassword({
+      identifier: TEAM_LEAD_PHONE,
       password: PASSWORD,
     });
-    const held = signInResult.parse(await answer.json());
     if (held.outcome !== 'setup_required') {
       throw new Error('expected a setup-only session');
     }
