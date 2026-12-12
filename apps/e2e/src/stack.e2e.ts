@@ -11,6 +11,7 @@ import {
   CORE_INVITE_ROUTES,
   CORE_MEMBER_ROUTES,
   CORE_ME_ROUTES,
+  CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
   CORE_COUNTRY_ROUTES,
@@ -21,6 +22,8 @@ import {
   businessMembers,
   branchList,
   businessRoles,
+  entitlementList,
+  quoteView,
   businessStarted,
   businessView,
   countries,
@@ -765,6 +768,27 @@ describe('the Compose stack (plan row 3.11)', () => {
       started: true,
       progress: { next: null, complete: true },
     });
+    // What it now has, and what it would pay (ADR 0101).
+    const has = await send(
+      'GET',
+      CORE_BILLING_ROUTES.entitlements,
+      undefined,
+      id,
+    );
+    expect(entitlementList.parse(await has.json()).entitlements).toContainEqual(
+      expect.objectContaining({ product: 'sales', standing: 'TRIAL' }),
+    );
+    const price = await send(
+      'GET',
+      `${CORE_BILLING_ROUTES.quote}?products=sales&cycle=yearly`,
+      undefined,
+      id,
+    );
+    expect(quoteView.parse(await price.json())).toMatchObject({
+      cycle: 'yearly',
+      periodMonths: 12,
+    });
+
     // On trial: let through, to a service that is not built yet.
     expect((await send('GET', '/sales/invoices', undefined, id)).status).toBe(
       503,
