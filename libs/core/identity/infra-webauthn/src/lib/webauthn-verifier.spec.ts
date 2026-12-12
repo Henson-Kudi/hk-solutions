@@ -5,6 +5,7 @@ import {
   createTestTokenCodec,
   type PasskeyVerifier,
   type RegisteredCredential,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import { sequentialIds } from '@hk/platform/test-kit';
@@ -581,6 +582,7 @@ describe('WebAuthn verifier', () => {
       const clock = new FixedClock('2026-11-28T09:00:00.000Z');
       const newId = sequentialIds(3);
       const passkeys = createPasskeys({
+        strongFactors: createFixedStrongFactors(),
         users: store.users,
         sessions: store.sessions,
         passkeys: store.passkeys,

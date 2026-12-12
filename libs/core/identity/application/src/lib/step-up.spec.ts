@@ -16,6 +16,7 @@ import {
   createFixedEntitlements,
   createInMemoryAccessStore,
   createRecordingAccessAudit,
+  createRecordingMemberSessions,
   type InMemoryAccessStore,
 } from './in-memory-access';
 import type { BusinessScope, PasswordHasher } from './ports';
@@ -216,6 +217,7 @@ describe('step-up', () => {
       directory: store.directory,
       unitOfWork: store.unitOfWork,
       entitlements,
+      memberSessions: createRecordingMemberSessions(),
       audit,
       clock,
       newId,

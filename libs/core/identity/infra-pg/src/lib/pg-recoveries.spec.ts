@@ -20,6 +20,7 @@ import {
   testSecretBox,
   tokensOf,
   type Recovery,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import {
   createDatabase,
@@ -259,6 +260,7 @@ describeWithPostgres('recoveries on PostgreSQL (ADR 0090)', () => {
       );
       const backupCodes = new PgBackupCodeRepository(schema.tables);
       const authenticators = createAuthenticators({
+        strongFactors: createFixedStrongFactors(),
         users,
         authenticators: authenticatorRepository,
         backupCodes,
@@ -292,6 +294,7 @@ describeWithPostgres('recoveries on PostgreSQL (ADR 0090)', () => {
       const accounts = createAccounts({ ...shared, authenticators: null });
       // Sign-in in one step: this is about recovery, not sign-in.
       const sessions = createSessions({
+        strongFactors: createFixedStrongFactors(),
         ...shared,
         tokenCodec,
         pendingSignIns: new PgPendingSignInRepository(schema.tables),

@@ -9,6 +9,7 @@ import {
   type Passkey,
   type PasskeyCeremony,
   type PasskeyChallenge,
+  wouldRemoveLastStrongFactor,
 } from '@hk/core/identity/domain';
 import type { Clock, DomainError } from '@hk/platform/universal';
 import { identityFailure } from './otp-flow';
@@ -22,6 +23,7 @@ import type {
   TokenCodec,
   UserRepository,
 } from './ports';
+import { lastStrongFactor, type StrongFactors } from './strong-factors';
 import { createSessionStarter, type SessionTokens } from './session-starter';
 
 /**
@@ -95,6 +97,11 @@ export interface PasskeysOptions {
    * throw: the session has started either way.
    */
   afterStrongSignIn?: (userId: string) => Promise<void>;
+  /**
+   * Who must have a passkey or the authenticator: their last one cannot be
+   * removed (ADR 0094).
+   */
+  strongFactors: Pick<StrongFactors, 'isRequired' | 'heldNow'>;
 }
 
 export interface Passkeys {
@@ -453,7 +460,25 @@ export const createPasskeys = (options: PasskeysOptions): Passkeys => {
   };
 
   const removePasskey: Passkeys['removePasskey'] = async (input) => {
+    const required = await options.strongFactors.isRequired(input.userId);
     const removed = await unitOfWork.run(async () => {
+      if (required) {
+        const held = await options.strongFactors.heldNow(input.userId);
+        if (
+          held.passkeyIds.includes(input.passkeyId) &&
+          wouldRemoveLastStrongFactor(
+            {
+              required,
+              passkeys: held.passkeyIds.length,
+              hasPasskey: held.passkeyIds.length > 0,
+              hasAuthenticator: held.hasAuthenticator,
+            },
+            'passkey',
+          )
+        ) {
+          throw lastStrongFactor();
+        }
+      }
       const gone = await passkeys.remove(input.userId, input.passkeyId);
       if (gone) {
         await options.audit?.record(input.userId, {

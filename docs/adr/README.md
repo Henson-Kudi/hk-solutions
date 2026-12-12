@@ -91,13 +91,14 @@ these before proposing a change to how the repo is structured.
 | [0084](./0084-invites-over-http.md)                                         | Invites over HTTP                                                        | Accepted                           |
 | [0085](./0085-passkeys-over-http.md)                                        | Passkeys over HTTP, off until a domain is set                            | Accepted                           |
 | [0086](./0086-step-up-for-sensitive-actions.md)                             | Step-up for sensitive actions                                            | Partly superseded by 0089          |
-| [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Partly superseded by 0088          |
+| [0087](./0087-authenticator-app-and-account-recovery.md)                    | The authenticator app, and getting an account back                       | Partly superseded by 0088, 0094    |
 | [0088](./0088-two-step-sign-in-and-the-password-as-a-step-up-action.md)     | Signing in in two steps, and the password as a step-up action            | Accepted                           |
 | [0089](./0089-keyed-request-fingerprints.md)                                | Keyed request fingerprints                                               | Accepted                           |
 | [0090](./0090-tier-2-recovery.md)                                           | Tier 2 recovery, as built                                                | Accepted                           |
 | [0091](./0091-tier-2-recovery-over-http.md)                                 | Tier 2 recovery over HTTP                                                | Accepted                           |
 | [0092](./0092-identifier-change.md)                                         | Adding or changing a phone number or email                               | Accepted                           |
 | [0093](./0093-identifier-change-over-http.md)                               | Adding or changing a phone number or email over HTTP                     | Accepted                           |
+| [0094](./0094-strong-factor-required.md)                                    | A passkey or the authenticator, required of owners and marked roles      | Accepted                           |
 
 ## Adding one
 

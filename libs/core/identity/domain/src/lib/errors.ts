@@ -217,6 +217,18 @@ export const IDENTITY_ERRORS = {
   IDENTIFIER_CHANGE_NOT_FOUND: 'IDENTITY_IDENTIFIER_CHANGE_NOT_FOUND',
   /** A cancel came after the seven days: the change stands. */
   IDENTIFIER_CHANGE_SETTLED: 'IDENTITY_IDENTIFIER_CHANGE_SETTLED',
+
+  // A passkey or the authenticator app required (ADR 0094).
+  /**
+   * The person must set up a passkey or the authenticator app before doing
+   * anything else: an owner, or someone whose role requires one.
+   */
+  STRONG_FACTOR_REQUIRED: 'IDENTITY_STRONG_FACTOR_REQUIRED',
+  /**
+   * It is the last passkey or authenticator of someone who must have one:
+   * add another first.
+   */
+  STRONG_FACTOR_LAST: 'IDENTITY_STRONG_FACTOR_LAST',
 } as const;
 
 export type IdentityErrorCode =

@@ -23,6 +23,7 @@ import {
   insecureTestPasswordHasher,
   tokensOf,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import type { PasswordHasher } from './ports';
 import type { SessionTokens } from './session-starter';
@@ -60,6 +61,8 @@ describe('sessions', () => {
   let hasherCalls: { hash: number; verify: number };
   let accounts: Accounts;
   let sessions: Sessions;
+  /** Who may only set up a passkey or the authenticator (ADR 0094). */
+  let strongFactors: ReturnType<typeof createFixedStrongFactors>;
 
   const wait = (seconds: number): void => clock.advance(seconds * 1000);
   const lastCode = (): string =>
@@ -156,7 +159,12 @@ describe('sessions', () => {
       authenticators: null,
     };
     accounts = createAccounts(shared);
-    sessions = createSessions({ ...shared, tokenCodec });
+    strongFactors = createFixedStrongFactors();
+    sessions = createSessions({
+      strongFactors,
+      ...shared,
+      tokenCodec,
+    });
   });
 
   it('declares that no session use case runs offline', () => {
@@ -580,6 +588,7 @@ describe('sessions', () => {
         method: 'password',
         signedInAt: START,
         accessExpiresAt: '2026-11-28T09:15:00.000Z',
+        setupOnly: false,
       });
     });
 
@@ -623,6 +632,47 @@ describe('sessions', () => {
       expect(await isLive(tokens.accessToken)).toBe(false);
       store.users.setStatus(userId, 'active');
       expect(await isLive(tokens.accessToken)).toBe(true);
+    });
+  });
+
+  describe('someone who must set up a passkey or the authenticator (ADR 0094)', () => {
+    it('signs in with a password to a setup-only session', async () => {
+      const userId = await account();
+      strongFactors.setupOnly.add(userId);
+      const result = await sessions.signInWithPassword({
+        identifier: PHONE,
+        password: PASSWORD,
+      });
+      expect(result).toMatchObject({ outcome: 'setup_required', userId });
+      // A session all the same: it can set one up, and sign out.
+      expect(
+        result.outcome === 'setup_required' &&
+          (await isLive(result.accessToken)),
+      ).toBe(true);
+    });
+
+    it('signs in with a code to a setup-only session', async () => {
+      const userId = await account({ password: null });
+      strongFactors.setupOnly.add(userId);
+      await sessions.requestSignInCode({ identifier: PHONE });
+      const result = await sessions.signInWithCode({
+        identifier: PHONE,
+        code: lastCode(),
+      });
+      expect(result.outcome).toBe('setup_required');
+    });
+
+    it('is told so on every request, and no longer once one is set up', async () => {
+      const userId = await account();
+      const tokens = await signIn();
+      const asked = () =>
+        sessions.authenticate({ accessToken: tokens.accessToken });
+      expect((await asked()).setupOnly).toBe(false);
+      // A role marked after the sign-in applies on the next request.
+      strongFactors.setupOnly.add(userId);
+      expect((await asked()).setupOnly).toBe(true);
+      strongFactors.setupOnly.delete(userId);
+      expect((await asked()).setupOnly).toBe(false);
     });
   });
 

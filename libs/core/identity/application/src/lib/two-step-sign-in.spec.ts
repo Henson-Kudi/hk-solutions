@@ -20,6 +20,7 @@ import {
   testSecretBox,
   tokensOf,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import { pendingSignInConformance } from './pending-sign-in-conformance';
 import {
@@ -117,6 +118,7 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
     totp = createTestTotpEngine();
     audit = createRecordingAccountAudit();
     authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,
@@ -154,7 +156,11 @@ describe('signing in in two steps (ADR 0087, ADR 0088)', () => {
       },
     };
     accounts = createAccounts(shared);
-    sessions = createSessions({ ...shared, tokenCodec });
+    sessions = createSessions({
+      strongFactors: createFixedStrongFactors(),
+      ...shared,
+      tokenCodec,
+    });
     ({ userId } = await accounts.signUp({
       name: 'Kofi Example',
       phone: PHONE,

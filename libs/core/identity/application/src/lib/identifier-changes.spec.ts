@@ -28,6 +28,7 @@ import {
   insecureTestPasswordHasher,
   testSecretBox,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import { createRecovery, type Recovery } from './recovery';
 import { createSessions, type Sessions } from './sessions';
@@ -155,6 +156,7 @@ describe('adding or changing a phone number or email (ADR 0087, ADR 0092)', () =
       audit,
     };
     authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,
@@ -169,6 +171,7 @@ describe('adding or changing a phone number or email (ADR 0087, ADR 0092)', () =
     });
     accounts = createAccounts({ ...shared, authenticators: null });
     sessions = createSessions({
+      strongFactors: createFixedStrongFactors(),
       ...shared,
       tokenCodec,
       pendingSignIns: store.pendingSignIns,

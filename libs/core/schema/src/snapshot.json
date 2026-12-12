@@ -1063,7 +1063,7 @@
         },
         "sessions_revoke_reason": {
           "name": "sessions_revoke_reason",
-          "value": "\"core\".\"sessions\".\"revoke_reason\" is null or \"core\".\"sessions\".\"revoke_reason\" in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered', 'identifier_change_cancelled')"
+          "value": "\"core\".\"sessions\".\"revoke_reason\" is null or \"core\".\"sessions\".\"revoke_reason\" in ('signed_out', 'signed_out_everywhere', 'password_changed', 'reuse_detected', 'recovered', 'identifier_change_cancelled', 'role_changed', 'strong_factor_required')"
         },
         "sessions_revoked_with_reason": {
           "name": "sessions_revoked_with_reason",
@@ -2454,6 +2454,13 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true
+        },
+        "requires_strong_factor": {
+          "name": "requires_strong_factor",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -2740,6 +2747,13 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true
+        },
+        "strong_factor_required": {
+          "name": "strong_factor_required",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_at": {
           "name": "updated_at",

@@ -38,6 +38,7 @@ import type {
   AccessAudit,
   AccessUnitOfWork,
   BusinessScope,
+  MemberSessions,
   MembershipDirectory,
   MembershipRepository,
   ProductEntitlements,
@@ -99,6 +100,11 @@ export interface AccessOptions {
   directory: MembershipDirectory;
   unitOfWork: AccessUnitOfWork;
   entitlements: ProductEntitlements;
+  /**
+   * Ends people's sessions after a change of role, a suspension or a
+   * removal, and when a role they hold is marked (ADR 0094).
+   */
+  memberSessions: MemberSessions;
   /** Optional: where changes are recorded. */
   audit?: AccessAudit;
   clock: Clock;
@@ -132,14 +138,24 @@ export interface AccessService {
 
   listRoles(acting: Acting): Promise<Role[]>;
   createRole(
-    input: Acting & { name: string; permissions: readonly string[] },
+    input: Acting & {
+      name: string;
+      permissions: readonly string[];
+      /** Whoever holds it must have a passkey or the authenticator (ADR 0094). */
+      requiresStrongFactor?: boolean;
+    },
   ): Promise<Role>;
-  /** Changes a role's name or permissions. The owner role cannot be changed. */
+  /**
+   * Changes a role's name, permissions or mark. The owner role cannot be
+   * changed. Marking a role signs out those of its holders who have neither
+   * a passkey nor the authenticator (ADR 0094).
+   */
   updateRole(
     input: Acting & {
       roleId: string;
       name?: string;
       permissions?: readonly string[];
+      requiresStrongFactor?: boolean;
     },
   ): Promise<Role>;
   /** Deletes a custom role nobody holds. */
@@ -179,6 +195,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
     roles,
     memberships,
     directory,
+    memberSessions,
     unitOfWork,
     entitlements,
     audit,
@@ -221,6 +238,8 @@ export const createAccess = (options: AccessOptions): AccessService => {
             // The owner's permissions are never read from storage.
             permissions:
               key === OWNER_ROLE_KEY ? [] : defaultPermissionsOf(key),
+            // The owner always requires one; it is stored so too.
+            requiresStrongFactor: key === OWNER_ROLE_KEY,
             version: 1,
           };
           await roles.create(role);
@@ -364,6 +383,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
         key: null,
         name: name.value,
         permissions: permissions.value,
+        requiresStrongFactor: input.requiresStrongFactor ?? false,
         version: 1,
       };
       await roles.create(role);
@@ -372,7 +392,10 @@ export const createAccess = (options: AccessOptions): AccessService => {
         action: 'create',
         entityType: 'core.role',
         entityId: role.id,
-        details: { permissions: [...role.permissions] },
+        details: {
+          permissions: [...role.permissions],
+          requiresStrongFactor: role.requiresStrongFactor,
+        },
       });
       return role;
     });
@@ -388,7 +411,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
         : parseRolePermissions(input.permissions);
     if (permissions && !permissions.ok) throw permissions.error;
 
-    return unitOfWork.tenant(input.scope, async () => {
+    const changed = await unitOfWork.tenant(input.scope, async () => {
       const actor = await actorIn(input, 'roles:manage');
       const role = await roles.findById(input.roleId);
       if (!role) throw notFound(IDENTITY_ERRORS.ROLE_NOT_FOUND, 'role');
@@ -421,16 +444,42 @@ export const createAccess = (options: AccessOptions): AccessService => {
         ...role,
         name: name ? name.value : role.name,
         permissions: permissions ? permissions.value : role.permissions,
+        requiresStrongFactor:
+          input.requiresStrongFactor ?? role.requiresStrongFactor,
       });
+      // The directory carries the mark of each holder's role: it is what a
+      // sign-in reads, outside any business.
+      const holders =
+        updated.requiresStrongFactor === role.requiresStrongFactor
+          ? []
+          : (await memberships.list()).filter(
+              (membership) =>
+                membership.roleId === role.id &&
+                membership.status !== 'removed',
+            );
+      for (const holder of holders) await setDirectory(input.scope, holder);
       await record(input.scope, {
         actorUserId: input.actorUserId,
         action: 'update',
         entityType: 'core.role',
         entityId: role.id,
-        details: { permissions: [...updated.permissions] },
+        details: {
+          permissions: [...updated.permissions],
+          requiresStrongFactor: updated.requiresStrongFactor,
+        },
       });
-      return updated;
+      return {
+        updated,
+        marked: updated.requiresStrongFactor && !role.requiresStrongFactor,
+        holders: holders
+          .filter((holder) => holder.status === 'active')
+          .map((holder) => holder.userId),
+      };
     });
+    if (changed.marked) {
+      await memberSessions.endWhereNoStrongFactor(changed.holders);
+    }
+    return changed.updated;
   };
 
   const deleteRole: AccessService['deleteRole'] = (input) =>
@@ -522,7 +571,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
    * the actor's permission, the protections of the owner and of oneself,
    * and that the member being changed does not out-rank the actor.
    */
-  const changeMember = (
+  const changeMember = async (
     input: Acting & { membershipId: string },
     change: MemberChange,
     needed: Permission,
@@ -530,8 +579,9 @@ export const createAccess = (options: AccessOptions): AccessService => {
       target: Membership,
       actorGranted: readonly string[],
     ) => Promise<Membership>,
-  ): Promise<Membership> =>
-    unitOfWork.tenant(input.scope, async () => {
+  ): Promise<Membership> => {
+    let endSessionsOf: string | null = null;
+    const result = await unitOfWork.tenant(input.scope, async () => {
       const actor = await actorIn(input, needed);
       const target = await memberships.findById(input.membershipId);
       if (!target) throw notFound(IDENTITY_ERRORS.MEMBER_NOT_FOUND, 'member');
@@ -564,6 +614,14 @@ export const createAccess = (options: AccessOptions): AccessService => {
       if (targetRole) mustNotExceed(actor.granted, grantedBy(targetRole));
       const updated = await apply(target, actor.granted);
       await setDirectory(input.scope, updated);
+      // A new role, a suspension or a removal signs the person out
+      // everywhere: they sign in again under what they hold now (ADR 0094).
+      if (
+        updated.roleId !== target.roleId ||
+        (updated.status !== target.status && updated.status !== 'active')
+      ) {
+        endSessionsOf = updated.userId;
+      }
       await record(input.scope, {
         actorUserId: input.actorUserId,
         action: change === 'remove' ? 'delete' : 'update',
@@ -578,6 +636,9 @@ export const createAccess = (options: AccessOptions): AccessService => {
       });
       return updated;
     });
+    if (endSessionsOf !== null) await memberSessions.endAll([endSessionsOf]);
+    return result;
+  };
 
   const changeMemberRole: AccessService['changeMemberRole'] = (input) =>
     changeMember(input, 'role', 'members:update', async (target, granted) => {

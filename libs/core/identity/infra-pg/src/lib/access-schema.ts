@@ -59,6 +59,13 @@ export const accessTables = (schema: PgSchema) => {
       name: text('name').notNull(),
       /** "resource:action" strings from the permission registry. Ignored for the owner. */
       permissions: text('permissions').array().notNull(),
+      /**
+       * Whoever holds it must have a passkey or the authenticator app (ADR
+       * 0094). True for the owner role, whatever is read here.
+       */
+      requiresStrongFactor: boolean('requires_strong_factor')
+        .notNull()
+        .default(false),
     },
     (table) => [
       // One copy of each built-in role in a business.
@@ -130,6 +137,13 @@ export const accessTables = (schema: PgSchema) => {
       tenantId: uuid('tenant_id').notNull(),
       /** True while the membership is active. */
       active: boolean('active').notNull(),
+      /**
+       * The membership's role requires a passkey or the authenticator app
+       * (ADR 0094). What a sign-in reads, outside any business.
+       */
+      strongFactorRequired: boolean('strong_factor_required')
+        .notNull()
+        .default(false),
       updatedAt: timestamp('updated_at', { withTimezone: true })
         .notNull()
         .defaultNow(),

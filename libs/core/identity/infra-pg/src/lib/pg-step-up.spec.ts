@@ -22,6 +22,7 @@ import {
   type BusinessScope,
   type StepUpService,
   type StepUpStorageSubject,
+  createRecordingMemberSessions,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -399,6 +400,7 @@ describeWithPostgres('step-up on PostgreSQL', () => {
       phones = 0;
       access = createAccess({
         ...shared(),
+        memberSessions: createRecordingMemberSessions(),
         directory: new PgMembershipDirectory(schema.tables),
         newId,
       });

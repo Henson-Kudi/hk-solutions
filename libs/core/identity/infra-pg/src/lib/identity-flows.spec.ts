@@ -28,6 +28,8 @@ import {
   type Sessions,
   type StepUpService,
   tokensOf,
+  createFixedStrongFactors,
+  createRecordingMemberSessions,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -159,6 +161,9 @@ describeWithPostgres('identity, end to end', () => {
       )
     )?.id as string;
 
+  /** Whom a change of role signed out (ADR 0094). */
+  let signOuts: ReturnType<typeof createRecordingMemberSessions>;
+
   /** Who a request is from: what the gateway does with each access token. */
   const whoIs = (accessToken: string) => sessions.authenticate({ accessToken });
 
@@ -230,8 +235,13 @@ describeWithPostgres('identity, end to end', () => {
       newId,
     };
     accounts = createAccounts(identity);
-    sessions = createSessions({ ...identity, tokenCodec });
-    access = createAccess(business);
+    sessions = createSessions({
+      ...identity,
+      tokenCodec,
+      strongFactors: createFixedStrongFactors(),
+    });
+    signOuts = createRecordingMemberSessions();
+    access = createAccess({ ...business, memberSessions: signOuts });
     invites = createInvites({
       ...business,
       invites: new PgInviteRepository(schema.tables),
@@ -568,7 +578,7 @@ describeWithPostgres('identity, end to end', () => {
     expect(await access.listBusinesses({ userId: ids.ada })).toHaveLength(2);
   });
 
-  it('9. a suspended cashier is out on the next request, though still signed in', async () => {
+  it('9. a suspended cashier is out on the next request, and signed out everywhere', async () => {
     const cyMembership = (
       await access.listMembers({ scope: SHOP, actorUserId: ids.ada })
     ).find((member) => member.userId === ids.cy);
@@ -577,7 +587,11 @@ describeWithPostgres('identity, end to end', () => {
       actorUserId: ids.ada,
       membershipId: cyMembership?.id as string,
     });
-    // His session is his own and still valid.
+    // Every session of his ends (ADR 0094); he can still sign in, to
+    // whatever else he belongs to.
+    expect(signOuts.ended).toEqual([
+      { userId: ids.cy, reason: 'role_changed' },
+    ]);
     const renewedCy = await sessions.requestSignInCode({
       identifier: CY_PHONE,
     });

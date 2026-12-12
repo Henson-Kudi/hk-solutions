@@ -9,6 +9,7 @@ import {
   normalizeBackupCode,
   pendingAuthenticatorExpiry,
   type Authenticator,
+  wouldRemoveLastStrongFactor,
 } from '@hk/core/identity/domain';
 import type { Clock } from '@hk/platform/universal';
 import { identityFailure } from './otp-flow';
@@ -23,6 +24,7 @@ import type {
   TotpEngine,
   UserRepository,
 } from './ports';
+import { lastStrongFactor, type StrongFactors } from './strong-factors';
 
 /**
  * The authenticator app and backup codes (ADR 0087).
@@ -112,6 +114,11 @@ export interface AuthenticatorsOptions {
   /** The issuer the app shows: "HK". */
   appName: string;
   audit?: AccountAudit;
+  /**
+   * Who must have a passkey or the authenticator: their last one cannot be
+   * removed (ADR 0094).
+   */
+  strongFactors: Pick<StrongFactors, 'isRequired' | 'heldNow'>;
 }
 
 const notPrepared = () =>
@@ -295,14 +302,32 @@ export const createAuthenticators = (
       return statusOf(input.userId);
     });
 
-  const remove: Authenticators['remove'] = (input) =>
-    unitOfWork.run(async () => {
+  const remove: Authenticators['remove'] = async (input) => {
+    const required = await options.strongFactors.isRequired(input.userId);
+    return unitOfWork.run(async () => {
       const found = await authenticators.find(input.userId);
       if (found?.status !== 'active') throw notSetUp();
+      if (required) {
+        const held = await options.strongFactors.heldNow(input.userId);
+        if (
+          wouldRemoveLastStrongFactor(
+            {
+              required,
+              passkeys: held.passkeyIds.length,
+              hasPasskey: held.passkeyIds.length > 0,
+              hasAuthenticator: held.hasAuthenticator,
+            },
+            'authenticator',
+          )
+        ) {
+          throw lastStrongFactor();
+        }
+      }
       await authenticators.remove(input.userId);
       await backupCodes.removeAll(input.userId);
       await record(input.userId, 'delete', 'core.authenticator');
     });
+  };
 
   const prepareBackupCodes: Authenticators['prepareBackupCodes'] = async (
     input,

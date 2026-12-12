@@ -16,6 +16,7 @@ import {
   type SessionTokens,
   type Sessions,
   tokensOf,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -411,6 +412,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
       };
       accounts = createAccounts(shared);
       sessions = createSessions({
+        strongFactors: createFixedStrongFactors(),
         ...shared,
         tokenCodec: createNodeTokenCodec(),
       });
@@ -434,6 +436,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         method: 'password',
         signedInAt: '2026-11-28T09:00:00.000Z',
         accessExpiresAt: '2026-11-28T09:15:00.000Z',
+        setupOnly: false,
       });
 
       wait(600);
@@ -610,6 +613,7 @@ describeWithPostgres('sessions on PostgreSQL', () => {
         ),
       );
       const real = createSessions({
+        strongFactors: createFixedStrongFactors(),
         users,
         otps: new PgOtpRepository(schema.tables),
         sessions: sessionRepository,

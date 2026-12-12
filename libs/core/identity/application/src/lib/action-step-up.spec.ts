@@ -28,6 +28,7 @@ import {
   testSecretBox,
   insecureTestPasswordHasher,
   type InMemoryIdentityStore,
+  createFixedStrongFactors,
 } from './in-memory';
 import { createAuthenticators } from './authenticators';
 import { createPasskeys, type Passkeys } from './passkeys';
@@ -187,6 +188,7 @@ describe('step-up for sensitive actions (ADR 0086)', () => {
     people = 0;
     newId = sequentialIds(7);
     passkeys = createPasskeys({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       sessions: store.sessions,
       passkeys: store.passkeys,
@@ -642,6 +644,7 @@ describe('step-up with the authenticator app (ADR 0087)', () => {
     const otpCodec = createTestOtpCodec();
     const sms = createFakeSmsSender(clock);
     const authenticators = createAuthenticators({
+      strongFactors: createFixedStrongFactors(),
       users: store.users,
       authenticators: store.authenticators,
       backupCodes: store.backupCodes,

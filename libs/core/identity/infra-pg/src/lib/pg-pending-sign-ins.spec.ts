@@ -17,6 +17,7 @@ import {
   type Accounts,
   type Sessions,
   type SignInResult,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -237,6 +238,7 @@ describeWithPostgres('pending sign-ins on PostgreSQL (ADR 0088)', () => {
       const users = new PgUserRepository(schema.tables);
       const unitOfWork = createPgIdentityUnitOfWork(database);
       const authenticators = createAuthenticators({
+        strongFactors: createFixedStrongFactors(),
         users,
         authenticators: new PgAuthenticatorRepository(schema.tables),
         backupCodes: new PgBackupCodeRepository(schema.tables),
@@ -270,6 +272,7 @@ describeWithPostgres('pending sign-ins on PostgreSQL (ADR 0088)', () => {
       };
       accounts = createAccounts(shared);
       sessions = createSessions({
+        strongFactors: createFixedStrongFactors(),
         ...shared,
         tokenCodec: createNodeTokenCodec(),
       });

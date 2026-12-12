@@ -6,6 +6,7 @@ import {
   passkeyChallengeConformance,
   passkeyRepositoryConformance,
   type Passkeys,
+  createFixedStrongFactors,
 } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import {
@@ -214,6 +215,7 @@ describeWithPostgres('passkeys on PostgreSQL', () => {
       const users = new PgUserRepository(schema.tables);
       const newId = createUuidV7Generator();
       passkeys = createPasskeys({
+        strongFactors: createFixedStrongFactors(),
         users,
         sessions: new PgSessionRepository(schema.tables),
         passkeys: passkeyRepository,

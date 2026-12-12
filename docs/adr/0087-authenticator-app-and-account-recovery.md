@@ -1,7 +1,8 @@
 # ADR 0087: The authenticator app, and getting an account back
 
 - **Status:** Accepted; partly superseded by 0088 (a session records its second step in a field
-  of its own, not as the method `totp`). Built in parts: the authenticator app, its backup codes
+  of its own, not as the method `totp`) and by 0094 (point 1 of the decided points: a passkey or
+  the authenticator is required of owners and marked roles from the start, not after thirty days). Built in parts: the authenticator app, its backup codes
   and its step-up actions first (PR #153); then the two-step sign-in and password reset with the
   password as a step-up action (ADR 0088); then tier 2 recovery and the phone or email change
   notice; then the owners' requirement. Tier 3 waits for HK's staff console.

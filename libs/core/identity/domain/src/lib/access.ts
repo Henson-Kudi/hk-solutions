@@ -38,6 +38,11 @@ export interface Role {
    * ignored: see grantedBy.
    */
   permissions: readonly string[];
+  /**
+   * Whoever holds the role must have a passkey or the authenticator app
+   * (ADR 0094). Ignored for the owner role, which always requires one.
+   */
+  requiresStrongFactor: boolean;
   version: number;
 }
 
@@ -68,6 +73,14 @@ export const isOwnerRole = (role: Pick<Role, 'key'>): boolean =>
  */
 export const grantedBy = (role: Pick<Role, 'key' | 'permissions'>): string[] =>
   isOwnerRole(role) ? [...ALL_PERMISSIONS] : [...role.permissions];
+
+/**
+ * Does holding this role require a passkey or the authenticator app (ADR
+ * 0094)? Always for the owner; for any other role, when it is marked.
+ */
+export const roleRequiresStrongFactor = (
+  role: Pick<Role, 'key' | 'requiresStrongFactor'>,
+): boolean => isOwnerRole(role) || role.requiresStrongFactor;
 
 const fail = (
   code: string,

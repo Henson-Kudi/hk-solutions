@@ -42,6 +42,7 @@ import type {
   TokenCodec,
   UserRepository,
 } from './ports';
+import type { StrongFactors } from './strong-factors';
 
 /**
  * Sessions: signing in, staying signed in, and signing out.
@@ -88,6 +89,11 @@ export interface PendingSecondStep {
  */
 export type SignInResult =
   | ({ outcome: 'signed_in' } & SessionTokens)
+  /**
+   * Signed in, but the session can only set up a passkey or the
+   * authenticator app, or sign out, until one is set up (ADR 0094).
+   */
+  | ({ outcome: 'setup_required' } & SessionTokens)
   | { outcome: 'second_step'; secondStep: PendingSecondStep };
 
 /** A sign-in that needed no second step. */
@@ -104,6 +110,12 @@ export interface AuthenticatedSession {
   /** ISO 8601 instant of the sign-in that started the session. */
   signedInAt: string;
   accessExpiresAt: string;
+  /**
+   * The person must set up a passkey or the authenticator app first: the
+   * session may do nothing else, but sign out (ADR 0094). Asked anew on
+   * every request.
+   */
+  setupOnly: boolean;
 }
 
 /** A session as shown to its owner in a list of devices. */
@@ -150,6 +162,11 @@ export interface SessionsOptions {
    * throw: the session has started either way.
    */
   afterStrongSignIn?: (userId: string) => Promise<void>;
+  /**
+   * Whether a person may only set up a passkey or the authenticator, and
+   * sign out (ADR 0094). Asked after a sign-in, and on every request.
+   */
+  strongFactors: Pick<StrongFactors, 'isSetupOnly'>;
 }
 
 export interface Sessions {
@@ -267,8 +284,19 @@ export const createSessions = (options: SessionsOptions): Sessions => {
     audit,
     pendingSignIns,
     authenticators,
+    strongFactors,
     newId,
   } = options;
+
+  /**
+   * A sign-in that started a session says whether the session is
+   * setup-only (ADR 0094). Asked once its unit of work has committed.
+   */
+  const withSetup = async (result: SignInResult): Promise<SignInResult> =>
+    result.outcome === 'signed_in' &&
+    (await strongFactors.isSetupOnly(result.userId))
+      ? { ...result, outcome: 'setup_required' }
+      : result;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
 
   /**
@@ -401,24 +429,26 @@ export const createSessions = (options: SessionsOptions): Sessions => {
       ? await passwordHasher.hash(input.password)
       : null;
 
-    return unitOfWork.run(async () => {
-      if (strongerHash !== null) {
-        await users.setPasswordHash(
-          user.id,
-          strongerHash,
-          clock.now().toISOString(),
+    return withSetup(
+      await unitOfWork.run(async (): Promise<SignInResult> => {
+        if (strongerHash !== null) {
+          await users.setPasswordHash(
+            user.id,
+            strongerHash,
+            clock.now().toISOString(),
+          );
+        }
+        if (await needsSecondStep(user.id)) {
+          // The count is NOT cleared: were it cleared here, each right
+          // password would give five more guesses at the second step.
+          return beginSecondStep(user.id, 'password', input.deviceName);
+        }
+        await passwordAttempts.clear(user.id);
+        return signedIn(
+          await startSession(user.id, 'password', input.deviceName),
         );
-      }
-      if (await needsSecondStep(user.id)) {
-        // The count is NOT cleared: were it cleared here, each right
-        // password would give five more guesses at the second step.
-        return beginSecondStep(user.id, 'password', input.deviceName);
-      }
-      await passwordAttempts.clear(user.id);
-      return signedIn(
-        await startSession(user.id, 'password', input.deviceName),
-      );
-    });
+      }),
+    );
   };
 
   const requestSignInCode: Sessions['requestSignInCode'] = async (input) => {
@@ -451,7 +481,7 @@ export const createSessions = (options: SessionsOptions): Sessions => {
         : signedIn(await startSession(user.id, 'otp', input.deviceName));
     });
     if (!result) throw expiredCode();
-    return result;
+    return withSetup(result);
   };
 
   type SecondStepOutcome =
@@ -629,6 +659,7 @@ export const createSessions = (options: SessionsOptions): Sessions => {
       method: result.session.method,
       signedInAt: result.session.createdAt,
       accessExpiresAt: result.pair.accessExpiresAt,
+      setupOnly: await strongFactors.isSetupOnly(result.session.userId),
     };
   };
 
