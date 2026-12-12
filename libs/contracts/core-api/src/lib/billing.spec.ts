@@ -2,8 +2,10 @@ import {
   BILLING_PREFIX,
   CORE_BILLING_ROUTES,
   ENTITLEMENTS_PREFIX,
+  changeProductsRequest,
   entitlementView,
   quoteQuery,
+  switchCycleRequest,
 } from './billing';
 import { CORE_PUBLIC_ROUTES } from './gateway';
 
@@ -51,4 +53,22 @@ it('shows core among the products a business has', () => {
     included: { users: 2 },
   };
   expect(entitlementView.parse(core)).toEqual(core);
+});
+
+describe('the requests that change a subscription (ADR 0103)', () => {
+  it('name products HK sells, or a cycle, and nothing else', () => {
+    const body = { products: ['sales', 'pos'] };
+    expect(changeProductsRequest.parse(body)).toEqual(body);
+    for (const wrong of [
+      { products: [] },
+      { products: ['core'] },
+      { ...body, collection: 'automatic' },
+      {},
+    ]) {
+      expect(changeProductsRequest.safeParse(wrong).success).toBe(false);
+    }
+    expect(switchCycleRequest.safeParse({ cycle: 'weekly' }).success).toBe(
+      false,
+    );
+  });
 });

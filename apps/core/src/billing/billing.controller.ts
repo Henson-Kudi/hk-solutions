@@ -1,25 +1,48 @@
 import {
   CORE_BILLING_ROUTES,
   billingAccountView,
+  billingChangeView,
+  changeProductsRequest,
   chargeView,
   entitlementView,
   quoteQuery,
   quoteView,
+  subscriptionView,
+  switchCycleRequest,
   type BillingAccountView,
+  type BillingChangeView,
+  type ChangeProductsRequest,
   type ChargeView,
   type EntitlementList,
   type QuoteQuery,
   type QuoteView,
+  type SubscriptionView,
+  type SwitchCycleRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
-import type { StoredCharge } from '@hk/core/billing/application';
+import type {
+  StoredCharge,
+  StoredSubscription,
+  SubscriptionChange,
+} from '@hk/core/billing/application';
 import {
   CurrentPrincipal,
+  CurrentStepUp,
   RequirePermission,
+  RequireStepUp,
   type UserPrincipal,
 } from '@hk/platform/internal-auth';
-import { ZodValidationPipe } from '@hk/platform/nest';
-import { Controller, Get, Inject, Query } from '@nestjs/common';
+import { Idempotent, ZodValidationPipe } from '@hk/platform/nest';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { CORE } from '../app/tokens';
 import { inBusiness } from '../business/in-business';
 
@@ -32,9 +55,28 @@ const chargeOf = ({ charge, terms }: StoredCharge): ChargeView =>
     quote: terms.quote,
   });
 
+const subscriptionOf = (held: StoredSubscription): SubscriptionView =>
+  subscriptionView.parse({
+    ...held.subscription,
+    trialEndsAt: held.trialEndsAt,
+    atRenewal: {
+      removeProducts: held.subscription.pending.removeProducts,
+      cycle: held.subscription.pending.cycle,
+      newPricesFrom: held.subscription.pending.priceBook?.from ?? null,
+    },
+  });
+
+const changeOf = (change: SubscriptionChange): BillingChangeView =>
+  billingChangeView.parse({
+    subscription: subscriptionOf(change.subscription),
+    addition: change.addition && chargeOf(change.addition),
+    periodCharge: change.periodCharge && chargeOf(change.periodCharge),
+  });
+
 /**
- * What a business has and what it pays (@hk/contracts/core-api, ADR 0101).
- * Only reading. Nothing here says that a charge was paid: that is
+ * What a business has and what it pays (@hk/contracts/core-api, ADR 0101,
+ * ADR 0103). Every permission is checked here from the token, and again by
+ * the use case from the membership as it stands. Nothing here says that a charge was paid: that is
  * core/payments' to tell billing, never a person's.
  */
 @Controller()
@@ -66,15 +108,7 @@ export class BillingController {
     );
     const held = account.subscription;
     return billingAccountView.parse({
-      subscription: held && {
-        ...held.subscription,
-        trialEndsAt: held.trialEndsAt,
-        atRenewal: {
-          removeProducts: held.subscription.pending.removeProducts,
-          cycle: held.subscription.pending.cycle,
-          newPricesFrom: held.subscription.pending.priceBook?.from ?? null,
-        },
-      },
+      subscription: held && subscriptionOf(held),
       openCharge: account.openCharge && chargeOf(account.openCharge),
       openAddition: account.openAddition && chargeOf(account.openAddition),
       credit: account.credit,
@@ -96,6 +130,99 @@ export class BillingController {
         products: query.products,
         cycle: query.cycle,
       }),
+    );
+  }
+
+  /** The charge for the next period: the one open already, or a new one. */
+  @Post(CORE_BILLING_ROUTES.charges)
+  @HttpCode(200)
+  @RequirePermission('billing:manage')
+  @Idempotent({ transactions: 'own' })
+  async charge(@CurrentPrincipal() user: UserPrincipal): Promise<ChargeView> {
+    return chargeOf(
+      await this.core.charging.issuePeriodCharge(
+        await inBusiness(this.core, user),
+      ),
+    );
+  }
+
+  @Post(CORE_BILLING_ROUTES.addProducts)
+  @HttpCode(200)
+  @RequirePermission('billing:manage')
+  @Idempotent({ transactions: 'own' })
+  async addProducts(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(changeProductsRequest))
+    body: ChangeProductsRequest,
+  ): Promise<BillingChangeView> {
+    return changeOf(
+      await this.core.subscriptionChanges.addProducts({
+        ...(await inBusiness(this.core, user)),
+        products: body.products,
+      }),
+    );
+  }
+
+  @Post(CORE_BILLING_ROUTES.removeProducts)
+  @HttpCode(200)
+  @RequirePermission('billing:manage')
+  @Idempotent({ transactions: 'own' })
+  async removeProducts(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(changeProductsRequest))
+    body: ChangeProductsRequest,
+  ): Promise<BillingChangeView> {
+    return changeOf(
+      await this.core.subscriptionChanges.removeProducts({
+        ...(await inBusiness(this.core, user)),
+        products: body.products,
+      }),
+    );
+  }
+
+  @Put(CORE_BILLING_ROUTES.cycle)
+  @RequirePermission('billing:manage')
+  @Idempotent({ transactions: 'own' })
+  async switchCycle(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(switchCycleRequest)) body: SwitchCycleRequest,
+  ): Promise<BillingChangeView> {
+    return changeOf(
+      await this.core.subscriptionChanges.switchCycle({
+        ...(await inBusiness(this.core, user)),
+        cycle: body.cycle,
+      }),
+    );
+  }
+
+  @Post(CORE_BILLING_ROUTES.cancel)
+  @HttpCode(200)
+  @RequirePermission('billing:manage')
+  @RequireStepUp('core.billing.cancel_subscription')
+  @Idempotent({ transactions: 'own' })
+  async cancel(
+    @CurrentPrincipal() user: UserPrincipal,
+    @CurrentStepUp() stepUpId: string,
+  ): Promise<BillingChangeView> {
+    return changeOf(
+      await this.core.subscriptionChanges.cancelSubscription({
+        ...(await inBusiness(this.core, user)),
+        stepUpId,
+      }),
+    );
+  }
+
+  @Post(CORE_BILLING_ROUTES.resume)
+  @HttpCode(200)
+  @RequirePermission('billing:manage')
+  @Idempotent({ transactions: 'own' })
+  async resume(
+    @CurrentPrincipal() user: UserPrincipal,
+  ): Promise<BillingChangeView> {
+    return changeOf(
+      await this.core.subscriptionChanges.resumeSubscription(
+        await inBusiness(this.core, user),
+      ),
     );
   }
 }

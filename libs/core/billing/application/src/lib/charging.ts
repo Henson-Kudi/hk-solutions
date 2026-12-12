@@ -162,6 +162,11 @@ export interface ChargingService {
    */
   issuePeriodCharge(input: {
     scope: BusinessScope;
+    /**
+     * The person who asks, who needs `billing:manage` and is named in the
+     * audit trail. Left out when HK asks, or billing itself.
+     */
+    actor?: Actor;
     /** Who starts the payment. Default `manual`. */
     collection?: Collection;
   }): Promise<StoredCharge>;
@@ -407,8 +412,20 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
 
   const issuePeriodCharge: ChargingService['issuePeriodCharge'] = async ({
     scope,
+    actor,
     collection = 'manual',
   }) => {
+    if (
+      actor &&
+      !actor.isOwner &&
+      !actor.permissions.includes('billing:manage')
+    ) {
+      throw failure(
+        CHARGING_ERRORS.ACCESS_DENIED,
+        'You do not have access to do this.',
+        'forbidden',
+      );
+    }
     const profile = await profileOf(scope);
     const settings = await policy.policy();
     const now = clock.now();
@@ -477,6 +494,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
           held,
           current,
           counts,
+          actorId: actor?.userId ?? null,
         })
       ).charge;
     });
@@ -500,6 +518,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     held: PriceBook;
     current: PriceBook;
     counts: Awaited<ReturnType<UsageReader['counts']>>;
+    actorId: string | null;
   }): Promise<{ charge: StoredCharge; subscription: StoredSubscription }> => {
     const {
       scope,
@@ -513,6 +532,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
       held,
       current,
       counts,
+      actorId,
     } = input;
     const { subscription } = stored;
     const plan = valueOf(
@@ -587,7 +607,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     }
     await audit?.record({
       scope,
-      actorId: null,
+      actorId,
       action: 'create',
       entityType: 'core.charge',
       entityId: issued.charge.id,
@@ -662,6 +682,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
             held,
             current,
             counts,
+            actorId: null,
           });
           issued = made.charge;
           stored = made.subscription;

@@ -22,6 +22,7 @@ import {
   businessMembers,
   branchList,
   businessRoles,
+  chargeView,
   entitlementList,
   quoteView,
   businessStarted,
@@ -787,6 +788,30 @@ describe('the Compose stack (plan row 3.11)', () => {
     expect(quoteView.parse(await price.json())).toMatchObject({
       cycle: 'yearly',
       periodMonths: 12,
+    });
+
+    // What it is to pay, and cancelling, which a session alone cannot do
+    // (ADR 0103).
+    const charge = await send(
+      'POST',
+      CORE_BILLING_ROUTES.charges,
+      undefined,
+      id,
+    );
+    expect(charge.status).toBe(200);
+    expect(chargeView.parse(await charge.json())).toMatchObject({
+      status: 'OPEN',
+      products: ['sales'],
+    });
+    const cancelled = await send(
+      'POST',
+      CORE_BILLING_ROUTES.cancel,
+      undefined,
+      id,
+    );
+    expect(cancelled.status).toBe(403);
+    expect(await cancelled.json()).toMatchObject({
+      code: STEP_UP_REFUSALS.REQUIRED,
     });
 
     // On trial: let through, to a service that is not built yet.

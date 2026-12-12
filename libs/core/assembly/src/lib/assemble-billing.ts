@@ -1,9 +1,14 @@
+import { createAuditLog } from '@hk/core/audit/application';
+import { PgAuditStore, nodeSha256 } from '@hk/core/audit/infra-pg';
 import {
   createBilling,
+  createBillingAudit,
+  createChanges,
   createCharging,
   createUsageReader,
   type BillingOptions,
   type BillingService,
+  type ChangesService,
   type ChargingOptions,
   type ChargingService,
   type UsageReader,
@@ -67,6 +72,7 @@ export interface AssembleBillingOptions {
 export interface CoreBilling {
   billing: BillingService;
   charging: ChargingService;
+  changes: ChangesService;
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   parts: { billing: BillingOptions; charging: ChargingOptions };
@@ -98,6 +104,17 @@ export const assembleBilling = (
     options.entitlements ??
     createEntitlements({ ...entitlementsStorage, clock: now, newId });
 
+  // Each business's own audit trail: what core's worker does to a
+  // subscription is recorded there too (ADR 0103).
+  const audit = createBillingAudit(
+    createAuditLog({
+      store: new PgAuditStore(tables.auditEvents, tables.auditChains),
+      sha256: nodeSha256,
+      clock,
+      newId,
+    }),
+  );
+
   const businesses = new PgBusinessRepository(tables);
   const business = createBusinessProfiles({ businesses, packs });
   const usage = createUsageReader([
@@ -128,6 +145,7 @@ export const assembleBilling = (
     trials: forBilling,
     clock: now,
     newId,
+    audit,
   };
   const chargingParts: ChargingOptions = {
     ...storage,
@@ -143,10 +161,17 @@ export const assembleBilling = (
     }),
     clock: now,
     newId,
+    audit,
   };
+  const charging = createCharging(chargingParts);
   return {
     billing: createBilling(billingParts),
-    charging: createCharging(chargingParts),
+    charging,
+    changes: createChanges({
+      ...chargingParts,
+      trials: forBilling,
+      charging,
+    }),
     usage,
     parts: { billing: billingParts, charging: chargingParts },
   };

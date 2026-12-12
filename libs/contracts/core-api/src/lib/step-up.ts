@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CORE_BILLING_ROUTES } from './billing';
 import { CORE_BUSINESS_ROUTES, changeLegalDetailsRequest } from './business';
 import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
@@ -189,6 +190,16 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'business',
     permission: 'business:update',
     request: { params: z.strictObject({}), body: changeLegalDetailsRequest },
+  },
+  {
+    // Everyone in the business works in what it ends (ADR 0103).
+    action: 'core.billing.cancel_subscription',
+    service: 'core',
+    method: 'POST',
+    route: CORE_BILLING_ROUTES.cancel,
+    scope: 'business',
+    permission: 'billing:manage',
+    request: { params: z.strictObject({}), body: null },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

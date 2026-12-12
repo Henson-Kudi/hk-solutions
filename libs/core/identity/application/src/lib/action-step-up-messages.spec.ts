@@ -3,6 +3,7 @@ import {
   coreStepUpSummaries,
   type MemberInBusiness,
   type LegalChangeInBusiness,
+  type SubscriptionInBusiness,
   type RoleInBusiness,
 } from './action-step-up-messages';
 import { createInMemoryIdentityStore } from './in-memory';
@@ -37,6 +38,7 @@ describe('the summary of a change to a role', () => {
   ): Promise<string> => {
     const store = createInMemoryIdentityStore();
     const summaries = coreStepUpSummaries({
+      subscriptionIn: async () => null,
       legalChangeIn: async () => null,
       passkeys: store.passkeys,
       unitOfWork: store.unitOfWork,
@@ -165,6 +167,7 @@ describe('the summaries of changes to a member (ADR 0097)', () => {
         ? { ...ROLE, id: 'next', name: 'Manager' }
         : options.next;
     const summarize = coreStepUpSummaries({
+      subscriptionIn: async () => null,
       legalChangeIn: async () => null,
       passkeys: store.passkeys,
       unitOfWork: store.unitOfWork,
@@ -238,6 +241,7 @@ describe('the summary of a change to the legal details of a business', () => {
       unitOfWork: store.unitOfWork,
       roleIn: async () => null,
       memberIn: async () => null,
+      subscriptionIn: async () => null,
       legalChangeIn: async () => change,
     })['core.business.change_legal_details']?.({
       userId: USER,
@@ -276,6 +280,54 @@ describe('the summary of a change to the legal details of a business', () => {
     expect(await say(null)).toBe('Change the legal details of this business');
     expect(await say(all, 'en', null)).toBe(
       'Change the legal details of this business',
+    );
+  });
+});
+
+describe('the summary of cancelling a subscription', () => {
+  const say = (
+    held: SubscriptionInBusiness | null,
+    locale: 'en' | 'fr',
+    businessId: string | null = BUSINESS,
+  ) => {
+    const store = createInMemoryIdentityStore();
+    return coreStepUpSummaries({
+      passkeys: store.passkeys,
+      unitOfWork: store.unitOfWork,
+      roleIn: async () => null,
+      memberIn: async () => null,
+      legalChangeIn: async () => null,
+      subscriptionIn: async () => held,
+    })['core.billing.cancel_subscription']?.({
+      userId: USER,
+      businessId,
+      request: { params: {}, query: {}, body: null },
+      locale,
+    });
+  };
+  const running: SubscriptionInBusiness = {
+    businessName: 'Ada Boutique',
+    runsUntil: { en: '14 May 2027', fr: '14 mai 2027' },
+  };
+
+  it('says until when it stays, in both languages', async () => {
+    expect(await say(running, 'en')).toBe(
+      'Cancel the subscription of Ada Boutique: it stays as it is until 14 May 2027, with no refund, and will not be renewed',
+    );
+    expect(await say(running, 'fr')).toBe(
+      'Résilier l’abonnement de Ada Boutique : il reste tel quel jusqu’au 14 mai 2027, sans remboursement, et ne sera pas renouvelé',
+    );
+  });
+
+  it('names no day once it has ended, and nothing it does not know', async () => {
+    expect(await say({ ...running, runsUntil: null }, 'en')).toBe(
+      'Cancel the subscription of Ada Boutique: it will not be renewed',
+    );
+    expect(await say(null, 'fr')).toBe(
+      'Résilier l’abonnement de cette entreprise : il ne sera pas renouvelé',
+    );
+    expect(await say(running, 'en', null)).toBe(
+      'Cancel the subscription of this business: it will not be renewed',
     );
   });
 });

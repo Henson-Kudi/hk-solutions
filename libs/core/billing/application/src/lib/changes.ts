@@ -195,6 +195,8 @@ export interface ChangesService {
   cancelSubscription(input: {
     scope: BusinessScope;
     actor: Actor;
+    /** The step-up that confirmed it, for the audit trail (ADR 0103). */
+    stepUpId?: string;
   }): Promise<SubscriptionChange>;
 
   /**
@@ -601,7 +603,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
       });
     },
 
-    cancelSubscription: async ({ scope, actor }) => {
+    cancelSubscription: async ({ scope, actor, stepUpId }) => {
       need(actor);
       const stored = await storedOf(scope);
       return apply({
@@ -609,7 +611,10 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
         stored,
         next: valueOf(planCancel({ subscription: stored.subscription })),
         actorId: actor.userId,
-        details: { change: 'cancel' },
+        details: {
+          change: 'cancel',
+          ...(stepUpId === undefined ? {} : { stepUpId }),
+        },
         replace: 'cancel-all',
       });
     },
