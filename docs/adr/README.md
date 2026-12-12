@@ -103,6 +103,7 @@ these before proposing a change to how the repo is structured.
 | [0096](./0096-role-routes.md)                                               | The roles of a business over HTTP, and the first step-up in a business          | Accepted                           |
 | [0097](./0097-member-routes.md)                                             | The members of a business over HTTP, and nobody gives branches they do not have | Accepted                           |
 | [0098](./0098-setting-a-business-up-over-http.md)                           | Setting a business up over HTTP                                                 | Accepted                           |
+| [0099](./0099-a-business-over-http.md)                                      | A business over HTTP, with a step-up for its legal details                      | Accepted                           |
 
 ## Adding one
 

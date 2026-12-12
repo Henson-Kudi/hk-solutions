@@ -155,7 +155,7 @@ describe('businesses', () => {
       expect(useCase.offline).toBe(false);
       expect(useCase.name).toMatch(/^core\.tenancy\.[a-z_]+$/);
     }
-    expect(Object.keys(BUSINESS_USE_CASES)).toHaveLength(5);
+    expect(Object.keys(BUSINESS_USE_CASES)).toHaveLength(6);
   });
 
   describe('creating a business', () => {

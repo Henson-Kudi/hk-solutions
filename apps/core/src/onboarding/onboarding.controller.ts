@@ -22,7 +22,7 @@ import {
 import { Idempotent, ZodValidationPipe } from '@hk/platform/nest';
 import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
 import { CORE } from '../app/tokens';
-import { inBusiness } from './actor-of';
+import { inBusiness } from '../business/in-business';
 
 /**
  * Setting a business up (@hk/contracts/core-api, ADR 0055, ADR 0098).

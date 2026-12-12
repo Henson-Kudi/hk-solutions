@@ -8,7 +8,7 @@ import {
   type Identifier,
   type Role,
 } from '@hk/core/identity/domain';
-import type { Locale } from '@hk/platform/universal';
+import type { Locale, LocalizedText } from '@hk/platform/universal';
 import type { IdentityUnitOfWork, PasskeyRepository } from './ports';
 
 /**
@@ -131,6 +131,56 @@ export interface MemberInBusiness {
   businessName: string | null;
 }
 
+/** What a change to a business's legal details will do, from tenancy. */
+export interface LegalChangeInBusiness {
+  businessName: string;
+  /** The new one, null when taken away; absent when it stays. */
+  legalName?: string | null;
+  legalForm?: LocalizedText;
+  /** The names of the registration details that change, never the values. */
+  registration: readonly LocalizedText[];
+}
+
+const legalChangeSummary = (
+  change: LegalChangeInBusiness | null,
+  fr: boolean,
+): string => {
+  if (!change) {
+    return fr
+      ? 'Modifier les informations légales de cette entreprise'
+      : 'Change the legal details of this business';
+  }
+  const language = fr ? 'fr' : 'en';
+  const changes: string[] = [];
+  if (change.legalName === null) {
+    changes.push(fr ? 'retirer la raison sociale' : 'remove the legal name');
+  } else if (change.legalName !== undefined) {
+    changes.push(
+      fr
+        ? `raison sociale « ${change.legalName} »`
+        : `legal name “${change.legalName}”`,
+    );
+  }
+  if (change.legalForm) {
+    changes.push(
+      fr
+        ? `forme juridique « ${change.legalForm.fr} »`
+        : `legal form “${change.legalForm.en}”`,
+    );
+  }
+  if (change.registration.length > 0) {
+    const names = change.registration.map((label) => label[language]);
+    changes.push(
+      `${fr ? 'nouvelles valeurs pour' : 'new values for'} ${names.join(', ')}`,
+    );
+  }
+  const what = fr
+    ? `Modifier les informations légales de ${change.businessName}`
+    : `Change the legal details of ${change.businessName}`;
+  if (changes.length === 0) return what;
+  return `${what}${fr ? ' :' : ':'} ${changes.join(fr ? ' ; ' : '; ')}`;
+};
+
 /**
  * What a change to a role will do, compared with the role as it is now.
  * Permissions are written as they are in the registry until the shared i18n
@@ -210,6 +260,12 @@ export const coreStepUpSummaries = (options: {
     businessId: string;
     memberId: string;
   }) => Promise<MemberInBusiness | null>;
+  /** What a change to a business's legal details will do, or null. */
+  legalChangeIn: (input: {
+    userId: string;
+    businessId: string;
+    changes: Readonly<Record<string, unknown>>;
+  }) => Promise<LegalChangeInBusiness | null>;
 }): Readonly<Record<string, StepUpSummarizer>> => ({
   'core.passkeys.add': async ({ request, locale }) => {
     const name = nameIn(request.body);
@@ -320,6 +376,18 @@ export const coreStepUpSummaries = (options: {
       ? `Retirer ${who}${role} de ${where} : cette personne n’y aura plus accès`
       : `Remove ${who}${role} from ${where}: they will no longer have access to it`;
   },
+  // Which registration numbers, never the numbers: this may go in an email.
+  'core.business.change_legal_details': async (input) =>
+    legalChangeSummary(
+      input.businessId === null
+        ? null
+        : await options.legalChangeIn({
+            userId: input.userId,
+            businessId: input.businessId,
+            changes: (input.request.body ?? {}) as Record<string, unknown>,
+          }),
+      languageOf(input.locale) === 'fr',
+    ),
   // The new one masked: the person recognises it; the request carries it.
   'core.identifier.change': async ({ request, locale }) => {
     const body = request.body as Record<string, unknown> | null;

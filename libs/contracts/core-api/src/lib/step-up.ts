@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CORE_BUSINESS_ROUTES, changeLegalDetailsRequest } from './business';
 import { changeIdentifierRequest, codeSent, passkeyResponse } from './identity';
 import { CORE_ME_ROUTES, addPasskeyRequest, changePasswordRequest } from './me';
 import { CORE_MEMBER_ROUTES, changeMemberRoleRequest } from './members';
@@ -177,6 +178,17 @@ export const CORE_STEP_UP_ACTIONS = [
     scope: 'business',
     permission: 'members:remove',
     request: { params: z.strictObject({ memberId: z.uuid() }), body: null },
+  },
+  {
+    // The legal name, the legal form and the registration numbers: they are
+    // printed on invoices and used for tax (ADR 0099).
+    action: 'core.business.change_legal_details',
+    service: 'core',
+    method: 'PATCH',
+    route: CORE_BUSINESS_ROUTES.legalDetails,
+    scope: 'business',
+    permission: 'business:update',
+    request: { params: z.strictObject({}), body: changeLegalDetailsRequest },
   },
 ] as const satisfies readonly StepUpActionDefinition[];
 

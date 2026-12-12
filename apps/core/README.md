@@ -14,6 +14,8 @@ Its routes come service by service (plan row 3.11). So far:
 | `/members...`, six routes                             | a user token                      | The members of the business; changing a role and removing need a step-up (ADR 0097)                                                            |
 | `/roles...`, four routes                              | a user token                      | The roles of the business; changing one needs a step-up (ADR 0096)                                                                             |
 | `POST /me/businesses`, `/onboarding...`, three routes | a person token, then a user token | Creating a business, its books and its products (ADR 0098)                                                                                     |
+| `/business`, `/business/legal-details`, three routes  | a user token                      | The business; changing its legal details needs a step-up (ADR 0099)                                                                            |
+| `GET /countries`                                      | a person token                    | What each country asks of a business (ADR 0099)                                                                                                |
 | `GET /health/live`, `/health/ready`                   | anyone, not routed                | Alive, and ready                                                                                                                               |
 | `GET /metrics`                                        | anyone, not routed                | Prometheus                                                                                                                                     |
 
