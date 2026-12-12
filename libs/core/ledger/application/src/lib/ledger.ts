@@ -18,7 +18,11 @@ import {
   type Period,
   type PostingExceptionReason,
 } from '@hk/core/ledger/domain';
-import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
+import {
+  DomainError,
+  parseLocalDate,
+  type DomainErrorKind,
+} from '@hk/platform/universal';
 import { openMissingFiscalYears } from './open-fiscal-years';
 import { storeJournal } from './store-journal';
 import type {
@@ -28,6 +32,8 @@ import type {
   BusinessScope,
   ChartReader,
   CollectiveAccountsReader,
+  JournalPosition,
+  JournalSummary,
   LedgerAudit,
   LedgerProfiles,
   LedgerRepository,
@@ -61,6 +67,7 @@ export const LEDGER_USE_CASES = {
     offline: false,
   },
   getJournal: { name: 'core.ledger.get_journal', offline: false },
+  listJournals: { name: 'core.ledger.list_journals', offline: false },
   listPeriods: { name: 'core.ledger.list_periods', offline: false },
   listOpenExceptions: {
     name: 'core.ledger.list_open_exceptions',
@@ -71,6 +78,9 @@ export const LEDGER_USE_CASES = {
   rebuildBalances: { name: 'core.ledger.rebuild_balances', offline: false },
   revalue: { name: 'core.ledger.revalue', offline: false },
 } as const;
+
+/** The most journals on one page of a list. */
+export const JOURNAL_PAGE = 100;
 
 /** The permissions of the books (@hk/contracts/permissions). The owner needs none. */
 export const LEDGER_PERMISSIONS = {
@@ -217,6 +227,23 @@ export interface LedgerService {
     },
   ): Promise<Period>;
   getJournal(input: InBusiness & { journalId: string }): Promise<JournalEntry>;
+  /**
+   * Journals posted between two dates, the latest first, a page at a time.
+   * Someone limited to branches is given those getJournal would show them.
+   */
+  listJournals(
+    input: InBusiness & {
+      from: string;
+      to: string;
+      /** Up to JOURNAL_PAGE. */
+      limit: number;
+      journalType?: JournalType;
+      /** Those with a line of this branch. */
+      branchId?: string;
+      /** `next` of the page before. */
+      after?: JournalPosition;
+    },
+  ): Promise<{ journals: JournalSummary[]; next: JournalPosition | null }>;
   listPeriods(input: InBusiness): Promise<Period[]>;
   listOpenExceptions(input: InBusiness): Promise<StoredException[]>;
   listBalances(input: InBusiness): Promise<AccountBalance[]>;
@@ -734,6 +761,54 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
       return journal;
     });
 
+  const listJournals: LedgerService['listJournals'] = (input) =>
+    within(input, LEDGER_PERMISSIONS.viewJournals, async () => {
+      const { from, to, limit, journalType, branchId, after } = input;
+      const refused = (reason: string): DomainError =>
+        failure(
+          LEDGER_ERRORS.REPORT_INVALID,
+          'The journals cannot be listed as asked.',
+          'validation',
+          { reason },
+        );
+      const isDate = (value: unknown): boolean =>
+        typeof value === 'string' && parseLocalDate(value).ok;
+      if (
+        !isDate(from) ||
+        !isDate(to) ||
+        (after !== undefined && !isDate(after.postingDate))
+      ) {
+        throw refused('date_invalid');
+      }
+      if (from > to) throw refused('range_invalid');
+      if (!Number.isInteger(limit) || limit < 1 || limit > JOURNAL_PAGE) {
+        throw refused('limit_invalid');
+      }
+      const limitedTo = input.actor.branchIds ?? null;
+      if (branchId !== undefined)
+        withinOwnBranches(input.actor, [{ branchId }]);
+
+      // One more than asked says whether there is another page.
+      const found = await ledger.listJournals({
+        from,
+        to,
+        limit: limit + 1,
+        ...(journalType === undefined ? {} : { journalType }),
+        ...(branchId === undefined ? {} : { branchId }),
+        ...(limitedTo === null ? {} : { withinBranches: limitedTo }),
+        ...(after === undefined ? {} : { after }),
+      });
+      const journals = found.slice(0, limit);
+      const last = journals.at(-1);
+      return {
+        journals,
+        next:
+          found.length > limit && last
+            ? { postingDate: last.postingDate, id: last.id }
+            : null,
+      };
+    });
+
   /** The business's own reading: not for someone limited to branches. */
   const wholeBusiness = <T>(
     input: InBusiness,
@@ -854,6 +929,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     openFiscalYear,
     changePeriodStatus,
     getJournal,
+    listJournals,
     listPeriods: (input) =>
       within(input, LEDGER_PERMISSIONS.viewPeriods, () => ledger.listPeriods()),
     listOpenExceptions: (input) =>

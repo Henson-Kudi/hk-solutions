@@ -91,6 +91,12 @@ const inA = <T>(
   action: () => Promise<T>,
 ): Promise<T> => unitOfWork.tenant(A, action);
 
+const WHOLE_YEAR = { from: '2026-01-01', to: '2026-12-31' };
+
+/** "SALES-000003" is 3. */
+const numbersOf = (journals: readonly { number: string }[]): number[] =>
+  journals.map((listed) => Number(listed.number.slice(-6)));
+
 export const ledgerReportsConformance: readonly LedgerCase[] = [
   {
     name: 'lines are listed by date, then journal, then place in the journal, with what a report needs',
@@ -257,6 +263,152 @@ export const ledgerReportsConformance: readonly LedgerCase[] = [
           );
         });
       }
+    },
+  },
+  {
+    name: 'journals are listed the latest first, with what a list needs',
+    run: async (subject) => {
+      await seed(subject);
+      const listed = await inA(subject, () =>
+        subject.ledger.listJournals({ ...WHOLE_YEAR, limit: 10 }),
+      );
+      expectEqual(numbersOf(listed), [3, 2, 1], 'in order');
+      expectEqual(
+        listed[0],
+        {
+          id: id(0xe003),
+          number: 'SALES-000003',
+          journalType: 'SALES',
+          postingDate: '2026-04-01',
+          documentDate: '2026-04-01',
+          source: {
+            product: testJournalEntry().source.product,
+            documentType: 'test.sale',
+            documentId: id(0xe203),
+          },
+          currency: testJournalEntry().currency,
+          total: '100',
+        },
+        'a whole one, with no reversal and no lines',
+      );
+    },
+  },
+  {
+    name: 'journals can be kept to dates, to a type, and to a branch',
+    run: async (subject) => {
+      await seed(subject);
+      const listed = async (filter: object) =>
+        numbersOf(
+          await inA(subject, () =>
+            subject.ledger.listJournals({
+              ...WHOLE_YEAR,
+              limit: 10,
+              ...filter,
+            }),
+          ),
+        );
+      expectEqual(
+        await listed({ from: '2026-03-15', to: '2026-03-31' }),
+        [2, 1],
+        'both days included',
+      );
+      expectEqual(
+        await listed({ from: '2026-03-16', to: '2026-03-30' }),
+        [],
+        'between',
+      );
+      expectEqual(await listed({ journalType: 'SALES' }), [3, 2, 1], 'a type');
+      expectEqual(await listed({ journalType: 'GENERAL' }), [], 'another type');
+      expectEqual(await listed({ branchId: TEST_BRANCH_2 }), [2], 'a branch');
+    },
+  },
+  {
+    name: 'a journal with a line of another branch is left out for someone limited to branches',
+    run: async (subject) => {
+      await seed(subject);
+      const [debit, credit] = testJournalEntry().lines;
+      await inA(subject, () =>
+        subject.ledger.insertJournal(
+          journal(4, '2026-04-02', {
+            lines: [
+              { ...debit, branchId: TEST_BRANCH_1 },
+              { ...credit, branchId: TEST_BRANCH_2 },
+            ] as JournalEntry['lines'],
+          }),
+        ),
+      );
+      const listed = async (filter: object) =>
+        numbersOf(
+          await inA(subject, () =>
+            subject.ledger.listJournals({
+              ...WHOLE_YEAR,
+              limit: 10,
+              ...filter,
+            }),
+          ),
+        );
+      expectEqual(
+        await listed({ withinBranches: [TEST_BRANCH_1] }),
+        [3, 1],
+        'one branch',
+      );
+      expectEqual(
+        await listed({ withinBranches: [TEST_BRANCH_1, TEST_BRANCH_2] }),
+        [4, 3, 2, 1],
+        'both',
+      );
+      expectEqual(await listed({ withinBranches: [] }), [], 'none');
+      expectEqual(
+        await listed({ branchId: TEST_BRANCH_1 }),
+        [4, 3, 1],
+        'any line of the branch',
+      );
+    },
+  },
+  {
+    name: 'journals are read a page at a time, also within one day',
+    run: async (subject) => {
+      await seed(subject);
+      await inA(subject, async () => {
+        await subject.ledger.insertJournal(journal(5, '2026-03-31'));
+        await subject.ledger.insertJournal(journal(4, '2026-03-31'));
+      });
+      const seen: number[] = [];
+      let after: { postingDate: string; id: string } | undefined;
+      for (let page = 0; page < 10; page += 1) {
+        const listed = await inA(subject, () =>
+          subject.ledger.listJournals({
+            ...WHOLE_YEAR,
+            limit: 2,
+            ...(after === undefined ? {} : { after }),
+          }),
+        );
+        seen.push(...numbersOf(listed));
+        const last = listed.at(-1);
+        if (!last) break;
+        after = { postingDate: last.postingDate, id: last.id };
+      }
+      expectEqual(seen, [3, 5, 4, 2, 1], 'each once');
+    },
+  },
+  {
+    name: 'journals are listed for their own business only, inside a unit of work',
+    run: async (subject) => {
+      await seed(subject);
+      const all = () =>
+        subject.ledger.listJournals({ ...WHOLE_YEAR, limit: 10 });
+      for (const other of [B, C]) {
+        expectEqual(
+          await subject.unitOfWork.tenant(other, all),
+          [],
+          'another business',
+        );
+      }
+      const outside = await all().then(
+        () => 'listed',
+        () => 'refused',
+      );
+      expectEqual(outside, 'refused', 'outside');
     },
   },
   {

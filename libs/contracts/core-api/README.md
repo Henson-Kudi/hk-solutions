@@ -124,6 +124,13 @@ closed by a route each; a closed one is reopened with a step-up (`core.periods.r
 other route. A 409 says that the books do not allow it now: a closed period, a journal already
 reversed, opening balances that are no longer the ones that were read.
 
+## Reports, and the list of journals (ADR 0106)
+
+Under `/ledger/reports`: trial balance, profit and loss, balance sheet, general ledger and account
+statement, for the business or for one `branchId`. The first three are over whole periods; the last
+two give every line between any two days, up to a year. `GET /ledger/journals` lists journals, the
+latest first; `next` of a page is `after` of the one that follows.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

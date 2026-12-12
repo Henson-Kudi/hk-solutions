@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * The books of a business (ADR 0030, ADR 0035, ADR 0105), under /ledger, a
- * prefix of the `business` kind. Reading reports is not here.
+ * prefix of the `business` kind. What they add up to is in reports.ts.
  *
  * Amounts are decimal strings, never numbers. A date is "2026-03-31", a day
  * of the business's own calendar. What a product sells or buys is posted
@@ -14,7 +14,10 @@ import { z } from 'zod';
 export const LEDGER_PREFIX = '/ledger';
 
 export const CORE_LEDGER_ROUTES = {
-  /** POST: a journal entered by hand. `journals:create`. */
+  /**
+   * POST: a journal entered by hand. `journals:create`. GET: those posted
+   * between two dates, the latest first. `journals:view`.
+   */
   journals: '/ledger/journals',
   /** GET: one journal. `journals:view`. */
   journal: '/ledger/journals/:journalId',
@@ -53,7 +56,7 @@ const amount = z
   .regex(/^-?\d+(\.\d+)?$/);
 const currency = z.string().length(3);
 
-const journalType = z.enum([
+export const journalType = z.enum([
   'SALES',
   'PURCHASES',
   'CASH',
@@ -185,6 +188,50 @@ export const journalView = z.object({
   ),
 });
 export type JournalView = z.infer<typeof journalView>;
+
+/** Where the next page starts: `next` of the page before, as it was given. */
+const cursor = z.string().regex(/^\d{4}-\d{2}-\d{2}_[0-9a-f-]{36}$/);
+
+export const listJournalsQuery = z
+  .strictObject({
+    /** Posting dates, both included. */
+    from: date,
+    to: date,
+    journalType: journalType.optional(),
+    /** Those with a line of this branch. */
+    branchId: id.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    after: cursor.optional(),
+  })
+  .refine((query) => query.from <= query.to, {
+    path: ['to'],
+    message: 'is before `from`',
+  });
+export type ListJournalsQuery = z.infer<typeof listJournalsQuery>;
+
+export const journalPage = z.object({
+  /** The latest first. Their lines are read one journal at a time. */
+  journals: z.array(
+    journalView
+      .pick({
+        id: true,
+        number: true,
+        journalType: true,
+        postingDate: true,
+        documentDate: true,
+        source: true,
+        currency: true,
+        reversalOf: true,
+      })
+      .extend({
+        /** The sum of its debits, in the currency of the books. */
+        total: z.string(),
+      }),
+  ),
+  /** `after` of the next page, or null when this is the last. */
+  next: z.string().nullable(),
+});
+export type JournalPage = z.infer<typeof journalPage>;
 
 export const periodView = z.object({
   id,
