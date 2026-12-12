@@ -156,6 +156,8 @@ export interface AccessService {
       name?: string;
       permissions?: readonly string[];
       requiresStrongFactor?: boolean;
+      /** The step-up it was confirmed with, for the audit trail (ADR 0086). */
+      stepUpId?: string;
     },
   ): Promise<Role>;
   /** Deletes a custom role nobody holds. */
@@ -466,6 +468,7 @@ export const createAccess = (options: AccessOptions): AccessService => {
         details: {
           permissions: [...updated.permissions],
           requiresStrongFactor: updated.requiresStrongFactor,
+          ...(input.stepUpId === undefined ? {} : { stepUpId: input.stepUpId }),
         },
       });
       return {

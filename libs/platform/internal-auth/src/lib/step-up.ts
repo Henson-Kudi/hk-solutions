@@ -63,6 +63,8 @@ export interface StepUpAction {
 
 /** What a step-up token proves. */
 export interface StepUpGrant {
+  /** The step-up it came from: the action's own record names it (ADR 0086). */
+  readonly stepUpId: string;
   readonly userId: string;
   readonly sessionId: string;
   /** The business the action is in, or null for an action on the account. */
@@ -140,6 +142,7 @@ export const createStepUpSigner = (
       const expiresAt = issuedAt + STEP_UP_TTL_SECONDS;
       const token = await new SignJWT({
         token_use: 'step_up',
+        sup: grant.stepUpId,
         sid: grant.sessionId,
         ...(grant.businessId === null ? {} : { bid: grant.businessId }),
         act: grant.action,
@@ -263,6 +266,7 @@ export const createStepUpVerifier = (
     if (
       payload['token_use'] !== 'step_up' ||
       !isUuid(payload.sub) ||
+      !isUuid(payload['sup']) ||
       !isUuid(payload['sid']) ||
       (businessId !== undefined && !isUuid(businessId)) ||
       !isText(payload['act'], 100) ||
@@ -272,6 +276,7 @@ export const createStepUpVerifier = (
       throw new StepUpError('claims');
     }
     return Object.freeze({
+      stepUpId: payload['sup'],
       userId: payload.sub,
       sessionId: payload['sid'],
       businessId: businessId ?? null,

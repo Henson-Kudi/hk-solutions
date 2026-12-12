@@ -10,13 +10,20 @@ import {
   PASSKEYS_OFF,
   CORE_INVITE_ROUTES,
   CORE_ME_ROUTES,
+  CORE_ROLE_ROUTES,
+  STEP_UP_REFUSALS,
+  STEP_UP_TOKEN_HEADER,
+  businessRoles,
   codeVerified,
   invitePreview,
   myBusinesses,
   mySessions,
   preparedAuthenticator,
+  roleView,
   signInResult,
   signedUp,
+  stepUpGranted,
+  stepUpStarted,
 } from '@hk/contracts/core-api';
 import { assembleCore, type Core } from '@hk/core/assembly';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
@@ -52,6 +59,7 @@ import { PORTS, startStack, type Stack } from './stack';
 const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
 const WRONG_PASSWORD = 'Lantern58-amber'; // gitleaks:allow (made up for the tests)
 const PHONE = '+237600000199';
+const TEAM_LEAD_PHONE = '+237600000198';
 
 const local = (port: number, path: string): string =>
   `http://127.0.0.1:${port}${path}`;
@@ -77,11 +85,13 @@ describe('the Compose stack (plan row 3.11)', () => {
   let accessToken: string;
   let businessId: string;
   let tenantId: string;
+  let ownerId: string;
+  let sms: ReturnType<typeof createFakeSmsSender>;
 
   beforeAll(async () => {
     stack = startStack();
     database = createDatabase({ url: stack.coreDatabaseUrl, name: 'e2e' });
-    const sms = createFakeSmsSender();
+    sms = createFakeSmsSender();
     core = assembleCore({
       database,
       tables: coreTables(pgSchema(CORE_SCHEMA)),
@@ -139,6 +149,7 @@ describe('the Compose stack (plan row 3.11)', () => {
       throw new Error('expected a one-step sign-in (ADR 0088)');
     }
     accessToken = signedIn.accessToken;
+    ownerId = signedUp.userId;
 
     // They set up a passkey, as an owner must (ADR 0094).
     await giveFakePasskey(core.passkeys, signedUp.userId);
@@ -474,6 +485,123 @@ describe('the Compose stack (plan row 3.11)', () => {
     // The same session is now a whole one.
     expect((await send('GET', CORE_ME_ROUTES.sessions)).status).toBe(200);
     expect((await send('GET', '/sales/invoices')).status).toBe(503);
+  });
+
+  it('lets a member change a role only once they have confirmed it, through the gateway (ADR 0096)', async () => {
+    // Someone who leads the team. Made by core's own code, as the owner is:
+    // the gateway allows one address twenty requests to /auth a minute, and
+    // the tests of signing in need those. The authenticator app is set up
+    // through the gateway, since the stack's own key seals its secret.
+    const { userId } = await core.accounts.signUp({
+      name: 'Sam Example',
+      phone: TEAM_LEAD_PHONE,
+      password: PASSWORD,
+    });
+    await core.accounts.verifyCode({
+      identifier: TEAM_LEAD_PHONE,
+      code: /\b(\d{6})\b/.exec(sms.last()?.text ?? '')?.[1] ?? '',
+    });
+    const scope = { tenantId, businessId };
+    const team = await core.access.createRole({
+      scope,
+      actorUserId: ownerId,
+      name: 'Team lead',
+      permissions: ['roles:view', 'roles:manage', 'invoices:view'],
+      requiresStrongFactor: true,
+    });
+    await core.access.addMember({
+      scope,
+      actorUserId: ownerId,
+      userId,
+      roleId: team.id,
+    });
+    const held = await core.sessions.signInWithPassword({
+      identifier: TEAM_LEAD_PHONE,
+      password: PASSWORD,
+    });
+    if (held.outcome !== 'setup_required') {
+      throw new Error('expected a setup-only session');
+    }
+    const send = (
+      method: string,
+      path: string,
+      body?: object,
+      headers: Record<string, string> = {},
+    ) =>
+      fetch(local(PORTS.gateway, `/v1${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${held.accessToken}`,
+          'x-business-id': businessId,
+          'idempotency-key': randomUUID(),
+          ...(body ? { 'content-type': 'application/json' } : {}),
+          ...headers,
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    const setup = await send('POST', CORE_ME_ROUTES.authenticatorSetup);
+    const { secret } = preparedAuthenticator.parse(await setup.json());
+    const app = { secret: Secret.fromBase32(secret) };
+    const checked = await send('POST', CORE_ME_ROUTES.authenticatorCheck, {
+      code: TOTP.generate(app),
+    });
+    expect(checked.status).toBe(204);
+    expect((await send('POST', CORE_ME_ROUTES.authenticator)).status).toBe(200);
+
+    // A new role: no confirmation, since nobody has it yet.
+    const made = await send('POST', CORE_ROLE_ROUTES.roles, {
+      name: 'Helper',
+      permissions: ['invoices:view'],
+    });
+    expect(made.status).toBe(201);
+    const helper = roleView.parse(await made.json());
+
+    // Changing it: refused, then confirmed with a code from the app.
+    const path = CORE_ROLE_ROUTES.role.replace(':roleId', helper.id);
+    const body = { name: 'Assistant', permissions: ['roles:view'] };
+    const key = randomUUID();
+    const refused = await send('PATCH', path, body, { 'idempotency-key': key });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({
+      code: STEP_UP_REFUSALS.REQUIRED,
+    });
+    const begun = await send('POST', CORE_ME_ROUTES.stepUp, {
+      action: 'core.roles.update',
+      businessId,
+      idempotencyKey: key,
+      request: { params: { roleId: helper.id }, body },
+    });
+    expect(begun.status).toBe(201);
+    const started = stepUpStarted.parse(await begun.json());
+    expect(started.factor).toBe('authenticator');
+    expect(started.summary).toBe(
+      'Change the role “Helper” in Ada Boutique: rename it “Assistant”; allow roles:view; no longer allow invoices:view',
+    );
+    const proved = await send(
+      'POST',
+      CORE_ME_ROUTES.verifyStepUp.replace(':stepUpId', started.stepUpId),
+      {
+        factor: 'authenticator',
+        // A code is taken once, and setting up used this half minute's: the
+        // next one is accepted already.
+        code: TOTP.generate({ ...app, timestamp: Date.now() + 30_000 }),
+      },
+    );
+    expect(proved.status).toBe(200);
+    const { token } = stepUpGranted.parse(await proved.json());
+    const changed = await send('PATCH', path, body, {
+      'idempotency-key': key,
+      [STEP_UP_TOKEN_HEADER]: token,
+    });
+    expect(changed.status).toBe(200);
+    const listed = await send('GET', CORE_ROLE_ROUTES.roles);
+    expect(businessRoles.parse(await listed.json()).roles).toContainEqual({
+      id: helper.id,
+      key: null,
+      name: 'Assistant',
+      permissions: ['roles:view'],
+      requiresStrongFactor: false,
+    });
   });
 
   it('answers a wrong password through the gateway with 401, as core gave it', async () => {

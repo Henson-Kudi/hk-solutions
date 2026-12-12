@@ -25,6 +25,7 @@ import { GatewayController } from '../gateway/gateway.controller';
 import { AuthController } from '../identity/auth.controller';
 import { InvitesController } from '../identity/invites.controller';
 import { MeController } from '../identity/me.controller';
+import { RolesController } from '../identity/roles.controller';
 import { RefusalStatusInterceptor } from './refusal-status';
 import { CORE, SHUTDOWN } from './tokens';
 
@@ -58,6 +59,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   AuthController,
   MeController,
   InvitesController,
+  RolesController,
 ];
 
 // The cluster's probes and the metrics scraper carry no token. These two are

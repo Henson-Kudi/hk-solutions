@@ -17,6 +17,7 @@ import { SignJWT, importJWK } from 'jose';
 import request from 'supertest';
 import {
   AllowSetupOnly,
+  CurrentStepUp,
   InternalAuthGuard,
   RequirePermission,
   RequirePerson,
@@ -54,6 +55,7 @@ const BUSINESS = nextId();
 const SESSION = nextId();
 const MEMBER = nextId();
 const KEY = nextId();
+const STEP_UP = nextId();
 const NOW = new Date('2026-12-11T10:00:00.000Z');
 
 /** Made up for the tests (ADR 0089): no secret, only its length matters. */
@@ -91,16 +93,16 @@ class SensitiveController {
   @Post('things/roles/:memberId')
   @RequirePermission('members:manage')
   @RequireStepUp('test.members.change_role')
-  changeRole() {
-    return { changed: true };
+  changeRole(@CurrentStepUp() stepUpId: string) {
+    return { changed: true, stepUpId };
   }
 
   @Delete('me/keys/:keyId')
   @RequirePerson()
   @AllowSetupOnly()
   @RequireStepUp('test.keys.remove')
-  removeKey() {
-    return { removed: true };
+  removeKey(@CurrentStepUp() stepUpId?: string) {
+    return { removed: true, stepUpId: stepUpId ?? null };
   }
 
   @Post('things/unregistered')
@@ -120,6 +122,7 @@ const BODY = { roleId: nextId() };
 
 /** The grant core gives for changing MEMBER's role to BODY, with key "k-1". */
 const roleGrant = (overrides: Partial<StepUpGrant> = {}): StepUpGrant => ({
+  stepUpId: STEP_UP,
   userId: USER,
   sessionId: SESSION,
   businessId: BUSINESS,
@@ -202,6 +205,7 @@ describe('step-up tokens', () => {
     const issuedAt = Math.floor(NOW.getTime() / 1000);
     const token = await new SignJWT({
       token_use: 'step_up',
+      sup: STEP_UP,
       sid: SESSION,
       act: 'test.members.change_role',
       rh: 'a'.repeat(64),
@@ -220,6 +224,8 @@ describe('step-up tokens', () => {
 
   it.each([
     ['another kind of token', { token_use: 'user' }],
+    ['no step-up it came from', { sup: undefined }],
+    ['a step-up that is not a UUID', { sup: 'step-up-1' }],
     ['no action', { act: undefined }],
     ['no fingerprint', { rh: undefined }],
     ['no idempotency key', { idk: undefined }],
@@ -229,6 +235,7 @@ describe('step-up tokens', () => {
     const issuedAt = Math.floor(NOW.getTime() / 1000);
     const token = await new SignJWT({
       token_use: 'step_up',
+      sup: STEP_UP,
       sid: SESSION,
       act: 'test.members.change_role',
       rh: 'a'.repeat(64),
@@ -339,10 +346,10 @@ describe('a route that needs a step-up', () => {
     clock.set(NOW);
   });
 
-  it('runs with a token for exactly this request', async () => {
+  it('runs with a token for exactly this request, and tells the handler which step-up it was', async () => {
     const answer = await changeRole(roleGrant());
     expect(answer.status).toBe(201);
-    expect(answer.body).toEqual({ changed: true });
+    expect(answer.body).toEqual({ changed: true, stepUpId: STEP_UP });
   });
 
   it('asks for a step-up when there is no token, naming the action', async () => {
@@ -457,7 +464,10 @@ describe('a route that needs a step-up', () => {
 
     it('runs without a token for a person it waives it for, and says so in the log', async () => {
       memory.clear();
-      expect((await remove(true)).status).toBe(200);
+      const answer = await remove(true);
+      expect(answer.status).toBe(200);
+      // Nothing was confirmed, so there is no step-up to name.
+      expect(answer.body).toEqual({ removed: true, stepUpId: null });
       expect(
         memory.entries.find((entry) => entry.message === 'step-up waived'),
       ).toMatchObject({ action: 'test.keys.remove', userId: USER });
