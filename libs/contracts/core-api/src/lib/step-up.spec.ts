@@ -1,4 +1,5 @@
 import { CORE_BILLING_ROUTES } from './billing';
+import { CORE_LEDGER_ROUTES } from './ledger';
 import { ALL_PERMISSIONS } from '@hk/contracts/permissions';
 import { CORE_ME_ROUTES } from './me';
 import { CORE_BUSINESS_ROUTES } from './business';
@@ -79,6 +80,11 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
         method: 'POST',
         route: CORE_BILLING_ROUTES.cancel,
       },
+      {
+        action: 'core.periods.reopen',
+        method: 'POST',
+        route: CORE_LEDGER_ROUTES.reopen,
+      },
     ]);
   });
 
@@ -102,6 +108,7 @@ describe('core actions that need a step-up (ADR 0086, ADR 0087, ADR 0088)', () =
       ['core.members.remove', 'members:remove'],
       ['core.business.change_legal_details', 'business:update'],
       ['core.billing.cancel_subscription', 'billing:manage'],
+      ['core.periods.reopen', 'periods:reopen'],
     ]);
   });
 

@@ -116,6 +116,14 @@ one in use must say `takesOverParent: true`: the balance and the role move to it
 branches adds `?branchId=`, one of theirs. `POST /accounts/import/preview` says what a CSV file
 still needs before `POST /onboarding/books` makes a chart of it.
 
+## The books (ADR 0105)
+
+Under `/ledger`: journals entered by hand and reversed, fiscal years, periods, opening balances, and
+the events that could not be posted. Amounts are decimal strings. A period is soft-closed, opened and
+closed by a route each; a closed one is reopened with a step-up (`core.periods.reopen`) and by no
+other route. A 409 says that the books do not allow it now: a closed period, a journal already
+reversed, opening balances that are no longer the ones that were read.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

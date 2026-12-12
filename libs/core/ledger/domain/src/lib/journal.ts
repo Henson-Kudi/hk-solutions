@@ -323,6 +323,13 @@ const DATE_ERRORS: Partial<Record<JournalIssueKind, string>> = {
   date_locked: LEDGER_ERRORS.DATE_LOCKED,
 };
 
+/** Dates that could be posted to, were the period not closed or locked. */
+const BLOCKED_DATES: ReadonlySet<JournalIssueKind> = new Set([
+  'period_closed',
+  'period_soft_closed',
+  'date_locked',
+]);
+
 /**
  * The journal when it can be posted, or the first rule it breaks. A date
  * that cannot be posted to has its own error codes, since the person can
@@ -339,7 +346,11 @@ export const validateJournal = (
     new DomainError(
       DATE_ERRORS[first.kind] ?? LEDGER_ERRORS.JOURNAL_INVALID,
       'The journal cannot be posted.',
-      { details: { kind: first.kind, line: first.line, count: issues.length } },
+      {
+        // A date the books do not take now is no mistake in the journal.
+        kind: BLOCKED_DATES.has(first.kind) ? 'conflict' : 'validation',
+        details: { kind: first.kind, line: first.line, count: issues.length },
+      },
     ),
   );
 };

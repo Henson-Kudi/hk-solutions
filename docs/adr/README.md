@@ -109,6 +109,7 @@ these before proposing a change to how the repo is structured.
 | [0102](./0102-paying-early-and-changes-that-meet.md)                        | Paying early, and changes to a subscription that meet                           | Accepted                           |
 | [0103](./0103-changing-a-subscription-over-http.md)                         | Changing a subscription over HTTP                                               | Accepted                           |
 | [0104](./0104-chart-of-accounts-over-http.md)                               | The chart of accounts over HTTP                                                 | Accepted                           |
+| [0105](./0105-the-books-over-http.md)                                       | The books over HTTP                                                             | Accepted                           |
 
 ## Adding one
 

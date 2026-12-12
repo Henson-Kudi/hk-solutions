@@ -4,6 +4,7 @@ import {
   err,
   parseLocalDate,
   type Result,
+  type DomainErrorKind,
 } from '@hk/platform/universal';
 import { LEDGER_ERRORS } from './errors';
 import {
@@ -26,7 +27,8 @@ const failure = (
   code: string,
   message: string,
   details?: Record<string, string | number | boolean | null>,
-): DomainError => new DomainError(code, message, { details });
+  kind: DomainErrorKind = 'validation',
+): DomainError => new DomainError(code, message, { kind, details });
 
 /**
  * Plans the journal that reverses another.
@@ -60,6 +62,8 @@ export const planReversal = (
       failure(
         LEDGER_ERRORS.ALREADY_REVERSED,
         'This journal has already been reversed.',
+        undefined,
+        'conflict',
       ),
     );
   }

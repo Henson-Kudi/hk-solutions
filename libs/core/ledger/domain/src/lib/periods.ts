@@ -8,6 +8,7 @@ import {
   parseLocalDate,
   type LocalDate,
   type Result,
+  type DomainErrorKind,
 } from '@hk/platform/universal';
 import { LEDGER_ERRORS } from './errors';
 
@@ -45,7 +46,8 @@ const failure = (
   code: string,
   message: string,
   details?: Record<string, string | number | boolean | null>,
-): DomainError => new DomainError(code, message, { details });
+  kind: DomainErrorKind = 'validation',
+): DomainError => new DomainError(code, message, { kind, details });
 
 /** The period that holds a date, or undefined. Dates compare as text. */
 export const periodFor = (
@@ -206,12 +208,19 @@ export const planPeriodStatus = (
         LEDGER_ERRORS.PERIOD_CHANGE_INVALID,
         'The period cannot change this way.',
         { reason },
+        // A status that exists, on a calendar that does not allow it.
+        reason === 'status_unknown' ? 'validation' : 'conflict',
       ),
     );
   const period = periods.find((item) => item.id === periodId);
   if (!period) {
     return err(
-      failure(LEDGER_ERRORS.PERIOD_NOT_FOUND, 'The period was not found.'),
+      failure(
+        LEDGER_ERRORS.PERIOD_NOT_FOUND,
+        'The period was not found.',
+        undefined,
+        'not-found',
+      ),
     );
   }
   if (!PERIOD_STATUSES.includes(to as PeriodStatus)) {
