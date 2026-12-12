@@ -27,6 +27,7 @@ import { InvitesController } from '../identity/invites.controller';
 import { MeController } from '../identity/me.controller';
 import { MembersController } from '../identity/members.controller';
 import { RolesController } from '../identity/roles.controller';
+import { BillingController } from '../billing/billing.controller';
 import {
   BusinessController,
   CountriesController,
@@ -76,6 +77,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   CountriesController,
   BranchesController,
   WarehousesController,
+  BillingController,
 ];
 
 // The cluster's probes and the metrics scraper carry no token. These two are

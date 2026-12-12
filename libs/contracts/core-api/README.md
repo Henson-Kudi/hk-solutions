@@ -97,6 +97,12 @@ archive and restore. A list gives the open ones of the branches the person may w
 `?includeArchived=true` adds the closed ones, and `?branchId=` keeps one branch's warehouses. Each
 write needs an `Idempotency-Key`.
 
+## Products and billing (ADR 0101)
+
+`GET /entitlements` says where each product of the business stands, to any member. `GET /billing`
+shows its subscription, what it owes and its credit, and `GET /billing/quote?products=sales&cycle=monthly`
+what a choice would cost; both need `billing:view`. Amounts are decimal strings.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

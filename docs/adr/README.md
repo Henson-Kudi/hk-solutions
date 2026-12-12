@@ -105,6 +105,7 @@ these before proposing a change to how the repo is structured.
 | [0098](./0098-setting-a-business-up-over-http.md)                           | Setting a business up over HTTP                                                 | Accepted                           |
 | [0099](./0099-a-business-over-http.md)                                      | A business over HTTP, with a step-up for its legal details                      | Accepted                           |
 | [0100](./0100-branches-and-warehouses-over-http.md)                         | Branches and warehouses over HTTP                                               | Accepted                           |
+| [0101](./0101-what-a-business-has-and-pays-over-http.md)                    | What a business has and pays, over HTTP                                         | Accepted                           |
 
 ## Adding one
 
