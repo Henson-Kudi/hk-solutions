@@ -83,6 +83,13 @@ it up under `/onboarding` (`CORE_ONBOARDING_ROUTES`): the books, the products, a
 for what is next. Each write needs an `Idempotency-Key`. A step asked for again does what is missing
 and keeps what is there.
 
+## A business (ADR 0099)
+
+`GET /business` shows the business to any member, without its ID numbers for one who may not change
+it. `PATCH /business` changes its everyday details. `PATCH /business/legal-details` changes its
+legal name, legal form and registration, after a step-up (`core.business.change_legal_details`).
+`GET /countries` says what each country asks for, before there is a business.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

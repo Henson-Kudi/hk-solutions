@@ -121,8 +121,12 @@ import {
   createBusinessProfiles,
   createBusinessToday,
   createBusinesses,
+  countryRequirements,
+  createLegalChangePreview,
   createLocations,
+  createTenancyAudit,
   type BusinessesService,
+  type CountryRequirements,
   type LocationsService,
 } from '@hk/core/tenancy/application';
 import {
@@ -235,6 +239,8 @@ export interface Core {
   /** Identity: adding or changing a phone number or email (ADR 0092). */
   identifierChanges: IdentifierChanges;
   businesses: BusinessesService;
+  /** Tenancy: what each country served asks of a business. */
+  countries: readonly CountryRequirements[];
   locations: LocationsService;
   chart: ChartOfAccountsService;
   ledger: LedgerService;
@@ -407,6 +413,11 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     businesses: businessRows,
     unitOfWork: tenancyUnitOfWork,
   });
+  const legalChangeOf = createLegalChangePreview({
+    businesses: businessRows,
+    unitOfWork: tenancyUnitOfWork,
+    packs,
+  });
   /** A business the person has a line for, to look inside it. */
   const scopeFor = async (userId: string, businessId: string) => {
     const entry = await accessUnitOfWork.system(() =>
@@ -436,6 +447,10 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
           return (
             role && { role, businessName: await businessNames.nameOf(scope) }
           );
+        },
+        legalChangeIn: async ({ userId, businessId, changes }) => {
+          const scope = await scopeFor(userId, businessId);
+          return scope && legalChangeOf(scope, changes);
         },
         memberIn: async ({ userId, businessId, memberId }) => {
           const scope = await scopeFor(userId, businessId);
@@ -481,6 +496,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   // Tenancy, and what it answers the others.
+  const tenancyAudit = createTenancyAudit(businessTrail);
   const branches = new PgBranchRepository(tables);
   const warehouses = new PgWarehouseRepository(tables);
   const locations = createLocations({
@@ -488,6 +504,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     branches,
     warehouses,
     unitOfWork: tenancyUnitOfWork,
+    audit: tenancyAudit,
     clock,
     newId,
   });
@@ -498,6 +515,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     unitOfWork: tenancyUnitOfWork,
     packs,
     access,
+    audit: tenancyAudit,
     clock,
     newId,
   });
@@ -626,6 +644,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     recovery,
     identifierChanges,
     businesses,
+    countries: countryRequirements(packs),
     locations,
     chart,
     ledger,

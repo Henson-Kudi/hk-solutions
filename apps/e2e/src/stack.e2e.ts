@@ -11,6 +11,8 @@ import {
   CORE_INVITE_ROUTES,
   CORE_MEMBER_ROUTES,
   CORE_ME_ROUTES,
+  CORE_BUSINESS_ROUTES,
+  CORE_COUNTRY_ROUTES,
   CORE_ONBOARDING_ROUTES,
   CORE_ROLE_ROUTES,
   STEP_UP_REFUSALS,
@@ -18,6 +20,8 @@ import {
   businessMembers,
   businessRoles,
   businessStarted,
+  businessView,
+  countries,
   codeVerified,
   invitePreview,
   myBusinesses,
@@ -698,6 +702,25 @@ describe('the Compose stack (plan row 3.11)', () => {
     });
     expect(made.status).toBe(201);
     const { businessId: id } = businessStarted.parse(await made.json());
+
+    // What the country asks for, and the business it made (ADR 0099).
+    const asked = await send('GET', CORE_COUNTRY_ROUTES.countries);
+    expect(asked.status).toBe(200);
+    expect(
+      countries.parse(await asked.json()).countries.map(({ code }) => code),
+    ).toContain(cmPack.code);
+    const seen = await send(
+      'GET',
+      CORE_BUSINESS_ROUTES.business,
+      undefined,
+      id,
+    );
+    expect(seen.status).toBe(200);
+    expect(businessView.parse(await seen.json())).toMatchObject({
+      id,
+      name: 'Ada Grocery',
+      hiddenFields: [],
+    });
 
     // Not bought yet.
     expect((await send('GET', '/sales/invoices', undefined, id)).status).toBe(

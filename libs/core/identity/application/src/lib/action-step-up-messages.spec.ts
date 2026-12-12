@@ -2,6 +2,7 @@ import type { Role } from '@hk/core/identity/domain';
 import {
   coreStepUpSummaries,
   type MemberInBusiness,
+  type LegalChangeInBusiness,
   type RoleInBusiness,
 } from './action-step-up-messages';
 import { createInMemoryIdentityStore } from './in-memory';
@@ -36,6 +37,7 @@ describe('the summary of a change to a role', () => {
   ): Promise<string> => {
     const store = createInMemoryIdentityStore();
     const summaries = coreStepUpSummaries({
+      legalChangeIn: async () => null,
       passkeys: store.passkeys,
       unitOfWork: store.unitOfWork,
       memberIn: async () => null,
@@ -163,6 +165,7 @@ describe('the summaries of changes to a member (ADR 0097)', () => {
         ? { ...ROLE, id: 'next', name: 'Manager' }
         : options.next;
     const summarize = coreStepUpSummaries({
+      legalChangeIn: async () => null,
       passkeys: store.passkeys,
       unitOfWork: store.unitOfWork,
       memberIn: async ({ memberId, businessId }) =>
@@ -219,6 +222,60 @@ describe('the summaries of changes to a member (ADR 0097)', () => {
     const member = { name: null, role: null, businessName: null };
     expect(await say('core.members.change_role', { member })).toBe(
       'Change the role of a member to “Manager”: they will have to sign in again',
+    );
+  });
+});
+
+describe('the summary of a change to the legal details of a business', () => {
+  const say = (
+    change: LegalChangeInBusiness | null,
+    locale: 'en' | 'fr' = 'en',
+    businessId: string | null = BUSINESS,
+  ): Promise<string> | undefined => {
+    const store = createInMemoryIdentityStore();
+    return coreStepUpSummaries({
+      passkeys: store.passkeys,
+      unitOfWork: store.unitOfWork,
+      roleIn: async () => null,
+      memberIn: async () => null,
+      legalChangeIn: async () => change,
+    })['core.business.change_legal_details']?.({
+      userId: USER,
+      businessId,
+      request: { params: {}, query: {}, body: {} },
+      locale,
+    });
+  };
+  const all: LegalChangeInBusiness = {
+    businessName: 'Ada Boutique',
+    legalName: 'Ada SARL',
+    legalForm: { en: 'Limited company', fr: 'Société' },
+    registration: [
+      { en: 'Tax id', fr: 'Identifiant fiscal' },
+      { en: 'Register', fr: 'Registre' },
+    ],
+  };
+
+  it('says each thing that changes, in both languages', async () => {
+    expect(await say(all)).toBe(
+      'Change the legal details of Ada Boutique: legal name “Ada SARL”; legal form “Limited company”; new values for Tax id, Register',
+    );
+    expect(await say(all, 'fr')).toBe(
+      'Modifier les informations légales de Ada Boutique : raison sociale « Ada SARL » ; forme juridique « Société » ; nouvelles valeurs pour Identifiant fiscal, Registre',
+    );
+  });
+
+  it('says a legal name is taken away, and nothing more than it knows', async () => {
+    const business = { businessName: 'Ada Boutique', registration: [] };
+    expect(await say({ ...business, legalName: null })).toBe(
+      'Change the legal details of Ada Boutique: remove the legal name',
+    );
+    expect(await say(business)).toBe(
+      'Change the legal details of Ada Boutique',
+    );
+    expect(await say(null)).toBe('Change the legal details of this business');
+    expect(await say(all, 'en', null)).toBe(
+      'Change the legal details of this business',
     );
   });
 });

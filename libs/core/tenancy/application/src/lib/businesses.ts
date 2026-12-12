@@ -43,6 +43,7 @@ import type {
 export const BUSINESS_USE_CASES = {
   createBusiness: { name: 'core.tenancy.create_business', offline: false },
   openBusiness: { name: 'core.tenancy.open_business', offline: false },
+  viewBusiness: { name: 'core.tenancy.view_business', offline: false },
   updateBusiness: { name: 'core.tenancy.update_business', offline: false },
   completeSetupStep: {
     name: 'core.tenancy.complete_setup_step',
@@ -96,6 +97,15 @@ export interface BusinessesService {
     actor: Actor;
   }): Promise<Business>;
   /**
+   * The business as the person may see it. Its ID numbers are left out for
+   * anyone who may not change them, and `hiddenFields` names those that
+   * are there but not shown.
+   */
+  viewBusiness(input: {
+    scope: BusinessScope;
+    actor: Actor;
+  }): Promise<{ business: Business; hiddenFields: string[] }>;
+  /**
    * Changes what the business is. Only what is given changes. The country
    * and the currency never change; the fiscal year and the accounting
    * basis only during set-up.
@@ -104,6 +114,8 @@ export interface BusinessesService {
     scope: BusinessScope;
     actor: Actor;
     changes: BusinessIdentityInput;
+    /** The step-up that allowed it, for the record (ADR 0099). */
+    stepUpId?: string;
   }): Promise<Business>;
   /**
    * Marks a set-up step finished. The last one opens the business to its
@@ -121,6 +133,9 @@ export interface BusinessesService {
    */
   businessName(scope: BusinessScope): Promise<string | null>;
 }
+
+const mayUpdate = (actor: Actor): boolean =>
+  actor.isOwner || actor.permissions.includes('business:update');
 
 const identityOf = (business: Business): BusinessIdentity => ({
   name: business.name,
@@ -284,13 +299,36 @@ export const createBusinesses = (
       enterBusiness(businesses, input.actor),
     );
 
+  const viewBusiness: BusinessesService['viewBusiness'] = async (input) => {
+    const business = await openBusiness(input);
+    if (mayUpdate(input.actor)) return { business, hiddenFields: [] };
+    const pack = packs.find(business.country);
+    if (!pack.ok) throw pack.error;
+    // A value under a key the pack no longer has is hidden too.
+    const shown = new Set(
+      pack.value.business.registrationFields
+        .filter((field) => !field.sensitive)
+        .map((field) => field.key),
+    );
+    const details = Object.entries(business.registration);
+    return {
+      business: {
+        ...business,
+        registration: Object.fromEntries(
+          details.filter(([key]) => shown.has(key)),
+        ),
+      },
+      hiddenFields: details
+        .map(([key]) => key)
+        .filter((key) => !shown.has(key)),
+    };
+  };
+
   const updateBusiness: BusinessesService['updateBusiness'] = (input) =>
     unitOfWork.tenant(input.scope, async () => {
       const { actor, scope } = input;
       const business = await enterBusiness(businesses, actor);
-      if (!actor.isOwner && !actor.permissions.includes('business:update')) {
-        throw denied();
-      }
+      if (!mayUpdate(actor)) throw denied();
       const pack = packs.find(business.country);
       if (!pack.ok) throw pack.error;
 
@@ -324,7 +362,10 @@ export const createBusinesses = (
         entityType: 'core.business',
         entityId: business.id,
         // Which fields, never their values.
-        details: { fields },
+        details: {
+          fields,
+          ...(input.stepUpId === undefined ? {} : { stepUpId: input.stepUpId }),
+        },
       });
       return updated;
     });
@@ -373,6 +414,7 @@ export const createBusinesses = (
   return {
     createBusiness,
     openBusiness,
+    viewBusiness,
     updateBusiness,
     completeSetupStep,
     businessName,
