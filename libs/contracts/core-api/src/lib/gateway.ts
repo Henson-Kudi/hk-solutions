@@ -4,6 +4,7 @@ import { AUTH_PREFIX } from './identity';
 import { INVITES_PREFIX } from './invites';
 import { ME_PREFIX } from './me';
 import { MEMBERS_PREFIX } from './members';
+import { ONBOARDING_PREFIX } from './onboarding';
 import { ROLES_PREFIX } from './roles';
 
 /**
@@ -124,6 +125,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: INVITES_PREFIX, kind: 'business' },
   // The members of a business (ADR 0097).
   { prefix: MEMBERS_PREFIX, kind: 'business' },
+  // Setting a business up (ADR 0098).
+  { prefix: ONBOARDING_PREFIX, kind: 'business' },
   // The roles of a business, and what each allows (ADR 0096).
   { prefix: ROLES_PREFIX, kind: 'business' },
 ];
