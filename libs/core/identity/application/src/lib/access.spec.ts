@@ -1007,6 +1007,103 @@ describe('access', () => {
       ).toBe(IDENTITY_ERRORS.BRANCH_SCOPE_INVALID);
     });
 
+    describe('by someone limited to some branches (ADR 0097)', () => {
+      /** Someone who may manage members, in the first branch only. */
+      const branchLead = async () => {
+        const { userId, membershipId, role } = await memberWithCustomRole(
+          'Branch lead',
+          [
+            'members:view',
+            'members:invite',
+            'members:update',
+            'members:remove',
+            'invoices:view',
+          ],
+        );
+        await access.setMemberBranches({
+          ...as(owner),
+          membershipId,
+          branchIds: [BRANCH_1],
+        });
+        const helper = await access.createRole({
+          ...as(owner),
+          name: 'Helper',
+          permissions: ['invoices:view'],
+        });
+        return { userId, role, helper };
+      };
+      const helperIn = async (
+        roleId: string,
+        branchIds: readonly string[] | null,
+      ) =>
+        access.addMember({
+          ...as(owner),
+          userId: await person('Hal Helper'),
+          roleId,
+          branchIds,
+        });
+
+      it.each<[string, readonly string[] | null]>([
+        ['every branch', null],
+        ['another branch', [BRANCH_2]],
+        ['theirs and another', [BRANCH_1, BRANCH_2]],
+      ])('cannot be given %s', async (_label, branchIds) => {
+        const lead = await branchLead();
+        const target = await helperIn(lead.helper.id, [BRANCH_1]);
+        expect(
+          await codeOf(() =>
+            access.setMemberBranches({
+              ...as(lead.userId),
+              membershipId: target.id,
+              branchIds,
+            }),
+          ),
+        ).toBe(IDENTITY_ERRORS.BRANCHES_EXCEED_OWN);
+        const userId = await person('New Person');
+        expect(
+          await codeOf(() =>
+            access.addMember({
+              ...as(lead.userId),
+              userId,
+              roleId: lead.helper.id,
+              branchIds,
+            }),
+          ),
+        ).toBe(IDENTITY_ERRORS.BRANCHES_EXCEED_OWN);
+        expect(await access.listBusinesses({ userId })).toEqual([]);
+      });
+
+      it('cannot be changed at all when they work where the other may not', async () => {
+        const lead = await branchLead();
+        const target = await helperIn(lead.helper.id, null);
+        const input = { ...as(lead.userId), membershipId: target.id };
+        for (const attempt of [
+          () => access.changeMemberRole({ ...input, roleId: lead.role.id }),
+          () => access.setMemberBranches({ ...input, branchIds: [BRANCH_1] }),
+          () => access.suspendMember(input),
+          () => access.removeMember(input),
+        ]) {
+          expect(await codeOf(attempt)).toBe(
+            IDENTITY_ERRORS.BRANCHES_EXCEED_OWN,
+          );
+        }
+      });
+
+      it('can be managed within the branches they share', async () => {
+        const lead = await branchLead();
+        const added = await access.addMember({
+          ...as(lead.userId),
+          userId: await person('New Person'),
+          roleId: lead.helper.id,
+          branchIds: [BRANCH_1],
+        });
+        const input = { ...as(lead.userId), membershipId: added.id };
+        await access.suspendMember(input);
+        await access.reinstateMember(input);
+        expect((await access.removeMember(input)).status).toBe('removed');
+      });
+    });
+
     it('lose access at once when suspended, and get it back when reinstated', async () => {
       const cy = await member('Cy Cashier', 'cashier');
       const input = { userId: cy.userId, businessId: SHOP.businessId };
@@ -1436,6 +1533,27 @@ describe('access', () => {
       expect(text).not.toContain('Cy Cashier');
       expect(text).not.toContain('Helper');
       expect(text).not.toMatch(/\+237/);
+    });
+
+    it('records the branches given, and the step-up behind a change (ADR 0086)', async () => {
+      const cy = await member('Cy Cashier', 'cashier');
+      const input = { ...as(owner), membershipId: cy.membershipId };
+      const last = () => audit.events.at(-1)?.details;
+      await access.setMemberBranches({ ...input, branchIds: [BRANCH_1] });
+      expect(last()).toMatchObject({
+        change: 'branches',
+        branchIds: [BRANCH_1],
+      });
+      await access.setMemberBranches({ ...input, branchIds: null });
+      expect(last()).toMatchObject({ change: 'branches', branchIds: null });
+      await access.changeMemberRole({
+        ...input,
+        roleId: (await roleByKey('viewer')).id,
+        stepUpId: 'step-up-1',
+      });
+      expect(last()).toMatchObject({ change: 'role', stepUpId: 'step-up-1' });
+      await access.removeMember({ ...input, stepUpId: 'step-up-2' });
+      expect(last()).toMatchObject({ change: 'remove', stepUpId: 'step-up-2' });
     });
 
     it('works with no audit sink at all', async () => {

@@ -218,7 +218,14 @@ export const createInvites = (options: InvitesOptions): InvitesService => {
     inviteLink,
   } = options;
 
-  const { nowIso, record, actorIn, assignableRole, admit } = createAccessCore({
+  const {
+    nowIso,
+    record,
+    actorIn,
+    assignableRole,
+    mustBeWithinBranches,
+    admit,
+  } = createAccessCore({
     roles,
     memberships,
     directory: options.directory,
@@ -305,6 +312,7 @@ export const createInvites = (options: InvitesOptions): InvitesService => {
     const invite = await unitOfWork.tenant(input.scope, async () => {
       const actor = await actorIn(input, 'members:invite');
       const role = await assignableRole(input.roleId, actor.granted);
+      mustBeWithinBranches(actor, branches.value);
       if (invitee) {
         const membership = await memberships.findByUser(invitee.id);
         if (membership && membership.status !== 'removed') {
@@ -424,8 +432,9 @@ export const createInvites = (options: InvitesOptions): InvitesService => {
         }
       }
       // Whoever sends it again answers for it, so must be able to give the
-      // role themselves.
+      // role and the branches themselves.
       await assignableRole(found.roleId, actor.granted);
+      mustBeWithinBranches(actor, found.branchIds);
       const updated = await invites.update({
         ...found,
         invitedBy: input.actorUserId,
@@ -561,7 +570,8 @@ export const createInvites = (options: InvitesOptions): InvitesService => {
       await inviteTokens.removeForInvite(used.id);
 
       // An invite is only as good as the member who sent it: they must
-      // still be able to add this person, with this role, today.
+      // still be able to add this person, with this role and these branches,
+      // today.
       let role;
       try {
         const sender = await actorIn(
@@ -569,6 +579,7 @@ export const createInvites = (options: InvitesOptions): InvitesService => {
           'members:invite',
         );
         role = await assignableRole(used.roleId, sender.granted);
+        mustBeWithinBranches(sender, used.branchIds);
       } catch (error) {
         if (isDomainError(error)) throw invalid();
         throw error;

@@ -11,6 +11,7 @@ Its routes come service by service (plan row 3.11). So far:
 | `POST /auth/...`, twelve routes        | the gateway, forwarding | Signing up, signing in, refreshing, resetting a password (ADR 0080), an invite's preview (ADR 0084), signing in with a passkey (ADR 0085)      |
 | `/me/...`, thirteen routes             | a person token          | Their sessions, signing out, their password (ADR 0081), their businesses (ADR 0082), accepting an invite (ADR 0084), their passkeys (ADR 0085) |
 | `/invites/...`, four routes            | a user token            | Inviting people into the business, and the invites waiting (ADR 0084)                                                                          |
+| `/members...`, six routes              | a user token            | The members of the business; changing a role and removing need a step-up (ADR 0097)                                                            |
 | `/roles...`, four routes               | a user token            | The roles of the business; changing one needs a step-up (ADR 0096)                                                                             |
 | `GET /health/live`, `/health/ready`    | anyone, not routed      | Alive, and ready                                                                                                                               |
 | `GET /metrics`                         | anyone, not routed      | Prometheus                                                                                                                                     |

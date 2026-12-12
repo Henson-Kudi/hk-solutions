@@ -174,6 +174,19 @@ export const canEnterBranch = (
   membership.branchIds === null || membership.branchIds.includes(branchId);
 
 /**
+ * Whether every branch in `wanted` is one of `own`, where null is every
+ * branch there is or will be. As for permissions, nobody gives branches
+ * they do not have: otherwise someone limited to one branch could open the
+ * others to a friend, or to a second account of their own (ADR 0097).
+ */
+export const branchesWithin = (
+  own: readonly string[] | null,
+  wanted: readonly string[] | null,
+): boolean =>
+  own === null ||
+  (wanted !== null && wanted.every((branchId) => own.includes(branchId)));
+
+/**
  * The permissions in `wanted` that `held` does not include. Used for the
  * rule that nobody can grant what they do not hold: without it, anyone
  * allowed to edit roles could give themselves everything.

@@ -123,6 +123,14 @@ export interface RoleInBusiness {
   businessName: string | null;
 }
 
+/** A member, and the name of the business they are in. */
+export interface MemberInBusiness {
+  /** Null when the account no longer exists. */
+  name: string | null;
+  role: Pick<Role, 'name'> | null;
+  businessName: string | null;
+}
+
 /**
  * What a change to a role will do, compared with the role as it is now.
  * Permissions are written as they are in the registry until the shared i18n
@@ -196,6 +204,12 @@ export const coreStepUpSummaries = (options: {
     businessId: string;
     roleId: string;
   }) => Promise<RoleInBusiness | null>;
+  /** A member of a business, or null when they are not there. */
+  memberIn: (input: {
+    userId: string;
+    businessId: string;
+    memberId: string;
+  }) => Promise<MemberInBusiness | null>;
 }): Readonly<Record<string, StepUpSummarizer>> => ({
   'core.passkeys.add': async ({ request, locale }) => {
     const name = nameIn(request.body);
@@ -259,6 +273,52 @@ export const coreStepUpSummaries = (options: {
       : fr
         ? 'Modifier un rôle de cette entreprise'
         : 'Change a role of this business';
+  },
+  'core.members.change_role': async (input) => {
+    const { userId, businessId, request } = input;
+    const fr = languageOf(input.locale) === 'fr';
+    const memberId = request.params['memberId'];
+    const roleId = (request.body as Record<string, unknown> | null)?.['roleId'];
+    const [member, next] =
+      businessId !== null && memberId !== undefined
+        ? await Promise.all([
+            options.memberIn({ userId, businessId, memberId }),
+            typeof roleId === 'string'
+              ? options.roleIn({ userId, businessId, roleId })
+              : null,
+          ])
+        : [null, null];
+    if (!member || !next) {
+      return fr
+        ? 'Changer le rôle d’un membre de cette entreprise'
+        : 'Change the role of a member of this business';
+    }
+    const who = member.name ?? (fr ? 'un membre' : 'a member');
+    const from = member.role?.name;
+    const to = next.role.name;
+    if (fr) {
+      const where = member.businessName ? ` dans ${member.businessName}` : '';
+      const before = from === undefined ? '' : ` de « ${from} »`;
+      return `Changer le rôle de ${who}${where}${before} à « ${to} » : cette personne devra se reconnecter`;
+    }
+    const where = member.businessName ? ` in ${member.businessName}` : '';
+    const before = from === undefined ? '' : ` from “${from}”`;
+    return `Change the role of ${who}${where}${before} to “${to}”: they will have to sign in again`;
+  },
+  'core.members.remove': async ({ userId, businessId, request, locale }) => {
+    const fr = languageOf(locale) === 'fr';
+    const memberId = request.params['memberId'];
+    const member =
+      businessId !== null && memberId !== undefined
+        ? await options.memberIn({ userId, businessId, memberId })
+        : null;
+    const who = member?.name ?? (fr ? 'un membre' : 'a member');
+    const where =
+      member?.businessName ?? (fr ? 'cette entreprise' : 'this business');
+    const role = member?.role ? ` (${member.role.name})` : '';
+    return fr
+      ? `Retirer ${who}${role} de ${where} : cette personne n’y aura plus accès`
+      : `Remove ${who}${role} from ${where}: they will no longer have access to it`;
   },
   // The new one masked: the person recognises it; the request carries it.
   'core.identifier.change': async ({ request, locale }) => {

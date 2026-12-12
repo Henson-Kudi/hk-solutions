@@ -1,6 +1,7 @@
 import type { Permission } from '@hk/contracts/permissions';
 import {
   IDENTITY_ERRORS,
+  branchesWithin,
   grantedBy,
   isOwnerRole,
   roleRequiresStrongFactor,
@@ -88,6 +89,11 @@ export interface AccessCore {
   actorIn(acting: Acting, needed: Permission): Promise<CheckedActor>;
   /** Refuses when `wanted` has a permission that `granted` does not. */
   mustNotExceed(granted: readonly string[], wanted: readonly string[]): void;
+  /** Refuses when `wanted` has a branch the actor may not work in. */
+  mustBeWithinBranches(
+    actor: CheckedActor,
+    wanted: readonly string[] | null,
+  ): void;
   /** Mirrors a membership in the directory. */
   setDirectory(scope: BusinessScope, membership: Membership): Promise<void>;
   /** A role that may be handed to a member by someone holding `granted`. */
@@ -143,6 +149,18 @@ export const createAccessCore = (options: AccessCoreOptions): AccessCore => {
         IDENTITY_ERRORS.PERMISSION_EXCEEDS_OWN,
         'You cannot give, or act on, access greater than your own.',
         { permissions: beyond.length },
+      );
+    }
+  };
+
+  const mustBeWithinBranches: AccessCore['mustBeWithinBranches'] = (
+    actor,
+    wanted,
+  ) => {
+    if (!branchesWithin(actor.membership.branchIds, wanted)) {
+      throw forbidden(
+        IDENTITY_ERRORS.BRANCHES_EXCEED_OWN,
+        'You cannot give, or act on, access to branches you may not work in.',
       );
     }
   };
@@ -224,6 +242,7 @@ export const createAccessCore = (options: AccessCoreOptions): AccessCore => {
     record,
     actorIn,
     mustNotExceed,
+    mustBeWithinBranches,
     setDirectory,
     assignableRole,
     admit,
