@@ -680,3 +680,33 @@ describe('archiving, restoring and deleting', () => {
     ).toBe(true);
   });
 });
+
+describe('the kind of a refusal (ADR 0104)', () => {
+  const kindOf = (result: { ok: boolean; error?: { kind: string } }) =>
+    result.ok ? 'accepted' : result.error?.kind;
+  const chart = createTestChart();
+
+  it('is a conflict when the chart, not the request, is in the way', () => {
+    const taken = chart.find((account) => account.id === IDS.stock)?.code;
+    expect(kindOf(planNewAccount(chart, input({ code: taken }), QUIET))).toBe(
+      'conflict',
+    );
+  });
+
+  it('is not-found, forbidden or a wrong value for the others', () => {
+    expect(
+      kindOf(planArchive(chart, 'no-such-account', { balanceIsZero: true })),
+    ).toBe('not-found');
+    expect(
+      kindOf(
+        planNewAccount(chart, input(), {
+          ...QUIET,
+          actingBranchId: TEST_BRANCH_1,
+        }),
+      ),
+    ).toBe('forbidden');
+    expect(kindOf(planNewAccount(chart, input({ code: '' }), QUIET))).toBe(
+      'validation',
+    );
+  });
+});

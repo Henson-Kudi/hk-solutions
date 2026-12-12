@@ -6,6 +6,7 @@ import {
 } from '@hk/core/identity/application';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  CORE_ACCOUNT_ROUTES,
   CORE_AUTH_ROUTES,
   PASSKEYS_OFF,
   CORE_INVITE_ROUTES,
@@ -21,6 +22,7 @@ import {
   STEP_UP_TOKEN_HEADER,
   businessMembers,
   branchList,
+  accountList,
   businessRoles,
   chargeView,
   entitlementList,
@@ -769,6 +771,27 @@ describe('the Compose stack (plan row 3.11)', () => {
       started: true,
       progress: { next: null, complete: true },
     });
+    // Its chart, through the gateway, and an account of its own (ADR 0104).
+    const chart = await send(
+      'GET',
+      CORE_ACCOUNT_ROUTES.accounts,
+      undefined,
+      id,
+    );
+    const banks = accountList
+      .parse(await chart.json())
+      .accounts.find(({ code }) => code === '52');
+    const bank = await send(
+      'POST',
+      CORE_ACCOUNT_ROUTES.accounts,
+      {
+        code: '522',
+        name: { en: 'Second bank', fr: 'Deuxième banque' },
+        parentId: banks?.id,
+      },
+      id,
+    );
+    expect(bank.status).toBe(201);
     // What it now has, and what it would pay (ADR 0101).
     const has = await send(
       'GET',

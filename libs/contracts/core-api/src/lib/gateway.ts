@@ -1,5 +1,6 @@
 import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import { z } from 'zod';
+import { ACCOUNTS_PREFIX } from './accounts';
 import { AUTH_PREFIX } from './identity';
 import { BILLING_PREFIX, ENTITLEMENTS_PREFIX } from './billing';
 import { BUSINESS_PREFIX, COUNTRIES_PREFIX } from './business';
@@ -131,6 +132,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   // Its branches and warehouses (ADR 0100).
   { prefix: BRANCHES_PREFIX, kind: 'business' },
   { prefix: WAREHOUSES_PREFIX, kind: 'business' },
+  // Its chart of accounts (ADR 0104).
+  { prefix: ACCOUNTS_PREFIX, kind: 'business' },
   // What it has of HK's products, and what it pays (ADR 0101).
   { prefix: ENTITLEMENTS_PREFIX, kind: 'business' },
   { prefix: BILLING_PREFIX, kind: 'business' },
