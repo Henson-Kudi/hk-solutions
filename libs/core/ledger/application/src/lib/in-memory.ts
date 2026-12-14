@@ -462,6 +462,47 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
     replaceBalances: async (balances) => {
       here('replaceBalances').balances = copy([...balances]).sort(byBalanceKey);
     },
+    listJournals: async (filter) => {
+      const { after, branchId, withinBranches } = filter;
+      const placeOf = (at: { postingDate: string; id: string }): string =>
+        `${at.postingDate}|${at.id}`;
+      return here('listJournals')
+        .journals.filter(
+          (journal) =>
+            journal.postingDate >= filter.from &&
+            journal.postingDate <= filter.to &&
+            (filter.journalType === undefined ||
+              journal.journalType === filter.journalType) &&
+            (branchId === undefined ||
+              journal.lines.some((line) => line.branchId === branchId)) &&
+            (withinBranches === undefined ||
+              journal.lines.every((line) =>
+                withinBranches.includes(line.branchId),
+              )) &&
+            (after === undefined || placeOf(journal) < placeOf(after)),
+        )
+        .sort((a, b) => (placeOf(a) < placeOf(b) ? 1 : -1))
+        .slice(0, filter.limit)
+        .map(({ source, ...journal }) => ({
+          id: journal.id,
+          number: journal.number,
+          journalType: journal.journalType,
+          postingDate: journal.postingDate,
+          documentDate: journal.documentDate,
+          source: {
+            product: source.product,
+            documentType: source.documentType,
+            documentId: source.documentId,
+          },
+          currency: journal.currency,
+          total: journal.lines
+            .reduce((sum, line) => sum.plus(line.debit), Decimal.ZERO)
+            .toString(),
+          ...(journal.reversalOf === undefined
+            ? {}
+            : { reversalOf: journal.reversalOf }),
+        }));
+    },
     listLines: async (filter) => {
       const lines: LedgerLine[] = [];
       for (const journal of here('listLines').journals) {

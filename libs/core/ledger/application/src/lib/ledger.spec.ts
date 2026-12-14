@@ -1,8 +1,10 @@
 import {
   TEST_ACCOUNT_IDS as ACCOUNTS,
+  TEST_BRANCH_1,
   TEST_BRANCH_2,
 } from '@hk/core/accounts/domain';
 import {
+  LEDGER_ERRORS,
   testIntent,
   testJournalDraft,
   type Period,
@@ -399,5 +401,76 @@ describe('a closed period, and the step-up that reopens it (ADR 0105)', () => {
     });
     expect(result).toBe('OPEN');
     expect(details).toMatchObject({ from: 'CLOSED', stepUpId: 'step-up-1' });
+  });
+});
+
+describe('listing journals (ADR 0106)', () => {
+  const year = { from: '2026-01-01', to: '2026-12-31', limit: 10 };
+  const listing = async (actor: Actor, asked: object) => {
+    const made = await opened();
+    for (const n of [1, 2, 3]) {
+      await made.ledger.postManualJournal({
+        scope: SHOP,
+        actor: owner,
+        requestId: `request-${n}`,
+        journal: manual(),
+      });
+    }
+    return made.ledger
+      .listJournals({ scope: SHOP, actor, ...year, ...asked })
+      .then(
+        ({ journals, next }) => ({
+          numbers: journals.map(({ number }) => Number(number.slice(-6))),
+          next,
+          last: journals.at(-1),
+        }),
+        (error) => `${error.code} ${error.details?.reason ?? ''}`.trim(),
+      );
+  };
+
+  it('says where the next page starts, and when there is none', async () => {
+    const first = await listing(accountant, { limit: 2 });
+    if (typeof first === 'string') throw new Error(first);
+    expect(first.numbers).toEqual([3, 2]);
+    expect(first.next).toEqual({
+      postingDate: first.last?.postingDate,
+      id: first.last?.id,
+    });
+    expect(
+      await listing(accountant, { limit: 2, after: first.next }),
+    ).toMatchObject({ numbers: [1], next: null });
+    expect(await listing(accountant, { limit: 3 })).toMatchObject({
+      numbers: [3, 2, 1],
+      next: null,
+    });
+  });
+
+  it('keeps someone limited to branches to the journals of theirs', async () => {
+    const limited = { ...accountant, branchIds: [TEST_BRANCH_2] };
+    expect(await listing(limited, {})).toMatchObject({ numbers: [] });
+    expect(await listing(limited, { branchId: TEST_BRANCH_1 })).toBe(
+      LEDGER_ERRORS.ACCESS_DENIED,
+    );
+    const theirs = { ...accountant, branchIds: [TEST_BRANCH_1] };
+    expect(await listing(theirs, {})).toMatchObject({ numbers: [3, 2, 1] });
+  });
+
+  it('is refused without the permission to see journals', async () => {
+    const stranger = { ...accountant, permissions: ['reports:view'] };
+    expect(await listing(stranger, {})).toBe(LEDGER_ERRORS.ACCESS_DENIED);
+  });
+
+  it('refuses what cannot be listed', async () => {
+    for (const [asked, reason] of [
+      [{ from: '2026-02-30' }, 'date_invalid'],
+      [{ after: { postingDate: 'x', id: 'y' } }, 'date_invalid'],
+      [{ from: '2026-12-31', to: '2026-01-01' }, 'range_invalid'],
+      [{ limit: 0 }, 'limit_invalid'],
+      [{ limit: 101 }, 'limit_invalid'],
+    ] as const) {
+      expect(await listing(owner, asked)).toBe(
+        `${LEDGER_ERRORS.REPORT_INVALID} ${reason}`,
+      );
+    }
   });
 });

@@ -4,6 +4,7 @@ import {
   byTotalKey,
   canonical,
   type AccountBalance,
+  type JournalSummary,
   type LedgerRepository,
   type LedgerUnitOfWork,
   type StoredException,
@@ -34,7 +35,22 @@ import {
   type TenantTable,
 } from '@hk/platform/db';
 import { Decimal, DomainError } from '@hk/platform/universal';
-import { and, asc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  lt,
+  lte,
+  notExists,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { LedgerTables } from './schema';
 
 /**
@@ -669,6 +685,87 @@ export class PgLedgerRepository implements LedgerRepository {
           : eq(lines.branchId, filter.branchId),
       ),
     );
+  }
+
+  async listJournals(
+    filter: Parameters<LedgerRepository['listJournals']>[0],
+  ): Promise<JournalSummary[]> {
+    const lines = this.lines.it;
+    const journals = this.journals.it;
+    const { after, branchId, journalType, withinBranches } = filter;
+    /** The journal's lines that also meet a condition. */
+    const linesWhere = (condition: SQL | undefined) =>
+      this.lines.tx
+        .select({ found: sql`1` })
+        .from(lines)
+        .where(
+          this.lines.where(and(eq(lines.journalId, journals.id), condition)),
+        );
+    const rows = await this.journals.tx
+      .select()
+      .from(journals)
+      .where(
+        this.journals.where(
+          and(
+            gte(journals.postingDate, filter.from),
+            lte(journals.postingDate, filter.to),
+            journalType === undefined
+              ? undefined
+              : eq(journals.journalType, journalType),
+            branchId === undefined
+              ? undefined
+              : exists(linesWhere(eq(lines.branchId, branchId))),
+            withinBranches === undefined
+              ? undefined
+              : notExists(
+                  linesWhere(notInArray(lines.branchId, [...withinBranches])),
+                ),
+            after === undefined
+              ? undefined
+              : or(
+                  lt(journals.postingDate, after.postingDate),
+                  and(
+                    eq(journals.postingDate, after.postingDate),
+                    lt(journals.id, after.id),
+                  ),
+                ),
+          ),
+        ),
+      )
+      .orderBy(desc(journals.postingDate), desc(journals.id))
+      .limit(filter.limit);
+    if (rows.length === 0) return [];
+    const totals = await this.lines.tx
+      .select({
+        journalId: lines.journalId,
+        total: sql<string>`sum(${lines.debit})`,
+      })
+      .from(lines)
+      .where(
+        this.lines.where(
+          inArray(
+            lines.journalId,
+            rows.map((row) => row.id),
+          ),
+        ),
+      )
+      .groupBy(lines.journalId);
+    const totalOf = new Map(totals.map((row) => [row.journalId, row.total]));
+    return rows.map((row) => ({
+      id: row.id,
+      number: row.number,
+      journalType: row.journalType as JournalType,
+      postingDate: row.postingDate,
+      documentDate: row.documentDate,
+      source: {
+        product: row.sourceProduct,
+        documentType: row.sourceDocumentType,
+        documentId: row.sourceDocumentId,
+      },
+      currency: row.currency,
+      total: canonical(totalOf.get(row.id) ?? '0'),
+      ...(row.reversalOf === null ? {} : { reversalOf: row.reversalOf }),
+    }));
   }
 
   async listLines(filter: {

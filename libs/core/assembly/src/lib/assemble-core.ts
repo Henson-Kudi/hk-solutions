@@ -102,8 +102,10 @@ import {
   createAccountLedger,
   createLedger,
   createLedgerAudit,
+  createLedgerReports,
   createOpeningBalances,
   createPackLedgerProfiles,
+  type LedgerReportsService,
   type LedgerService,
   type OpeningBalancesService,
 } from '@hk/core/ledger/application';
@@ -251,6 +253,8 @@ export interface Core {
   ledger: LedgerService;
   /** What the accounts held on the first day the books were kept here. */
   openingBalances: OpeningBalancesService;
+  /** What the books add up to. */
+  reports: LedgerReportsService;
   entitlements: EntitlementsService;
   billing: BillingService;
   charging: ChargingService;
@@ -658,6 +662,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   };
   const ledger = createLedger(ledgerParts);
   const openingBalances = createOpeningBalances(ledgerParts);
+  const reports = createLedgerReports(ledgerParts);
 
   // Billing, with entitlements behind its ports (assemble-billing.ts).
   const { billing, charging, changes, usage, parts } = assembleBilling({
@@ -707,6 +712,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     chart,
     ledger,
     openingBalances,
+    reports,
     entitlements,
     billing,
     charging,

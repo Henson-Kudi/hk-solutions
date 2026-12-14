@@ -2,17 +2,23 @@ import { randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
   CORE_LEDGER_ROUTES,
+  CORE_REPORT_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
+  balanceSheetView,
   exceptionRetried,
   fiscalYearOpened,
+  generalLedgerView,
+  journalPage,
   journalView,
   openingBalancesPosted,
   openingBalancesView,
   periodList,
   postingExceptionList,
+  profitAndLossView,
   signedUp,
+  trialBalanceView,
   type JournalView,
   type PeriodView,
 } from '@hk/contracts/core-api';
@@ -38,6 +44,7 @@ const describeWithPostgres = adminUrl ? describe : describe.skip;
 
 const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
 const ROUTES = CORE_LEDGER_ROUTES;
+const REPORTS = CORE_REPORT_ROUTES;
 const REOPEN = 'core.periods.reopen';
 const ALL = [
   'accounts:view',
@@ -49,6 +56,7 @@ const ALL = [
   'periods:soft_close',
   'periods:close',
   'periods:reopen',
+  'reports:view',
 ];
 
 interface Person {
@@ -615,5 +623,184 @@ describeWithPostgres('the books', () => {
       }),
     ]);
     expect(JSON.stringify(rows)).not.toContain('987654');
+  });
+
+  /** "/route?from=..." */
+  const asking = (route: string, query: Record<string, string>) =>
+    `${route}?${new URLSearchParams(query)}`;
+  const first = () => ({
+    from: periods[0]?.startDate ?? '',
+    to: periods[0]?.endDate ?? '',
+  });
+
+  it('lists journals the latest first, a page at a time', async () => {
+    const posted = [
+      await post(capital('1000')),
+      await post(capital('2000')),
+      await post({ ...capital('3000'), postingDate: first().to }),
+    ];
+    const read = async (query: object) => {
+      const answer = await send(
+        'get',
+        asking(ROUTES.journals, { ...first(), ...query }),
+      );
+      expect(answer.status).toBe(200);
+      return journalPage.parse(answer.body);
+    };
+    const page = await read({ limit: '2' });
+    expect(page.journals.map(({ total }) => total)).toEqual(['3000', '2000']);
+    // One posted in between comes first, and moves nothing.
+    await post({ ...capital('4000'), postingDate: first().to });
+    const next = await read({ limit: '2', after: page.next ?? '' });
+    expect(next).toEqual({
+      journals: [
+        expect.objectContaining({
+          id: posted[0]?.id,
+          number: posted[0]?.number,
+          total: '1000',
+          reversalOf: null,
+        }),
+      ],
+      next: null,
+    });
+    expect((await read({ journalType: 'SALES' })).journals).toEqual([]);
+
+    const wrong = await send(
+      'get',
+      asking(ROUTES.journals, { from: first().to, to: first().from }),
+    );
+    expect(wrong.status).toBe(400);
+    expect((await send('get', ROUTES.journals)).status).toBe(400);
+  });
+
+  it('gives the reports on what was posted', async () => {
+    await post(capital('250000'));
+    // Some of it is spent on rent.
+    await post({
+      ...capital('0'),
+      postingDate: first().to,
+      lines: [line('622', '40000', '0'), line('571', '0', '40000')],
+    });
+    const get = async (route: string, query: Record<string, string>) => {
+      const answer = await send('get', asking(route, query));
+      if (answer.status !== 200) throw new Error(JSON.stringify(answer.body));
+      return answer.body;
+    };
+
+    const trial = trialBalanceView.parse(
+      await get(REPORTS.trialBalance, first()),
+    );
+    expect(trial).toMatchObject({ balanced: true, currency: 'XAF' });
+    expect(trial.rows.find(({ code }) => code === '571')).toMatchObject({
+      movement: { debit: '250000', credit: '40000' },
+      closing: { debit: '210000', credit: '0' },
+    });
+    expect(
+      profitAndLossView.parse(await get(REPORTS.profitAndLoss, first())),
+    ).toMatchObject({ expenses: { total: '40000' }, result: '-40000' });
+    expect(
+      balanceSheetView.parse(
+        await get(REPORTS.balanceSheet, { asOf: first().to }),
+      ),
+    ).toMatchObject({
+      totalAssets: '210000',
+      totalLiabilitiesAndEquity: '210000',
+      resultNotClosed: '-40000',
+      balanced: true,
+    });
+    expect(
+      generalLedgerView
+        .parse(await get(REPORTS.generalLedger, first()))
+        .accounts.map(({ code }) => code),
+    ).toEqual(['101', '571', '622']);
+    const statement = generalLedgerView.parse(
+      await get(REPORTS.accountStatement, {
+        accountId: account('571'),
+        from: first().to,
+        to: first().to,
+      }),
+    );
+    expect(statement.accounts).toEqual([
+      expect.objectContaining({
+        code: '571',
+        opening: '250000',
+        entries: [expect.objectContaining({ credit: '40000' })],
+        closing: '210000',
+      }),
+    ]);
+  });
+
+  it('refuses a report over part of a period, and lines over more than a year', async () => {
+    const partly = await send(
+      'get',
+      asking(REPORTS.trialBalance, { ...first(), to: first().from }),
+    );
+    expect(partly.status).toBe(422);
+    expect(partly.body.code).toBe(LEDGER_ERRORS.REPORT_INVALID);
+    const long = { from: '2025-01-01', to: '2026-12-31' };
+    expect(
+      (await send('get', asking(REPORTS.generalLedger, long))).status,
+    ).toBe(400);
+  });
+
+  it('keeps the list and the reports to who may see them, and to their branch', async () => {
+    const other = await server.parts.core.locations.createBranch({
+      ...acting(),
+      name: 'Bonaberi',
+      code: 'BONA',
+    });
+    const there = await post({
+      ...capital('0'),
+      lines: [
+        line('571', '7000', '0', '7000', other.id),
+        line('101', '0', '7000', '-7000', other.id),
+      ],
+    });
+    const here = await post(capital('1000'));
+    const who = await member('accountant', [main]);
+
+    const listed = await send(
+      'get',
+      asking(ROUTES.journals, first()),
+      undefined,
+      { who },
+    );
+    expect(journalPage.parse(listed.body).journals.map(({ id }) => id)).toEqual(
+      [here.id],
+    );
+    expect(JSON.stringify(listed.body)).not.toContain(there.id);
+
+    const trial = (query: object, options: object) =>
+      send(
+        'get',
+        asking(REPORTS.trialBalance, { ...first(), ...query }),
+        undefined,
+        options,
+      );
+    expect((await trial({}, { who })).status).toBe(403);
+    expect((await trial({ branchId: other.id }, { who })).status).toBe(403);
+    const own = await trial({ branchId: main }, { who });
+    expect(trialBalanceView.parse(own.body).totals.movement.debit).toBe('1000');
+
+    const cashier = await member('cashier');
+    for (const route of [
+      asking(ROUTES.journals, first()),
+      asking(REPORTS.trialBalance, first()),
+      asking(REPORTS.profitAndLoss, first()),
+      asking(REPORTS.balanceSheet, { asOf: first().to }),
+      asking(REPORTS.generalLedger, first()),
+      asking(REPORTS.accountStatement, {
+        ...first(),
+        accountId: account('571'),
+      }),
+    ]) {
+      const needed = route.startsWith(ROUTES.journals)
+        ? 'journals:view'
+        : 'reports:view';
+      const permissions = ALL.filter((permission) => permission !== needed);
+      for (const options of [{ who: cashier }, { permissions }]) {
+        expect((await send('get', route, undefined, options)).status).toBe(403);
+      }
+    }
   });
 });

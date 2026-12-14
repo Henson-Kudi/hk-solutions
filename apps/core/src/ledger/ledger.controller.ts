@@ -2,7 +2,9 @@ import {
   CORE_LEDGER_ROUTES,
   exceptionRetried,
   fiscalYearOpened,
+  journalPage,
   journalView,
+  listJournalsQuery,
   openFiscalYearRequest,
   openingBalancesPosted,
   openingBalancesView,
@@ -15,7 +17,9 @@ import {
   reverseJournalRequest,
   type ExceptionRetried,
   type FiscalYearOpened,
+  type JournalPage,
   type JournalView,
+  type ListJournalsQuery,
   type OpenFiscalYearRequest,
   type OpeningBalancesPosted,
   type OpeningBalancesView,
@@ -48,6 +52,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { CORE } from '../app/tokens';
@@ -98,6 +103,28 @@ export class LedgerController {
       journal: body,
     });
     return journalOf(journal);
+  }
+
+  @Get(CORE_LEDGER_ROUTES.journals)
+  @RequirePermission('journals:view')
+  async journals(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Query(new ZodValidationPipe(listJournalsQuery)) query: ListJournalsQuery,
+  ): Promise<JournalPage> {
+    const { after, ...asked } = query;
+    const [postingDate = '', id = ''] = after?.split('_') ?? [];
+    const { journals, next } = await this.core.ledger.listJournals({
+      ...(await inBusiness(this.core, user)),
+      ...asked,
+      ...(after === undefined ? {} : { after: { postingDate, id } }),
+    });
+    return journalPage.parse({
+      journals: journals.map((journal) => ({
+        ...journal,
+        reversalOf: journal.reversalOf ?? null,
+      })),
+      next: next && `${next.postingDate}_${next.id}`,
+    });
   }
 
   @Get(CORE_LEDGER_ROUTES.journal)

@@ -83,6 +83,27 @@ export interface StoredException {
   attempts: number;
 }
 
+/** A journal as a list shows it: without its lines. */
+export interface JournalSummary {
+  id: string;
+  number: string;
+  journalType: JournalType;
+  postingDate: string;
+  documentDate: string;
+  source: { product: string; documentType: string; documentId: string };
+  /** The currency of the document. */
+  currency: string;
+  /** The sum of its debits, in the currency of the books. */
+  total: string;
+  reversalOf?: string;
+}
+
+/** Where a page of journals ended: the last journal on it. */
+export interface JournalPosition {
+  postingDate: string;
+  id: string;
+}
+
 /**
  * The ledger of the current business. Every implementation passes
  * ledgerRepositoryConformance. Calls run inside LedgerUnitOfWork.tenant.
@@ -133,6 +154,23 @@ export interface LedgerRepository {
    */
   insertJournal(journal: JournalEntry): Promise<void>;
   findJournal(journalId: string): Promise<JournalEntry | null>;
+  /**
+   * Journals posted from one date to another, both included: the latest
+   * first, by posting date, then id.
+   *
+   * - `branchId` keeps those with a line of that branch.
+   * - `withinBranches` keeps those whose every line is of one of these.
+   * - `after` starts after that place in the order.
+   */
+  listJournals(filter: {
+    from: string;
+    to: string;
+    limit: number;
+    journalType?: JournalType;
+    branchId?: string;
+    withinBranches?: readonly string[];
+    after?: JournalPosition;
+  }): Promise<JournalSummary[]>;
   /** The journal that reverses this one, or null. */
   findReversalOf(journalId: string): Promise<string | null>;
   /** Whether a journal line has ever been posted to the account. */

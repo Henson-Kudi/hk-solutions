@@ -13,6 +13,7 @@ import {
   CORE_MEMBER_ROUTES,
   CORE_LEDGER_ROUTES,
   CORE_ME_ROUTES,
+  CORE_REPORT_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
@@ -802,6 +803,14 @@ describe('the Compose stack (plan row 3.11)', () => {
       id,
     );
     expect(await opening.json()).toEqual({ opening: null });
+    const today = new Date().toISOString().slice(0, 10);
+    const lines = await send(
+      'GET',
+      `${CORE_REPORT_ROUTES.generalLedger}?from=${today}&to=${today}`,
+      undefined,
+      id,
+    );
+    expect(await lines.json()).toMatchObject({ from: today, accounts: [] });
     expect(
       (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,
     ).toBe(403);
