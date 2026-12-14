@@ -564,6 +564,13 @@ describeWithPostgres("core's server and its schema", () => {
 
       await stopping.app.close();
 
+      // The pool says it is closed when it has asked its connections to end.
+      // PostgreSQL lists them a few milliseconds more. One that core left
+      // open would still be there after five seconds.
+      const deadline = Date.now() + 5_000;
+      while ((await connections()) > 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       expect(await connections()).toBe(0);
     } finally {
       await stopping.schema.drop();
