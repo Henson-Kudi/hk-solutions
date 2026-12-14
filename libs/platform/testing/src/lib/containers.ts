@@ -152,10 +152,10 @@ export const objectStoreAvailable = (): boolean =>
 
 /**
  * Gotenberg: Chromium behind an HTTP API, turning HTML into PDF. Pinned by
- * digest (8.40.0) so every run uses the same browser.
+ * digest (9.12.0) so every run uses the same browser.
  */
 export const GOTENBERG_IMAGE =
-  'gotenberg/gotenberg@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996';
+  'gotenberg/gotenberg@sha256:656d0a5d892ae228756cbbcddb7d17065ced9d2de7d030c91f72bcb77bb73fcf';
 const GOTENBERG_PORT = 3000;
 
 /**
