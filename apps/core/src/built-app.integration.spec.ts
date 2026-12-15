@@ -327,6 +327,8 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       running.child.kill('SIGTERM');
 
       expect(await running.ended).toBe(0);
+      // PostgreSQL lists a connection for a moment after its client has gone.
+      await waitFor(async () => (await connections()) === 0, 5_000);
       expect(await connections()).toBe(0);
     },
     60_000,

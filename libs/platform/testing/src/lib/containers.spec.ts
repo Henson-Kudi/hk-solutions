@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Client } from 'pg';
 import {
   GOTENBERG_COMMAND,
@@ -5,6 +7,7 @@ import {
   acquireMailpit,
   mailpitAvailable,
   GOTENBERG_IMAGE,
+  S3_IMAGE,
   acquireGotenberg,
   acquireObjectStore,
   gotenbergAvailable,
@@ -30,6 +33,22 @@ describe('test setup', () => {
     if (process.env['CI']) {
       expect(containersEnabled()).toBe(true);
     }
+  });
+});
+
+// Dependabot updates the images of deploy/compose and cannot see ours.
+describe('the images the tests start', () => {
+  const compose = readFileSync(
+    join(__dirname, '../../../../../deploy/compose/docker-compose.yml'),
+    'utf8',
+  );
+
+  it.each([
+    ['the object store', S3_IMAGE],
+    ['Gotenberg', GOTENBERG_IMAGE],
+    ['Mailpit', MAILPIT_IMAGE],
+  ])('are those of the Compose stack: %s', (_name, image) => {
+    expect(compose.split(/\s+/)).toContain(image);
   });
 });
 
