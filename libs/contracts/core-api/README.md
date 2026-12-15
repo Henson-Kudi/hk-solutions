@@ -131,6 +131,14 @@ statement, for the business or for one `branchId`. The first three are over whol
 two give every line between any two days, up to a year. `GET /ledger/journals` lists journals, the
 latest first; `next` of a page is `after` of the one that follows.
 
+## Contacts (ADR 0107)
+
+Under `/contacts`: customers, suppliers and employees, any of them together. A contact is added
+under an id the app makes, so that sending it twice adds one; an edit sends only the fields it
+changes, with the time it was made (`occurredAt`), and each field keeps its latest edit. Without
+`contacts:kyc` a contact comes without its identity document, and `kycHidden` says so. Looking for
+duplicates is a POST, never a refusal. The list's `next` is the `after` of the following page.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`
