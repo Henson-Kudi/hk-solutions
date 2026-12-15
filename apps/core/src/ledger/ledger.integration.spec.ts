@@ -481,7 +481,7 @@ describeWithPostgres('the books', () => {
         currency: 'XAF',
         exchangeRate: '1',
         branchId: main,
-        lines: [{ kind: 'line.unknown', amount: '7777' }],
+        lines: [{ kind: 'line.unknown', amount: '7777.77' }],
       },
     });
     const answer = await send('get', ROUTES.exceptions);
@@ -491,7 +491,8 @@ describeWithPostgres('the books', () => {
       reason: 'rule_missing',
       attempts: 1,
     });
-    expect(JSON.stringify(answer.body)).not.toContain('7777');
+    // A full stop is in no id or date: only the amount could bring it.
+    expect(JSON.stringify(answer.body)).not.toContain('7777.77');
 
     const route = at(ROUTES.retryException, found?.id ?? '');
     const retried = await send('post', route);
