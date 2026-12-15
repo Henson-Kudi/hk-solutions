@@ -101,6 +101,7 @@ import {
 import {
   createAccountLedger,
   createLedger,
+  createContactLedger,
   createLedgerAudit,
   createLedgerReports,
   createOpeningBalances,
@@ -109,6 +110,21 @@ import {
   type LedgerService,
   type OpeningBalancesService,
 } from '@hk/core/ledger/application';
+import {
+  createContacts,
+  type ContactsService,
+} from '@hk/core/contacts/application';
+import {
+  createPgContactsUnitOfWork,
+  PgContactRepository,
+} from '@hk/core/contacts/infra-pg';
+import {
+  createChartContacts,
+  createContactCollectives,
+  createContactsAudit,
+  createNoContactUsage,
+  createPackContactProfiles,
+} from './assemble-contacts';
 import {
   PgLedgerRepository,
   createPgLedgerUnitOfWork,
@@ -255,6 +271,8 @@ export interface Core {
   openingBalances: OpeningBalancesService;
   /** What the books add up to. */
   reports: LedgerReportsService;
+  /** Customers, suppliers and the others the business deals with. */
+  contacts: ContactsService;
   entitlements: EntitlementsService;
   billing: BillingService;
   charging: ChargingService;
@@ -650,7 +668,10 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     audit: createAccountsAudit(businessTrail),
   });
+  // Contacts (ADR 0033): the collective accounts they choose are the ledger's too.
+  const contactRows = new PgContactRepository(tables, newId);
   const ledgerParts = {
+    collectives: createContactCollectives(contactRows),
     ledger: ledgerRows,
     chart: chartReader,
     profiles: ledgerProfiles,
@@ -663,6 +684,23 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   const ledger = createLedger(ledgerParts);
   const openingBalances = createOpeningBalances(ledgerParts);
   const reports = createLedgerReports(ledgerParts);
+  const contacts = createContacts({
+    contacts: contactRows,
+    profiles: createPackContactProfiles({ business, packs }),
+    chart: createChartContacts(chartReader),
+    usage: createNoContactUsage(),
+    gate,
+    unitOfWork: createPgContactsUnitOfWork(database),
+    numbering: 'assign',
+    audit: createContactsAudit(businessTrail),
+    ledger: createContactLedger({
+      ledger: ledgerRows,
+      chart: chartReader,
+      profiles: ledgerProfiles,
+      newId,
+      today,
+    }),
+  });
 
   // Billing, with entitlements behind its ports (assemble-billing.ts).
   const { billing, charging, changes, usage, parts } = assembleBilling({
@@ -713,6 +751,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     ledger,
     openingBalances,
     reports,
+    contacts,
     entitlements,
     billing,
     charging,

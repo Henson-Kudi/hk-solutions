@@ -14,6 +14,7 @@ import {
   CORE_LEDGER_ROUTES,
   CORE_ME_ROUTES,
   CORE_REPORT_ROUTES,
+  CORE_CONTACT_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
@@ -811,6 +812,24 @@ describe('the Compose stack (plan row 3.11)', () => {
       id,
     );
     expect(await lines.json()).toMatchObject({ from: today, accounts: [] });
+    // A customer, numbered under the collective account (ADR 0107).
+    const contactId = randomUUID();
+    const customer = await send(
+      'POST',
+      CORE_CONTACT_ROUTES.contacts,
+      {
+        contactId,
+        fields: { kind: 'person', name: 'Bea Example', roles: ['customer'] },
+      },
+      id,
+    );
+    expect(customer.status).toBe(201);
+    expect(await customer.json()).toMatchObject({
+      id: contactId,
+      accounts: [
+        { role: 'customer', number: expect.stringMatching(/-00001$/) },
+      ],
+    });
     expect(
       (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,
     ).toBe(403);
