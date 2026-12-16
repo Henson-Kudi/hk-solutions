@@ -204,6 +204,17 @@ describe('audit log', () => {
       expect(await sequences({ afterSequence: 7 })).toEqual([]);
     });
 
+    it('goes newest first when asked, and stops before a sequence', async () => {
+      await fill(7);
+      const sequences = async (query?: Parameters<AuditLog['list']>[1]) =>
+        (await log.list(scopeA, query)).map((event) => event.sequence);
+      expect(await sequences({ order: 'desc', limit: 3 })).toEqual([7, 6, 5]);
+      expect(
+        await sequences({ order: 'desc', beforeSequence: 5, limit: 3 }),
+      ).toEqual([4, 3, 2]);
+      expect(await sequences({ beforeSequence: 3 })).toEqual([1, 2]);
+    });
+
     it('shows a business only its own events', async () => {
       await fill(3, scopeA);
       expect(await log.list(scopeB)).toEqual([]);
@@ -214,6 +225,9 @@ describe('audit log', () => {
       [{ limit: 501 }],
       [{ limit: 1.5 }],
       [{ afterSequence: -1 }],
+      [{ beforeSequence: 0 }],
+      [{ beforeSequence: 2.5 }],
+      [{ order: 'sideways' as 'asc' }],
     ])('refuses %j', async (query) => {
       expect(await codeOfRejection(() => log.list(scopeA, query))).toBe(
         AUDIT_ERRORS.EVENT_INVALID,
@@ -445,6 +459,7 @@ describe('the conformance suite notices a store that', () => {
     }));
     expect(failed).toEqual([
       'read returns events after a sequence, up to a limit',
+      'read goes newest first when asked, and stops before a sequence',
     ]);
   });
 
@@ -454,6 +469,26 @@ describe('the conformance suite notices a store that', () => {
     }));
     expect(failed).toEqual([
       'read returns events after a sequence, up to a limit',
+      'read goes newest first when asked, and stops before a sequence',
+    ]);
+  });
+
+  it('ignores where to stop', async () => {
+    const failed = await run((inner) => ({
+      read: (scope, query) =>
+        inner.read(scope, { ...query, beforeSequence: null }),
+    }));
+    expect(failed).toEqual([
+      'read goes newest first when asked, and stops before a sequence',
+    ]);
+  });
+
+  it('ignores the order asked for', async () => {
+    const failed = await run((inner) => ({
+      read: (scope, query) => inner.read(scope, { ...query, order: 'asc' }),
+    }));
+    expect(failed).toEqual([
+      'read goes newest first when asked, and stops before a sequence',
     ]);
   });
 

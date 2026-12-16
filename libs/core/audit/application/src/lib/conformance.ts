@@ -202,6 +202,67 @@ export const auditStoreConformance: readonly Case[] = [
     },
   },
   {
+    name: 'read goes newest first when asked, and stops before a sequence',
+    run: async (subject) => {
+      const { scopeA, scopeB, store } = subject;
+      for (let n = 1; n <= 7; n += 1) {
+        await add(subject, scopeA, newEvent(n));
+      }
+      await add(subject, scopeB, newEvent(50));
+      const read = (query: {
+        afterSequence: number;
+        beforeSequence?: number | null;
+        limit: number;
+        order?: 'asc' | 'desc';
+      }) =>
+        subject.within(scopeA, async () =>
+          (await store.read(scopeA, query)).map((event) => event.sequence),
+        );
+      const newest = { afterSequence: 0, limit: 3, order: 'desc' } as const;
+      expectEqual(await read(newest), [7, 6, 5], 'the newest page');
+      expectEqual(
+        await read({ ...newest, beforeSequence: 5 }),
+        [4, 3, 2],
+        'the page before it',
+      );
+      expectEqual(
+        await read({ ...newest, beforeSequence: 2 }),
+        [1],
+        'the oldest page',
+      );
+      expectEqual(
+        await read({ ...newest, beforeSequence: 1 }),
+        [],
+        'before the first',
+      );
+      expectEqual(
+        await read({ ...newest, beforeSequence: null }),
+        [7, 6, 5],
+        'no bound is the end of the chain',
+      );
+      expectEqual(
+        await read({ afterSequence: 2, beforeSequence: 6, limit: 10 }),
+        [3, 4, 5],
+        'both bounds, oldest first',
+      );
+      expectEqual(
+        await read({
+          afterSequence: 2,
+          beforeSequence: 6,
+          limit: 10,
+          order: 'desc',
+        }),
+        [5, 4, 3],
+        'both bounds, newest first',
+      );
+      expectEqual(
+        await read({ afterSequence: 0, limit: 10, order: 'asc' }),
+        [1, 2, 3, 4, 5, 6, 7],
+        'asc is oldest first',
+      );
+    },
+  },
+  {
     name: 'each business has its own chain, and sees only its own events',
     run: async (subject) => {
       const { scopeA, scopeB } = subject;

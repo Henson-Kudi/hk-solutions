@@ -82,6 +82,7 @@ describe('productOf and permissionsOf', () => {
       'accounts:archive',
       'accounts:opening_balances',
       'reports:view',
+      'audit:view',
       'contacts:view',
       'contacts:create',
       'contacts:update',

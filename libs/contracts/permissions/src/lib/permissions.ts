@@ -47,6 +47,11 @@ export const RESOURCES = {
    */
   reports: { product: CORE, actions: ['view'] },
   /**
+   * The business's audit trail: who changed what, and when (ADR 0108).
+   * Core's, as the trail records every product's changes.
+   */
+  audit: { product: CORE, actions: ['view'] },
+  /**
    * The business's customers, suppliers and other contacts. `kyc` is seeing
    * and changing a person's identity document; `configure` is how their
    * accounts are numbered and which collective account each sits under;

@@ -174,11 +174,12 @@ describe('system roles', () => {
     expect(permissions.every((item) => item.endsWith(':view'))).toBe(true);
   });
 
-  it('limits the external accountant to the books and exports', () => {
+  it('limits the external accountant to the books, exports and the audit trail', () => {
     const permissions = defaultPermissionsOf('external_accountant');
     const resources = new Set(permissions.map((item) => item.split(':')[0]));
     expect([...resources].sort()).toEqual([
       'accounts',
+      'audit',
       'contacts',
       'invoices',
       'journals',

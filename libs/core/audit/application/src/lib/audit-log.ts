@@ -53,8 +53,12 @@ export interface VerifyAuditOptions {
 export interface ListAuditQuery {
   /** Return events after this sequence. 0 starts from the beginning. */
   afterSequence?: number;
+  /** Return events before this sequence. Left out: up to the end. */
+  beforeSequence?: number | null;
   /** At most this many, 1 to 500. Defaults to 100. */
   limit?: number;
+  /** 'asc', the default, is oldest first; 'desc' is newest first. */
+  order?: 'asc' | 'desc';
 }
 
 export interface AuditLogOptions {
@@ -137,8 +141,16 @@ export const createAuditLog = (options: AuditLogOptions): AuditLog => {
   const list = (
     scope: AuditScope,
     query: ListAuditQuery = {},
-  ): Promise<AuditEvent[]> =>
-    store.read(scope, {
+  ): Promise<AuditEvent[]> => {
+    const order = query.order ?? 'asc';
+    if (order !== 'asc' && order !== 'desc') {
+      throw new DomainError(
+        AUDIT_ERRORS.EVENT_INVALID,
+        'order must be asc or desc.',
+      );
+    }
+    const before = query.beforeSequence ?? null;
+    return store.read(scope, {
       afterSequence: wholeNumber(
         query.afterSequence,
         0,
@@ -146,8 +158,20 @@ export const createAuditLog = (options: AuditLogOptions): AuditLog => {
         Number.MAX_SAFE_INTEGER,
         'afterSequence',
       ),
+      beforeSequence:
+        before === null
+          ? null
+          : wholeNumber(
+              before,
+              1,
+              1,
+              Number.MAX_SAFE_INTEGER,
+              'beforeSequence',
+            ),
       limit: wholeNumber(query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT, 'limit'),
+      order,
     });
+  };
 
   const verify = async (
     scope: AuditScope,

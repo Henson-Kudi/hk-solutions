@@ -1,5 +1,5 @@
 import type { AuditEvent, AuditScope, ChainHead } from '@hk/core/audit/domain';
-import type { AuditStore } from './ports';
+import type { AuditReadQuery, AuditStore } from './ports';
 
 /**
  * An audit store that keeps events in memory. For tests and local tools.
@@ -42,13 +42,15 @@ export class InMemoryAuditStore implements AuditStore {
     return stored;
   }
 
-  async read(
-    scope: AuditScope,
-    query: { afterSequence: number; limit: number },
-  ): Promise<AuditEvent[]> {
-    return this.chain(scope)
-      .filter((event) => event.sequence > query.afterSequence)
-      .slice(0, query.limit);
+  async read(scope: AuditScope, query: AuditReadQuery): Promise<AuditEvent[]> {
+    const before = query.beforeSequence ?? null;
+    const found = this.chain(scope).filter(
+      (event) =>
+        event.sequence > query.afterSequence &&
+        (before === null || event.sequence < before),
+    );
+    if (query.order === 'desc') found.reverse();
+    return found.slice(0, query.limit);
   }
 
   /**

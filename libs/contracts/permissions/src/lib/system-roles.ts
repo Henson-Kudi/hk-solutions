@@ -137,6 +137,13 @@ const GRANTS: {
     viewer: ['view'],
     external_accountant: ['view'],
   },
+  // Who changed what is for whoever answers for the business and its books,
+  // and for the auditors they bring in (ADR 0108).
+  audit: {
+    manager: ['view'],
+    accountant: ['view'],
+    external_accountant: ['view'],
+  },
   invoices: {
     manager: 'all',
     accountant: ['view', 'export'],

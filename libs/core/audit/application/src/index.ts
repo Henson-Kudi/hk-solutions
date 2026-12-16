@@ -1,4 +1,5 @@
 export * from './lib/audit-log';
+export * from './lib/audit-trails';
 export * from './lib/chain-check';
 export * from './lib/chain-check-conformance';
 export * from './lib/conformance';
