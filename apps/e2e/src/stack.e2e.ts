@@ -16,6 +16,7 @@ import {
   CORE_REPORT_ROUTES,
   CORE_CONTACT_ROUTES,
   CORE_CATALOG_ROUTES,
+  CORE_DOCUMENTS_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
@@ -890,6 +891,47 @@ describe('the Compose stack (plan row 3.11)', () => {
       packaging: null,
       variant: null,
     });
+    // Its documents' style, then a sample in it: a page, and a PDF from the
+    // stack's Gotenberg (ADR 0111).
+    expect(
+      (
+        await send(
+          'PUT',
+          CORE_DOCUMENTS_ROUTES.style,
+          {
+            version: 0,
+            style: {
+              accentColour: '#0F766E',
+              logoFileId: null,
+              footer: null,
+              paymentInstructions: null,
+              receiptPaper: '80mm',
+            },
+          },
+          id,
+        )
+      ).status,
+    ).toBe(200);
+    const page = await send(
+      'GET',
+      `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=invoice&locale=fr`,
+      undefined,
+      id,
+    );
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await page.text()).toContain('SPÉCIMEN');
+    const pdf = await send(
+      'GET',
+      `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=receipt&format=pdf`,
+      undefined,
+      id,
+    );
+    expect(pdf.headers.get('content-type')).toBe('application/pdf');
+    expect(
+      Buffer.from(await pdf.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+    ).toBe('%PDF-');
     expect(
       (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,
     ).toBe(403);

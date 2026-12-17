@@ -113,6 +113,17 @@ describe("core's configuration", () => {
     ).toBe(false);
   });
 
+  it('makes PDFs only where a Gotenberg is set, over HTTP', () => {
+    expect(readCoreConfig(complete).GOTENBERG_URL).toBeUndefined();
+    expect(
+      readCoreConfig({ ...complete, GOTENBERG_URL: 'http://gotenberg:3000' })
+        .GOTENBERG_URL,
+    ).toBe('http://gotenberg:3000');
+    expect(
+      keysOf({ ...complete, GOTENBERG_URL: 'ftp://gotenberg:3000' }),
+    ).toEqual(['GOTENBERG_URL']);
+  });
+
   it('needs who email is from when it sends email, and an SMTP URL, without repeating it', () => {
     expect(
       keysOf({

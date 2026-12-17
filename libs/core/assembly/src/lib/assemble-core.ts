@@ -144,6 +144,27 @@ import {
   createPackCatalogProfiles,
 } from './assemble-catalog';
 import {
+  createLayouts,
+  createNumbering,
+  type LayoutService,
+  type NumberingService,
+  type PdfRenderer,
+} from '@hk/core/documents/application';
+import {
+  createPgDocumentsUnitOfWork,
+  PgDocumentStyleRepository,
+  PgNumberingRepository,
+} from '@hk/core/documents/infra-pg';
+import { PgFileRecords } from '@hk/core/files/infra-pg';
+import {
+  createDocumentSettings,
+  createDocumentsAudit,
+  createNoPdfRenderer,
+  createPackLayoutProfiles,
+  createPackNumberingProfiles,
+  type DocumentSettings,
+} from './assemble-documents';
+import {
   PgLedgerRepository,
   createPgLedgerUnitOfWork,
 } from '@hk/core/ledger/infra-pg';
@@ -258,6 +279,11 @@ export interface AssembleCoreOptions {
   senders: MessengerOptions;
   /** HK's own billing settings, in whole days. */
   billingSettings: BillingSettings;
+  /**
+   * Makes PDFs (ADR 0043). Absent or null where core has no PDF service: a
+   * PDF asked for is then answered "not now" (ADR 0111).
+   */
+  pdfRenderer?: PdfRenderer | null;
 }
 
 export interface Core {
@@ -293,6 +319,12 @@ export interface Core {
   contacts: ContactsService;
   /** What the business sells and buys, and how it is organised. */
   catalog: CatalogService;
+  /** How documents are numbered and how they look (ADR 0111). */
+  documents: {
+    numbering: NumberingService;
+    layouts: LayoutService;
+    settings: DocumentSettings;
+  };
   /** Reading the audit trails: a business's, and a person's own. */
   audit: AuditTrailsService;
   entitlements: EntitlementsService;
@@ -735,6 +767,49 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
   });
 
+  // Documents (ADR 0040, ADR 0041, ADR 0111): numbering and style. Sharing
+  // and sending wait for the products' documents.
+  const documentsUnitOfWork = createPgDocumentsUnitOfWork(database);
+  const documentsAudit = createDocumentsAudit(businessTrail);
+  const numberingProfiles = createPackNumberingProfiles({
+    business,
+    packs,
+    branches,
+  });
+  const numbering = createNumbering({
+    numbering: new PgNumberingRepository(tables, newId),
+    profiles: numberingProfiles,
+    gate,
+    unitOfWork: documentsUnitOfWork,
+    newId,
+    audit: documentsAudit,
+  });
+  const layouts = createLayouts({
+    styles: new PgDocumentStyleRepository(tables, newId),
+    profiles: createPackLayoutProfiles({
+      business,
+      packs,
+      files: new PgFileRecords(tables.files),
+    }),
+    gate,
+    unitOfWork: documentsUnitOfWork,
+    audit: documentsAudit,
+  });
+  const documents = {
+    numbering,
+    layouts,
+    settings: createDocumentSettings({
+      numbering,
+      layouts,
+      renderer: options.pdfRenderer ?? createNoPdfRenderer(),
+      numberingProfiles,
+      unitOfWork: documentsUnitOfWork,
+      business,
+      packs,
+      today,
+    }),
+  };
+
   // Reading the trails (ADR 0108). Writing them is each service's own.
   const audit = createAuditTrails({
     business: businessTrail,
@@ -794,6 +869,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     reports,
     contacts,
     catalog,
+    documents,
     audit,
     entitlements,
     billing,

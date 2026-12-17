@@ -20,7 +20,11 @@ export type PaperSize = (typeof PAPER_SIZES)[number];
 export const RECEIPT_PAPERS = ['80mm', '58mm'] as const;
 export type ReceiptPaper = (typeof RECEIPT_PAPERS)[number];
 
-export type DocumentStatus = 'DRAFT' | 'ISSUED' | 'VOIDED';
+/**
+ * SAMPLE is a page made up to show a business how its documents look
+ * (ADR 0111): it is stamped, and is never a document of anyone's.
+ */
+export type DocumentStatus = 'DRAFT' | 'ISSUED' | 'VOIDED' | 'SAMPLE';
 
 export interface SellerBlock {
   name: string;

@@ -126,7 +126,11 @@ export const createSharing = (options: SharingOptions): SharingService => {
             'not-found',
           );
         }
-        if (found.content.status === 'DRAFT') {
+        // Neither a draft nor a sample is a document anyone may be sent.
+        if (
+          found.content.status === 'DRAFT' ||
+          found.content.status === 'SAMPLE'
+        ) {
           throw failure(
             DOCUMENT_ERRORS.NOT_SHAREABLE,
             'A draft is not shared.',
@@ -215,7 +219,13 @@ export const createSharing = (options: SharingOptions): SharingService => {
           link.documentId,
         );
         // A document that is gone, or back to a draft, is not shown.
-        if (!found || found.content.status === 'DRAFT') throw notFound();
+        if (
+          !found ||
+          found.content.status === 'DRAFT' ||
+          found.content.status === 'SAMPLE'
+        ) {
+          throw notFound();
+        }
         await shares.recordOpen(link.id, clock.now());
         return layouts.renderPage({
           scope,

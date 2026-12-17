@@ -115,6 +115,7 @@ these before proposing a change to how the repo is structured.
 | [0108](./0108-reading-the-audit-trails.md)                                  | Reading the audit trails over HTTP                                              | Accepted                           |
 | [0109](./0109-catalog-groundwork-over-http.md)                              | The catalog's groundwork over HTTP                                              | Accepted                           |
 | [0110](./0110-catalog-items-over-http.md)                                   | The catalog's items over HTTP                                                   | Accepted                           |
+| [0111](./0111-document-numbering-and-style-over-http.md)                    | Document numbering and style over HTTP                                          | Accepted                           |
 
 ## Adding one
 

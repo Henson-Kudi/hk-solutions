@@ -60,6 +60,8 @@ const html = await sharing.openShared({ token }); // public: no business, no sig
 
 - **A link works until it is revoked.** Each share makes a new link.
 - **Opening shows the document as it is now**, so a voided one is stamped.
+- **A draft or a sample is never shared.** A sample (status `SAMPLE`, stamped SAMPLE) is what
+  core's style preview shows a business (ADR 0111).
 - **Every failure answers `DOCUMENTS_SHARE_NOT_FOUND`**: unknown, malformed or revoked links, and
   documents that are gone or back to a draft.
 - **`document_share_tokens` is the one documents table outside row-level security.** It holds only

@@ -156,6 +156,11 @@ const schema = z
     /** Who email is from: "HK <no-reply@example.com>". Needed with SMTP_URL. */
     EMAIL_FROM: env.text().optional(),
     /**
+     * Where Gotenberg makes PDFs (ADR 0043, ADR 0111): "http://gotenberg:3000".
+     * Left out, core makes no PDF: one asked for is answered 503.
+     */
+    GOTENBERG_URL: env.url(['http:', 'https:']).optional(),
+    /**
      * The page an invited person opens (ADR 0084), such as
      * "https://app.example.com/invite". The invite's secret token follows
      * it after "#", which a browser never sends to a server. No default: a

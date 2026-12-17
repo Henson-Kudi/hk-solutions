@@ -41,6 +41,7 @@ import {
   CatalogItemsController,
   CatalogVariantsController,
 } from '../catalog/items.controller';
+import { DocumentsController } from '../documents/documents.controller';
 import { ContactsController } from '../contacts/contacts.controller';
 import { BillingController } from '../billing/billing.controller';
 import {
@@ -103,6 +104,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   CatalogAttributesController,
   CatalogItemsController,
   CatalogVariantsController,
+  DocumentsController,
   AuditController,
   MyAuditController,
 ];

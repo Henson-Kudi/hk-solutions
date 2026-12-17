@@ -391,6 +391,9 @@ describe('a document’s state', () => {
         ),
       ),
     ).toMatch(/^DRAFT /);
+    expect(
+      textOf(renderDocumentHtml({ ...INVOICE, status: 'SAMPLE' }, options())),
+    ).toMatch(/^SPÉCIMEN /);
     expect(renderDocumentHtml(INVOICE, options())).not.toContain(
       'class="stamp"',
     );
