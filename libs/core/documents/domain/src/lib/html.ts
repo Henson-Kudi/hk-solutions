@@ -228,7 +228,9 @@ export const renderDocumentHtml = (
       ? `<div class="stamp">${label('voided')}</div>`
       : content.status === 'DRAFT'
         ? `<div class="stamp">${label('draft')}</div>`
-        : '';
+        : content.status === 'SAMPLE'
+          ? `<div class="stamp">${label('sample')}</div>`
+          : '';
 
   const foot = [
     content.notes !== null

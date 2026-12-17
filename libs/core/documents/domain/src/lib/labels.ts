@@ -42,6 +42,11 @@ export const LABEL_KEYS = [
   'currency',
   'voided',
   'draft',
+  'sample',
+  'sampleNote',
+  'sampleCustomer',
+  'sampleGoods',
+  'sampleService',
 ] as const;
 
 export type LabelKey = (typeof LABEL_KEYS)[number];
@@ -81,6 +86,12 @@ const LABELS: Record<'en' | 'fr', Record<LabelKey, string>> = {
     currency: 'Currency',
     voided: 'VOIDED',
     draft: 'DRAFT',
+    sample: 'SAMPLE',
+    sampleNote:
+      'A sample of how your documents look. It is not an invoice or a receipt, and is worth nothing.',
+    sampleCustomer: 'A customer',
+    sampleGoods: 'Goods sold',
+    sampleService: 'A service',
   },
   fr: {
     'sales.invoice': 'Facture',
@@ -116,6 +127,12 @@ const LABELS: Record<'en' | 'fr', Record<LabelKey, string>> = {
     currency: 'Devise',
     voided: 'ANNULÉ',
     draft: 'BROUILLON',
+    sample: 'SPÉCIMEN',
+    sampleNote:
+      'Un exemple de la présentation de vos documents. Ce n’est ni une facture ni un reçu, et il n’a aucune valeur.',
+    sampleCustomer: 'Un client',
+    sampleGoods: 'Marchandises vendues',
+    sampleService: 'Une prestation',
   },
 };
 

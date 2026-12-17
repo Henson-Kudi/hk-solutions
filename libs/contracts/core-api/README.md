@@ -162,6 +162,16 @@ Prices are decimal strings with no more decimals than the business's currency ha
 proposed the pack's tax code for the business: one that charges VAT if it is liable, one that does
 not otherwise. Variants are previewed (a POST that changes nothing), then generated once.
 
+## Documents (ADR 0111)
+
+Under `/documents`: `GET /documents/series` gives the series the business set and the default of
+each document type; `PUT /documents/series/:documentType` sets one, business-wide (`branchId`
+null) or for a branch. `GET` and `PUT /documents/style` read and save the whole style (version 0 is
+HK's default). Reading needs `documents:view`, a change `documents:configure`; a change carries the
+`version` seen (409 when it has moved on). `GET /documents/style/preview?type=invoice|receipt`
+answers a sample stamped SAMPLE, as HTML, or as a PDF with `format=pdf` (503 when the PDF service
+is not there: try later).
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

@@ -184,6 +184,15 @@ describe('sharing a document', () => {
     expect(await errorOf(() => made.share(SHOP, id(0xd002)))).toBe(
       DOCUMENT_ERRORS.NOT_SHAREABLE,
     );
+    // Nor a sample (ADR 0111), were a product ever to give one.
+    made.source.set('sales.invoice', id(0xd004), {
+      content: content({ status: 'SAMPLE' }),
+      locale: 'fr',
+      logoSrc: null,
+    });
+    expect(await errorOf(() => made.share(SHOP, id(0xd004)))).toBe(
+      DOCUMENT_ERRORS.NOT_SHAREABLE,
+    );
     expect(await errorOf(() => made.share(SHOP, id(0xd003)))).toBe(
       DOCUMENT_ERRORS.DOCUMENT_NOT_FOUND,
     );
@@ -332,6 +341,14 @@ describe('opening a link', () => {
     }
     made.source.set('sales.invoice', INVOICE, {
       content: content({ status: 'DRAFT' }),
+      locale: 'fr',
+      logoSrc: null,
+    });
+    expect(await errorOf(() => made.sharing.openShared({ token }))).toBe(
+      DOCUMENT_ERRORS.SHARE_NOT_FOUND,
+    );
+    made.source.set('sales.invoice', INVOICE, {
+      content: content({ status: 'SAMPLE' }),
       locale: 'fr',
       logoSrc: null,
     });

@@ -12,6 +12,8 @@ import {
 } from '@hk/core/identity/infra-totp';
 import { createWebAuthnVerifier } from '@hk/core/identity/infra-webauthn';
 import { createSmtpEmailSender } from '@hk/core/comms/infra-smtp';
+import type { PdfRenderer } from '@hk/core/documents/application';
+import { createGotenbergPdfRenderer } from '@hk/core/documents/infra-gotenberg';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
@@ -86,6 +88,8 @@ export interface CoreSettings {
     chargeValidDays: number;
     expiryMarginHours: number;
   };
+  /** Makes PDFs, or null where core has no PDF service (ADR 0111). */
+  pdfRenderer: PdfRenderer | null;
 }
 
 export const settingsFrom = (
@@ -146,6 +150,11 @@ export const settingsFrom = (
     chargeValidDays: config.BILLING_CHARGE_VALID_DAYS,
     expiryMarginHours: config.BILLING_EXPIRY_MARGIN_HOURS,
   },
+  // PDFs from Gotenberg (ADR 0043) when it is set up; otherwise a PDF is
+  // answered "not now" (ADR 0111).
+  pdfRenderer: config.GOTENBERG_URL
+    ? createGotenbergPdfRenderer({ url: config.GOTENBERG_URL })
+    : null,
 });
 
 /** The public half of a private key: the key without its secret part. */
@@ -207,6 +216,7 @@ export const createCoreParts = (
     },
     senders: settings.senders,
     billingSettings: settings.billingSettings,
+    pdfRenderer: settings.pdfRenderer,
   });
 
   const health = new HealthRegistry({

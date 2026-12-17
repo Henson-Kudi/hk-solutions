@@ -8,6 +8,7 @@ import { INVITES_PREFIX } from './invites';
 import { AUDIT_EVENTS_PREFIX } from './audit';
 import { CATALOG_PREFIX } from './catalog';
 import { CONTACTS_PREFIX } from './contacts';
+import { DOCUMENTS_PREFIX } from './documents';
 import { LEDGER_PREFIX } from './ledger';
 import { BRANCHES_PREFIX, WAREHOUSES_PREFIX } from './locations';
 import { ME_PREFIX } from './me';
@@ -144,6 +145,8 @@ export const CORE_PUBLIC_ROUTES: readonly CorePublicRoute[] = [
   { prefix: CONTACTS_PREFIX, kind: 'business' },
   { prefix: AUDIT_EVENTS_PREFIX, kind: 'business' },
   { prefix: CATALOG_PREFIX, kind: 'business' },
+  // How its documents are numbered and look (ADR 0111).
+  { prefix: DOCUMENTS_PREFIX, kind: 'business' },
   // What it has of HK's products, and what it pays (ADR 0101).
   { prefix: ENTITLEMENTS_PREFIX, kind: 'business' },
   { prefix: BILLING_PREFIX, kind: 'business' },

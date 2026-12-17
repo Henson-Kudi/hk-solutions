@@ -118,6 +118,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      gotenberg:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://hk_core_app:${HK_PG_CORE_PASSWORD:-local-core}@postgres:5432/${HK_PG_DATABASE:-hk}
       IDENTITY_OTP_SECRET: ${HK_OTP_SECRET:-}
@@ -138,6 +140,8 @@ services:
       SMTP_URL: smtp://mailpit:1025
       SMTP_REQUIRE_TLS: 'false'
       EMAIL_FROM: HK <no-reply@hk.localhost>
+      # PDFs, such as the style preview's (ADR 0111).
+      GOTENBERG_URL: http://gotenberg:3000
       # Where an invited person would open their invite (ADR 0084). No app
       # serves it yet: read the token from the email in Mailpit.
       INVITE_LINK_BASE: http://hk.localhost/invite

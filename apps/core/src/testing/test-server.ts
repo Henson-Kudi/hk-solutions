@@ -19,6 +19,7 @@ import { createTestSchema, type TestSchema } from '@hk/platform/testing';
 import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { CoreAppModule, type CoreAppParts } from '../app/app.module';
+import { createGotenbergPdfRenderer } from '@hk/core/documents/infra-gotenberg';
 import { createCoreParts, type CoreSettings } from '../app/core-parts';
 import { setupCoreApp } from '../app/create-app';
 
@@ -141,6 +142,13 @@ export const startTestServer = async (
       chargeValidDays: 7,
       expiryMarginHours: 48,
     },
+    // The real Gotenberg when the tests have one (pnpm infra:up); otherwise
+    // PDFs answer 503, as on a server without one.
+    pdfRenderer: process.env['HK_TEST_GOTENBERG_URL']
+      ? createGotenbergPdfRenderer({
+          url: process.env['HK_TEST_GOTENBERG_URL'],
+        })
+      : null,
   };
   const parts = createCoreParts(
     options.settings ? options.settings(settings) : settings,

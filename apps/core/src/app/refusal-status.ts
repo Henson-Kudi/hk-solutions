@@ -1,3 +1,4 @@
+import { DOCUMENT_ERRORS } from '@hk/core/documents/domain';
 import { ENTITLEMENT_ERRORS } from '@hk/core/entitlements/domain';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import { AppError } from '@hk/platform/errors';
@@ -20,6 +21,9 @@ import { catchError, throwError, type Observable } from 'rxjs';
  *   password (ADR 0017). The gateway tells its client to sign in again.
  * - 402 "the business does not have this": a product that is not enabled,
  *   or is read-only (ADR 0045).
+ * - 503 and 502 "the PDF service could not make it": unreachable or slow
+ *   (retry later), or it refused the page (ADR 0111). Their kind is
+ *   invariant, which would answer 500 and hide the reason.
  * - 429 "wait, then try again": a code asked for too soon or too often, a
  *   password sign-in locked after too many wrong ones (ADR 0080). The
  *   seconds to wait go in a Retry-After header as well as the details.
@@ -40,6 +44,8 @@ export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
   [IDENTITY_ERRORS.STEP_UP_LOCKED]: 429,
   // A recovery started again within a day of a cancel (ADR 0090).
   [IDENTITY_ERRORS.RECOVERY_BLOCKED]: 429,
+  [DOCUMENT_ERRORS.PDF_UNAVAILABLE]: 503,
+  [DOCUMENT_ERRORS.PDF_FAILED]: 502,
 };
 
 /** Retry-After, in whole seconds, when the refusal says how long to wait. */
