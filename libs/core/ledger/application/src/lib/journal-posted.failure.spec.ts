@@ -200,196 +200,172 @@ const world = async () => {
 };
 
 describe('a journal is announced with core.journal.posted (ADR 0113)', () => {
-  it.failing(
-    'from a product’s event, once, however often the event is delivered',
-    async () => {
-      const made = await world();
-      const first = await made.post();
-      if (first.outcome !== 'posted') throw new Error('not posted');
-      for (let delivery = 0; delivery < 3; delivery += 1) {
-        expect(await made.post()).toMatchObject({ outcome: 'duplicate' });
-      }
-      // What is announced is the journal as the books hold it.
-      expect(made.store.announced(SHOP)).toEqual([first.journal]);
-      expect(await made.stored()).toEqual([first.journal]);
-    },
-  );
+  it('from a product’s event, once, however often the event is delivered', async () => {
+    const made = await world();
+    const first = await made.post();
+    if (first.outcome !== 'posted') throw new Error('not posted');
+    for (let delivery = 0; delivery < 3; delivery += 1) {
+      expect(await made.post()).toMatchObject({ outcome: 'duplicate' });
+    }
+    // What is announced is the journal as the books hold it.
+    expect(made.store.announced(SHOP)).toEqual([first.journal]);
+    expect(await made.stored()).toEqual([first.journal]);
+  });
 
-  it.failing(
-    'not while the event is a posting exception, and once when it is tried again and posted',
-    async () => {
-      const made = await world();
-      made.profiles.set({ lockDate: '2026-12-31' });
-      const failed = await made.post();
-      if (failed.outcome !== 'exception') throw new Error('not an exception');
-      expect(made.store.announced(SHOP)).toEqual([]);
-      // Tried again while the cause remains: still nothing.
-      await made.ledger.retryException({
-        scope: SHOP,
-        actor: owner,
-        exceptionId: failed.exceptionId,
-      });
-      expect(made.store.announced(SHOP)).toEqual([]);
+  it('not while the event is a posting exception, and once when it is tried again and posted', async () => {
+    const made = await world();
+    made.profiles.set({ lockDate: '2026-12-31' });
+    const failed = await made.post();
+    if (failed.outcome !== 'exception') throw new Error('not an exception');
+    expect(made.store.announced(SHOP)).toEqual([]);
+    // Tried again while the cause remains: still nothing.
+    await made.ledger.retryException({
+      scope: SHOP,
+      actor: owner,
+      exceptionId: failed.exceptionId,
+    });
+    expect(made.store.announced(SHOP)).toEqual([]);
 
-      made.profiles.set({ lockDate: null });
-      const retried = await made.ledger.retryException({
-        scope: SHOP,
-        actor: owner,
-        exceptionId: failed.exceptionId,
-      });
-      if (retried.outcome !== 'posted') throw new Error('not posted');
-      expect(made.store.announced(SHOP)).toEqual([retried.journal]);
-    },
-  );
+    made.profiles.set({ lockDate: null });
+    const retried = await made.ledger.retryException({
+      scope: SHOP,
+      actor: owner,
+      exceptionId: failed.exceptionId,
+    });
+    if (retried.outcome !== 'posted') throw new Error('not posted');
+    expect(made.store.announced(SHOP)).toEqual([retried.journal]);
+  });
 
-  it.failing(
-    'entered by hand, once though it is sent twice, with where it came from',
-    async () => {
-      const made = await world();
-      const { journal } = await made.postManual();
-      expect((await made.postManual()).replayed).toBe(true);
-      expect(made.store.announced(SHOP)).toEqual([journal]);
-      expect(journal.source).toEqual({
-        product: 'core',
-        documentType: 'journal.manual',
-        documentId: 'request-1',
-        eventId: 'request-1',
-      });
-    },
-  );
+  it('entered by hand, once though it is sent twice, with where it came from', async () => {
+    const made = await world();
+    const { journal } = await made.postManual();
+    expect((await made.postManual()).replayed).toBe(true);
+    expect(made.store.announced(SHOP)).toEqual([journal]);
+    expect(journal.source).toEqual({
+      product: 'core',
+      documentType: 'journal.manual',
+      documentId: 'request-1',
+      eventId: 'request-1',
+    });
+  });
 
-  it.failing(
-    'not when the journal cannot be kept: it goes with the journal, and the next one is announced',
-    async () => {
-      const made = await world();
-      made.audit.record = async () => {
-        throw new Error('the audit log is down');
-      };
-      await expect(made.postManual()).rejects.toThrow('the audit log is down');
-      expect(made.store.announced(SHOP)).toEqual([]);
+  it('not when the journal cannot be kept: it goes with the journal, and the next one is announced', async () => {
+    const made = await world();
+    made.audit.record = async () => {
+      throw new Error('the audit log is down');
+    };
+    await expect(made.postManual()).rejects.toThrow('the audit log is down');
+    expect(made.store.announced(SHOP)).toEqual([]);
 
-      made.audit.record = async () => undefined;
-      const { journal } = await made.postManual();
-      expect(journal.number).toBe('GENERAL-000001');
-      expect(made.store.announced(SHOP)).toEqual([journal]);
-    },
-  );
+    made.audit.record = async () => undefined;
+    const { journal } = await made.postManual();
+    expect(journal.number).toBe('GENERAL-000001');
+    expect(made.store.announced(SHOP)).toEqual([journal]);
+  });
 
-  it.failing(
-    'not when the unit of work it was announced in fails after it',
-    async () => {
-      const made = await world();
-      // An account's balance is moved inside the chart's unit of work. When
-      // the chart's own change then fails, nothing of it is kept.
-      await made.post();
-      made.chart.set(afterTakeover());
-      await expect(
-        made.inShop(async () => {
-          await made.forChart.reclassBalance({
-            fromAccountId: ACCOUNTS.receivables,
-            toAccountId: HEIR,
-            actorUserId: owner.userId,
-            idempotencyKey: `core:account:${HEIR}:takeover`,
-          });
-          throw new Error('the chart could not be saved');
-        }),
-      ).rejects.toThrow('the chart could not be saved');
-      expect(made.numbers()).toEqual(['SALES-000001']);
-
-      await made.inShop(() =>
-        made.forChart.reclassBalance({
+  it('not when the unit of work it was announced in fails after it', async () => {
+    const made = await world();
+    // An account's balance is moved inside the chart's unit of work. When
+    // the chart's own change then fails, nothing of it is kept.
+    await made.post();
+    made.chart.set(afterTakeover());
+    await expect(
+      made.inShop(async () => {
+        await made.forChart.reclassBalance({
           fromAccountId: ACCOUNTS.receivables,
           toAccountId: HEIR,
           actorUserId: owner.userId,
           idempotencyKey: `core:account:${HEIR}:takeover`,
-        }),
-      );
-      expect(made.store.announced(SHOP)).toHaveLength(2);
-      expect(
-        made.store.announced(SHOP)[1]?.lines.map((l) => l.accountId),
-      ).toEqual(expect.arrayContaining([ACCOUNTS.receivables, HEIR]));
-    },
-  );
-
-  it.failing(
-    'for a reversal, carrying the journal it reverses, once though it is sent twice',
-    async () => {
-      const made = await world();
-      const { journal } = await made.postManual();
-      const reverse = () =>
-        made.ledger.reverseJournal({
-          scope: SHOP,
-          actor: owner,
-          journalId: journal.id,
-          postingDate: '2026-03-31',
-          requestId: 'reversal-1',
         });
-      const { journal: reversal } = await reverse();
-      expect((await reverse()).replayed).toBe(true);
-      expect(made.store.announced(SHOP)).toEqual([journal, reversal]);
-      expect(reversal.reversalOf).toBe(journal.id);
-    },
-  );
+        throw new Error('the chart could not be saved');
+      }),
+    ).rejects.toThrow('the chart could not be saved');
+    expect(made.numbers()).toEqual(['SALES-000001']);
 
-  it.failing(
-    'for each journal of a revaluation, once though it is sent twice',
-    async () => {
-      const made = await world();
-      await made.post({
-        currency: XXA,
-        exchangeRate: '650',
-        lines: [
-          { kind: 'line.receivable', amount: '10', contactId: CUSTOMER },
-          { kind: 'line.revenue', amount: '10' },
-        ],
+    await made.inShop(() =>
+      made.forChart.reclassBalance({
+        fromAccountId: ACCOUNTS.receivables,
+        toAccountId: HEIR,
+        actorUserId: owner.userId,
+        idempotencyKey: `core:account:${HEIR}:takeover`,
+      }),
+    );
+    expect(made.store.announced(SHOP)).toHaveLength(2);
+    expect(
+      made.store.announced(SHOP)[1]?.lines.map((l) => l.accountId),
+    ).toEqual(expect.arrayContaining([ACCOUNTS.receivables, HEIR]));
+  });
+
+  it('for a reversal, carrying the journal it reverses, once though it is sent twice', async () => {
+    const made = await world();
+    const { journal } = await made.postManual();
+    const reverse = () =>
+      made.ledger.reverseJournal({
+        scope: SHOP,
+        actor: owner,
+        journalId: journal.id,
+        postingDate: '2026-03-31',
+        requestId: 'reversal-1',
       });
-      const revalue = () =>
-        made.ledger.revalue({
-          scope: SHOP,
-          actor: owner,
-          asOf: '2026-03-31',
-          rates: { [XXA]: '660' },
-          requestId: 'reval-march',
-        });
-      const { journals } = await revalue();
-      expect(journals.length).toBeGreaterThan(0);
-      // Sent again, there is nothing left to revalue: nothing more is posted.
-      await revalue();
-      expect(made.store.announced(SHOP).slice(1)).toEqual(journals);
-    },
-  );
+    const { journal: reversal } = await reverse();
+    expect((await reverse()).replayed).toBe(true);
+    expect(made.store.announced(SHOP)).toEqual([journal, reversal]);
+    expect(reversal.reversalOf).toBe(journal.id);
+  });
 
-  it.failing(
-    'for opening balances, and for the reversal and journal that replace them',
-    async () => {
-      const made = await world();
-      const post = (amount: string, replaces: string | null) =>
-        made.opening.postOpeningBalances({
-          scope: SHOP,
-          actor: owner,
-          asOf: '2026-01-01',
-          lines: [
-            line(ACCOUNTS.bank, 'debit', amount),
-            line(CAPITAL, 'credit', amount),
-          ],
-          difference: null,
-          replaces,
-        });
-      const first = await post('500.00', null);
-      expect(made.store.announced(SHOP)).toEqual([first.journal]);
+  it('for each journal of a revaluation, once though it is sent twice', async () => {
+    const made = await world();
+    await made.post({
+      currency: XXA,
+      exchangeRate: '650',
+      lines: [
+        { kind: 'line.receivable', amount: '10', contactId: CUSTOMER },
+        { kind: 'line.revenue', amount: '10' },
+      ],
+    });
+    const revalue = () =>
+      made.ledger.revalue({
+        scope: SHOP,
+        actor: owner,
+        asOf: '2026-03-31',
+        rates: { [XXA]: '660' },
+        requestId: 'reval-march',
+      });
+    const { journals } = await revalue();
+    expect(journals.length).toBeGreaterThan(0);
+    // Sent again, there is nothing left to revalue: nothing more is posted.
+    await revalue();
+    expect(made.store.announced(SHOP).slice(1)).toEqual(journals);
+  });
 
-      const second = await post('650.00', first.journal.id);
-      const announced = made.store.announced(SHOP);
-      expect(announced).toHaveLength(3);
-      expect(announced[1]?.reversalOf).toBe(first.journal.id);
-      expect(announced[2]?.id).toBe(second.journal.id);
-      expect(
-        announced.every((journal) => journal.journalType === 'OPENING'),
-      ).toBe(true);
-    },
-  );
+  it('for opening balances, and for the reversal and journal that replace them', async () => {
+    const made = await world();
+    const post = (amount: string, replaces: string | null) =>
+      made.opening.postOpeningBalances({
+        scope: SHOP,
+        actor: owner,
+        asOf: '2026-01-01',
+        lines: [
+          line(ACCOUNTS.bank, 'debit', amount),
+          line(CAPITAL, 'credit', amount),
+        ],
+        difference: null,
+        replaces,
+      });
+    const first = await post('500.00', null);
+    expect(made.store.announced(SHOP)).toEqual([first.journal]);
 
-  it.failing('for a contact’s opening balance', async () => {
+    const second = await post('650.00', first.journal.id);
+    const announced = made.store.announced(SHOP);
+    expect(announced).toHaveLength(3);
+    expect(announced[1]?.reversalOf).toBe(first.journal.id);
+    expect(announced[2]?.id).toBe(second.journal.id);
+    expect(
+      announced.every((journal) => journal.journalType === 'OPENING'),
+    ).toBe(true);
+  });
+
+  it('for a contact’s opening balance', async () => {
     const made = await world();
     const posted = await made.inShop(() =>
       made.forContacts.postOpeningBalance({
@@ -428,7 +404,7 @@ describe('a journal is announced with core.journal.posted (ADR 0113)', () => {
     expect(made.store.announced(SHOP)).toHaveLength(1);
   });
 
-  it.failing('in the business that posted it, and no other', async () => {
+  it('in the business that posted it, and no other', async () => {
     const made = await world();
     await made.post();
     await made.post({ eventId: id(0xe102) });
@@ -437,7 +413,7 @@ describe('a journal is announced with core.journal.posted (ADR 0113)', () => {
     expect(made.numbers(DEPOT)).toEqual(['SALES-000001']);
   });
 
-  it.failing('for every journal the books hold, and only those', async () => {
+  it('for every journal the books hold, and only those', async () => {
     const made = await world();
     await made.post();
     const { journal } = await made.postManual();

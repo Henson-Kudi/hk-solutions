@@ -69,7 +69,7 @@ export interface AccountLedgerAdapter {
 export const createAccountLedger = (
   options: AccountLedgerOptions,
 ): AccountLedgerAdapter => {
-  const { ledger, chart, profiles, newId, today } = options;
+  const { ledger, chart, profiles, newId, today, events } = options;
 
   return {
     hasPostings: (accountId) => ledger.hasPostings(accountId),
@@ -110,7 +110,7 @@ export const createAccountLedger = (
       // Should a balance ever be there with the same key, the ledger's
       // one-journal-per-event index refuses it: it is not passed over.
       for (const draft of plan.value) {
-        await storeJournal(ledger, newId, draft);
+        await storeJournal(ledger, newId, draft, events);
       }
     },
   };

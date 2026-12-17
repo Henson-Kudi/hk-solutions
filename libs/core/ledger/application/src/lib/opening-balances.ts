@@ -173,8 +173,17 @@ const sameBalances = (journal: JournalEntry, draft: JournalDraft): boolean =>
 export const createOpeningBalances = (
   options: OpeningBalancesOptions,
 ): OpeningBalancesService => {
-  const { ledger, chart, profiles, gate, unitOfWork, newId, audit, today } =
-    options;
+  const {
+    ledger,
+    chart,
+    profiles,
+    gate,
+    unitOfWork,
+    newId,
+    audit,
+    today,
+    events,
+  } = options;
 
   const may = (actor: Actor, needed: string): boolean =>
     actor.isOwner || actor.permissions.includes(needed);
@@ -281,7 +290,12 @@ export const createOpeningBalances = (
           }
           const first = plan(1, await holdsBefore(input.asOf));
           if (!first.ok) throw first.error;
-          const journal = await storeJournal(ledger, newId, first.value.draft);
+          const journal = await storeJournal(
+            ledger,
+            newId,
+            first.value.draft,
+            events,
+          );
           await audit?.record(input.scope, {
             actorUserId: input.actor.userId,
             action: 'create',
@@ -333,11 +347,16 @@ export const createOpeningBalances = (
           context,
         );
         if (!undo.ok) throw undo.error;
-        const reversal = await storeJournal(ledger, newId, undo.value);
+        const reversal = await storeJournal(ledger, newId, undo.value, events);
         // Looked at after the undoing: the old opening no longer counts.
         const next = plan(current.sequence + 1, await holdsBefore(input.asOf));
         if (!next.ok) throw next.error;
-        const journal = await storeJournal(ledger, newId, next.value.draft);
+        const journal = await storeJournal(
+          ledger,
+          newId,
+          next.value.draft,
+          events,
+        );
         await audit?.record(input.scope, {
           actorUserId: input.actor.userId,
           action: 'update',

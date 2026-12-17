@@ -102,7 +102,7 @@ const sameOpening = (
 export const createContactLedger = (
   options: ContactLedgerOptions,
 ): ContactLedgerAdapter => {
-  const { ledger, chart, profiles, newId, today } = options;
+  const { ledger, chart, profiles, newId, today, events } = options;
 
   return {
     postOpeningBalance: async (request) => {
@@ -145,7 +145,7 @@ export const createContactLedger = (
         );
       }
 
-      const journal = await storeJournal(ledger, newId, plan.value);
+      const journal = await storeJournal(ledger, newId, plan.value, events);
       return {
         journalId: journal.id,
         journalNumber: journal.number,

@@ -336,6 +336,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
     audit,
     collectives,
     today,
+    events,
   } = options;
 
   const may = (actor: Actor, needed: LedgerPermission): boolean =>
@@ -388,7 +389,7 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
   };
 
   const store = (draft: JournalDraft): Promise<JournalEntry> =>
-    storeJournal(ledger, newId, draft);
+    storeJournal(ledger, newId, draft, events);
 
   const record = async (
     input: InBusiness,
