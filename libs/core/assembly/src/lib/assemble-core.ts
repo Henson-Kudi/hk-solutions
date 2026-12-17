@@ -279,8 +279,11 @@ export interface AssembleCoreOptions {
   senders: MessengerOptions;
   /** HK's own billing settings, in whole days. */
   billingSettings: BillingSettings;
-  /** Makes PDFs (ADR 0043), or null where core has no PDF service (ADR 0111). */
-  pdfRenderer: PdfRenderer | null;
+  /**
+   * Makes PDFs (ADR 0043). Absent or null where core has no PDF service: a
+   * PDF asked for is then answered "not now" (ADR 0111).
+   */
+  pdfRenderer?: PdfRenderer | null;
 }
 
 export interface Core {
