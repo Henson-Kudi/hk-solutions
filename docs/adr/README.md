@@ -114,6 +114,7 @@ these before proposing a change to how the repo is structured.
 | [0107](./0107-contacts-over-http.md)                                        | Contacts over HTTP, and their collective accounts in the books                  | Accepted                           |
 | [0108](./0108-reading-the-audit-trails.md)                                  | Reading the audit trails over HTTP                                              | Accepted                           |
 | [0109](./0109-catalog-groundwork-over-http.md)                              | The catalog's groundwork over HTTP                                              | Accepted                           |
+| [0110](./0110-catalog-items-over-http.md)                                   | The catalog's items over HTTP                                                   | Accepted                           |
 
 ## Adding one
 

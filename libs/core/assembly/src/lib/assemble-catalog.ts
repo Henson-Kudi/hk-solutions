@@ -1,5 +1,11 @@
 import type { AuditLog } from '@hk/core/audit/application';
-import type { CatalogAudit, CatalogUsage } from '@hk/core/catalog/application';
+import type {
+  CatalogAudit,
+  CatalogProfiles,
+  CatalogUsage,
+} from '@hk/core/catalog/application';
+import type { CountryPack } from '@hk/country-packs/kernel';
+import type { Result } from '@hk/platform/universal';
 
 /**
  * What core/catalog asks of the rest of core (ADR 0036, ADR 0109), put
@@ -21,6 +27,38 @@ export const createNoCatalogUsage = (): CatalogUsage => ({
   valueInUse: async () => false,
   itemInUse: async () => false,
   variantInUse: async () => false,
+});
+
+/**
+ * What an item may hold (ADR 0110): the business's currency, and the tax
+ * codes of its country's pack. A new item is proposed the pack's usual
+ * sales code when the business charges the tax, and the pack's code for a
+ * business that does not otherwise: the pack judges which from the
+ * business's registration answers.
+ */
+export const createPackCatalogProfiles = (options: {
+  business: {
+    current(): Promise<{
+      country: string;
+      currency: string;
+      registration: Readonly<Record<string, string>>;
+    }>;
+  };
+  packs: { find(code: string): Result<Pick<CountryPack, 'tax'>> };
+}): CatalogProfiles => ({
+  current: async () => {
+    const business = await options.business.current();
+    const pack = options.packs.find(business.country);
+    if (!pack.ok) throw pack.error;
+    const { tax } = pack.value;
+    return {
+      currency: business.currency,
+      taxCodes: tax.codes.map(({ code }) => code),
+      defaultTaxCode: tax.isLiable(business.registration)
+        ? tax.defaultSaleCode
+        : tax.notLiableCode,
+    };
+  },
 });
 
 /** Sends what people do to the catalog into the business's audit log. */
