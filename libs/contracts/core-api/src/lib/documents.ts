@@ -31,6 +31,11 @@ export const CORE_DOCUMENTS_ROUTES = {
    * answering, so try again later).
    */
   stylePreview: '/documents/style/preview',
+  /**
+   * GET: the bytes of the style's logo (ADR 0112), with its type; 404 when
+   * the style has none.
+   */
+  styleLogo: '/documents/style/logo',
 } as const;
 
 /** "sales.invoice": lower-case words joined by dots. */

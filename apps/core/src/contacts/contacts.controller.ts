@@ -53,10 +53,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
+  type StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { CORE } from '../app/tokens';
 import { inBusiness } from '../business/in-business';
+import { fileResponse } from '../files/file-response';
 
 const idParam = new ZodValidationPipe(z.uuid());
 const roleParam = new ZodValidationPipe(contactAccountRole);
@@ -205,6 +209,28 @@ export class ContactsController {
         ...(await inBusiness(this.core, user)),
         contactId,
       }),
+    );
+  }
+
+  /**
+   * A scan or photo of the contact's identity document (ADR 0112): only one
+   * its KYC names, and only for whoever may see the KYC.
+   */
+  @Get(CORE_CONTACT_ROUTES.kycFile)
+  @RequirePermission('contacts:kyc')
+  async kycFile(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Param('contactId', idParam) contactId: string,
+    @Param('fileId', idParam) fileId: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return fileResponse(
+      await this.core.files.kycFile({
+        ...(await inBusiness(this.core, user)),
+        contactId,
+        fileId,
+      }),
+      response,
     );
   }
 

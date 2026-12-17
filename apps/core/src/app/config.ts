@@ -161,6 +161,21 @@ const schema = z
      */
     GOTENBERG_URL: env.url(['http:', 'https:']).optional(),
     /**
+     * The bucket core's files are in, and its region (ADR 0112): the same
+     * as core-worker's. Set together, or neither: left out, core stores no
+     * file, and an upload or a file read is answered 503.
+     */
+    S3_BUCKET: env.text().optional(),
+    S3_REGION: env.text().optional(),
+    /** Left out for Amazon S3. Set for any other S3-compatible service. */
+    S3_ENDPOINT: env.url(['http:', 'https:']).optional(),
+    /**
+     * Both or neither: left out, the SDK finds credentials itself (a role in
+     * production). Never logged.
+     */
+    S3_ACCESS_KEY_ID: env.text().optional(),
+    S3_SECRET_ACCESS_KEY: env.text().optional(),
+    /**
      * The page an invited person opens (ADR 0084), such as
      * "https://app.example.com/invite". The invite's secret token follows
      * it after "#", which a browser never sends to a server. No default: a
@@ -212,6 +227,24 @@ const schema = z
     (config) =>
       config.SMTP_URL === undefined || config.EMAIL_FROM !== undefined,
     { path: ['EMAIL_FROM'], message: 'is needed when SMTP_URL is set' },
+  )
+  .refine(
+    (config) =>
+      (config.S3_BUCKET === undefined) === (config.S3_REGION === undefined),
+    {
+      path: ['S3_REGION'],
+      message: 'and S3_BUCKET are set together, or neither is',
+    },
+  )
+  .refine(
+    (config) =>
+      (config.S3_ACCESS_KEY_ID === undefined) ===
+      (config.S3_SECRET_ACCESS_KEY === undefined),
+    {
+      path: ['S3_SECRET_ACCESS_KEY'],
+      message:
+        'must be given with S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY both, or neither',
+    },
   )
   .refine(
     (config) =>

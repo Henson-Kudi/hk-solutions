@@ -20,6 +20,11 @@ import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { CoreAppModule, type CoreAppParts } from '../app/app.module';
 import { createGotenbergPdfRenderer } from '@hk/core/documents/infra-gotenberg';
+import {
+  createS3Client,
+  ensureBucket,
+  S3FileStorage,
+} from '@hk/core/files/infra-s3';
 import { createCoreParts, type CoreSettings } from '../app/core-parts';
 import { setupCoreApp } from '../app/create-app';
 
@@ -70,6 +75,27 @@ export interface TestServerOptions {
   /** Replaces settings, for a server that cannot reach its database. */
   settings?: (settings: CoreSettings) => CoreSettings;
 }
+
+/** The bucket core's tests keep files in. Keys carry each test's business. */
+export const TEST_FILES_BUCKET = 'hk-core-test-files';
+
+/**
+ * The object store the tests have (pnpm infra:up), with core's test bucket
+ * made; otherwise null, and files answer 503, as on a server without one.
+ */
+const testFileStorage = async (): Promise<S3FileStorage | null> => {
+  const endpoint = process.env['HK_TEST_S3_ENDPOINT'];
+  if (!endpoint) return null;
+  const client = createS3Client({
+    endpoint,
+    region: process.env['HK_TEST_S3_REGION'] || 'us-east-1',
+    // The test store takes any credentials. These are not secrets.
+    accessKeyId: process.env['HK_TEST_S3_ACCESS_KEY'] || 'test',
+    secretAccessKey: process.env['HK_TEST_S3_SECRET_KEY'] || 'test',
+  });
+  await ensureBucket(client, TEST_FILES_BUCKET);
+  return new S3FileStorage({ client, bucket: TEST_FILES_BUCKET });
+};
 
 export const startTestServer = async (
   adminUrl: string,
@@ -149,6 +175,7 @@ export const startTestServer = async (
           url: process.env['HK_TEST_GOTENBERG_URL'],
         })
       : null,
+    fileStorage: await testFileStorage(),
   };
   const parts = createCoreParts(
     options.settings ? options.settings(settings) : settings,

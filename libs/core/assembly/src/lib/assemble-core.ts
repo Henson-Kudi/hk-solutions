@@ -155,7 +155,16 @@ import {
   PgDocumentStyleRepository,
   PgNumberingRepository,
 } from '@hk/core/documents/infra-pg';
-import { PgFileRecords } from '@hk/core/files/infra-pg';
+import type {
+  CreateStreamHasher,
+  FileStorage,
+} from '@hk/core/files/application';
+import {
+  createPgUnitOfWork as createPgFilesUnitOfWork,
+  PgFileCleanups,
+  PgFileRecords,
+} from '@hk/core/files/infra-pg';
+import { createFileAccess, type FileAccess } from './assemble-files';
 import {
   createDocumentSettings,
   createDocumentsAudit,
@@ -284,6 +293,12 @@ export interface AssembleCoreOptions {
    * PDF asked for is then answered "not now" (ADR 0111).
    */
   pdfRenderer?: PdfRenderer | null;
+  /**
+   * Where files' bytes are kept, and how they are hashed (ADR 0112). Absent
+   * or null where core has no object store: files are then refused "not
+   * now", and documents show no logo.
+   */
+  files?: { storage: FileStorage; createHasher: CreateStreamHasher } | null;
 }
 
 export interface Core {
@@ -325,6 +340,8 @@ export interface Core {
     layouts: LayoutService;
     settings: DocumentSettings;
   };
+  /** Uploading files, and reading each through what owns it (ADR 0112). */
+  files: FileAccess;
   /** Reading the audit trails: a business's, and a person's own. */
   audit: AuditTrailsService;
   entitlements: EntitlementsService;
@@ -784,16 +801,33 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     audit: documentsAudit,
   });
+  const fileRecords = new PgFileRecords(tables.files);
   const layouts = createLayouts({
     styles: new PgDocumentStyleRepository(tables, newId),
     profiles: createPackLayoutProfiles({
       business,
       packs,
-      files: new PgFileRecords(tables.files),
+      files: fileRecords,
     }),
     gate,
     unitOfWork: documentsUnitOfWork,
     audit: documentsAudit,
+  });
+  // Files (ADR 0112): read through what owns them.
+  const files = createFileAccess({
+    storage: options.files?.storage ?? null,
+    createHasher:
+      options.files?.createHasher ??
+      (() => {
+        throw new Error('Core has no object store.');
+      }),
+    records: fileRecords,
+    cleanups: new PgFileCleanups(tables.fileCleanups, database),
+    unitOfWork: createPgFilesUnitOfWork(database),
+    clock,
+    newId,
+    layouts,
+    contacts,
   });
   const documents = {
     numbering,
@@ -807,6 +841,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       business,
       packs,
       today,
+      logoDataUrl: files.logoDataUrl,
     }),
   };
 
@@ -870,6 +905,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     contacts,
     catalog,
     documents,
+    files,
     audit,
     entitlements,
     billing,

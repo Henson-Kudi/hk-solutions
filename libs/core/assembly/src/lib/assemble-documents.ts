@@ -332,6 +332,12 @@ export const createDocumentSettings = (options: {
   business: BusinessOf;
   packs: PackFinder;
   today: () => Promise<string>;
+  /**
+   * The style's logo as a data URL, or null for none (ADR 0112). Asked
+   * before the page's unit of work: its bytes are read outside any
+   * transaction.
+   */
+  logoDataUrl?: (input: InBusiness) => Promise<string | null>;
 }): DocumentSettings => {
   const { numbering, layouts, renderer, numberingProfiles, unitOfWork } =
     options;
@@ -351,8 +357,9 @@ export const createDocumentSettings = (options: {
         return { series, defaults };
       }),
 
-    previewPage: (input) =>
-      unitOfWork.tenant(input.scope, async () => {
+    previewPage: async (input) => {
+      const logoSrc = (await options.logoDataUrl?.(input)) ?? null;
+      return unitOfWork.tenant(input.scope, async () => {
         const { series, defaults } = await settings.series(input);
         const business = await options.business.current();
         const pack = packOf(options.packs, business.country);
@@ -376,14 +383,14 @@ export const createDocumentSettings = (options: {
           business,
           pack,
         });
-        // The logo waits for core to read files (ADR 0111).
         return layouts.renderPage({
           scope: input.scope,
           content,
           locale: input.locale,
-          logoSrc: null,
+          logoSrc,
         });
-      }),
+      });
+    },
 
     previewPdf: async (input) => {
       const page = await settings.previewPage(input);

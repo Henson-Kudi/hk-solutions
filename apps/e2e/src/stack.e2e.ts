@@ -17,6 +17,7 @@ import {
   CORE_CONTACT_ROUTES,
   CORE_CATALOG_ROUTES,
   CORE_DOCUMENTS_ROUTES,
+  CORE_FILES_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
@@ -31,6 +32,7 @@ import {
   businessRoles,
   chargeView,
   entitlementList,
+  fileView,
   quoteView,
   businessStarted,
   businessView,
@@ -891,6 +893,30 @@ describe('the Compose stack (plan row 3.11)', () => {
       packaging: null,
       variant: null,
     });
+    // A logo, its bytes streamed through the gateway to the stack's object
+    // store (ADR 0112): a 1×1 PNG.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const uploaded = await fetch(
+      local(
+        PORTS.gateway,
+        `/v1${CORE_FILES_ROUTES.files}?purpose=image&name=logo.png`,
+      ),
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'x-business-id': id,
+          'content-type': 'image/png',
+        },
+        body: png,
+      },
+    );
+    expect(uploaded.status).toBe(201);
+    const logo = fileView.parse(await uploaded.json());
+    expect(logo).toMatchObject({ name: 'logo.png', size: png.length });
     // Its documents' style, then a sample in it: a page, and a PDF from the
     // stack's Gotenberg (ADR 0111).
     expect(
@@ -902,7 +928,7 @@ describe('the Compose stack (plan row 3.11)', () => {
             version: 0,
             style: {
               accentColour: '#0F766E',
-              logoFileId: null,
+              logoFileId: logo.id,
               footer: null,
               paymentInstructions: null,
               receiptPaper: '80mm',
@@ -919,7 +945,17 @@ describe('the Compose stack (plan row 3.11)', () => {
       id,
     );
     expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(await page.text()).toContain('SPÉCIMEN');
+    const html = await page.text();
+    expect(html).toContain('SPÉCIMEN');
+    expect(html).toContain(`data:image/png;base64,${png.toString('base64')}`);
+    const logoRead = await send(
+      'GET',
+      CORE_DOCUMENTS_ROUTES.styleLogo,
+      undefined,
+      id,
+    );
+    expect(logoRead.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await logoRead.arrayBuffer()).equals(png)).toBe(true);
     const pdf = await send(
       'GET',
       `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=receipt&format=pdf`,
