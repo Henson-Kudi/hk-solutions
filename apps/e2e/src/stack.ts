@@ -12,17 +12,35 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(__dirname, '../../..');
 const PROJECT = 'hk-e2e';
 
+/**
+ * A port from the environment, or the one given. A machine where another
+ * program holds a port sets HK_E2E_<NAME>_PORT for that one alone:
+ * HK_E2E_OBJECT_STORE_PORT=9191.
+ */
+const portOf = (name: string, fallback: number): number => {
+  const variable = `HK_E2E_${name}_PORT`;
+  const set = process.env[variable];
+  if (set === undefined || set === '') return fallback;
+  const port = Number(set);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(
+      `${variable} is not a port: a whole number from 1 to 65535.`,
+    );
+  }
+  return port;
+};
+
 /** The ports on 127.0.0.1, away from those of a developer's own stack. */
 export const PORTS = {
-  postgres: 54330,
-  redis: 63800,
-  objectStore: 9091,
-  gotenberg: 30101,
-  smtp: 11026,
-  mailpit: 18026,
-  core: 3110,
-  worker: 3210,
-  gateway: 3310,
+  postgres: portOf('POSTGRES', 54330),
+  redis: portOf('REDIS', 63800),
+  objectStore: portOf('OBJECT_STORE', 9091),
+  gotenberg: portOf('GOTENBERG', 30101),
+  smtp: portOf('SMTP', 11026),
+  mailpit: portOf('MAILPIT', 18026),
+  core: portOf('CORE', 3110),
+  worker: portOf('WORKER', 3210),
+  gateway: portOf('GATEWAY', 3310),
 } as const;
 
 const environment = (): NodeJS.ProcessEnv => ({
