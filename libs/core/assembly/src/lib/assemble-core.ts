@@ -165,6 +165,7 @@ import {
   PgFileRecords,
 } from '@hk/core/files/infra-pg';
 import { createFileAccess, type FileAccess } from './assemble-files';
+import { createJournalEvents } from './assemble-journal-events';
 import {
   createDocumentSettings,
   createDocumentsAudit,
@@ -716,6 +717,8 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   const ledgerUnitOfWork = createPgLedgerUnitOfWork(database);
   const chartReader = createChartReader(accountRows);
   const ledgerProfiles = createPackLedgerProfiles({ business, packs });
+  // Every journal, whichever service posts it, is announced (ADR 0113).
+  const journalEvents = createJournalEvents({ tables, clock });
   const chart = createChartOfAccounts({
     accounts: accountRows,
     ledger: createAccountLedger({
@@ -724,6 +727,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       profiles: ledgerProfiles,
       newId,
       today,
+      events: journalEvents,
     }),
     profiles: createPackChartProfiles({
       business,
@@ -751,6 +755,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     today,
     audit: createLedgerAudit(businessTrail),
+    events: journalEvents,
   };
   const ledger = createLedger(ledgerParts);
   const openingBalances = createOpeningBalances(ledgerParts);
@@ -770,6 +775,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       profiles: ledgerProfiles,
       newId,
       today,
+      events: journalEvents,
     }),
   });
 

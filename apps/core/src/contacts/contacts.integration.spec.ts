@@ -691,7 +691,7 @@ describeWithPostgres('the contacts', () => {
   };
 
   // ⚑ ADR 0113: written before the code, merged marked it.failing.
-  it.failing('announces a contact’s opening balance once', async () => {
+  it('announces a contact’s opening balance once', async () => {
     const made = await create(customer('Bea Example'));
     const body = {
       role: 'customer',

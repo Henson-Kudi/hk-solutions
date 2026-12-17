@@ -834,61 +834,56 @@ describeWithPostgres('the books', () => {
     });
   };
 
-  it.failing(
-    'announces each journal on core’s outbox, once, in its business',
-    async () => {
-      const key = randomUUID();
-      const journal = await post(capital('1000'), { key });
-      await post(capital('1000'), { key });
-      const route = at(ROUTES.reverse, journal.id);
-      const body = { postingDate: journal.postingDate };
-      const reversalKey = randomUUID();
-      const reversal = journalView.parse(
-        (await send('post', route, body, { key: reversalKey })).body,
-      );
-      await send('post', route, body, { key: reversalKey });
+  it('announces each journal on core’s outbox, once, in its business', async () => {
+    const key = randomUUID();
+    const journal = await post(capital('1000'), { key });
+    await post(capital('1000'), { key });
+    const route = at(ROUTES.reverse, journal.id);
+    const body = { postingDate: journal.postingDate };
+    const reversalKey = randomUUID();
+    const reversal = journalView.parse(
+      (await send('post', route, body, { key: reversalKey })).body,
+    );
+    await send('post', route, body, { key: reversalKey });
 
-      const announced = await announcements();
-      expect(announced.map((event) => event.payload)).toEqual([
-        {
-          journalId: journal.id,
-          number: journal.number,
-          journalType: 'GENERAL',
-          postingDate: journal.postingDate,
-          documentDate: journal.documentDate,
-          periodId: journal.periodId,
-          currency: 'XAF',
-          source: expect.objectContaining({
-            product: 'core',
-            documentType: 'journal.manual',
-          }),
-          reversalOf: null,
-        },
-        expect.objectContaining({
-          journalId: reversal.id,
-          number: reversal.number,
-          reversalOf: journal.id,
+    const announced = await announcements();
+    expect(announced.map((event) => event.payload)).toEqual([
+      {
+        journalId: journal.id,
+        number: journal.number,
+        journalType: 'GENERAL',
+        postingDate: journal.postingDate,
+        documentDate: journal.documentDate,
+        periodId: journal.periodId,
+        currency: 'XAF',
+        source: expect.objectContaining({
+          product: 'core',
+          documentType: 'journal.manual',
         }),
-      ]);
-      for (const event of announced) {
-        expect(event).toMatchObject({
-          tenantId: scope.tenantId,
-          businessId: scope.businessId,
-          version: 1,
-        });
-      }
-      expect(new Set(announced.map((event) => event.id)).size).toBe(2);
-    },
-  );
+        reversalOf: null,
+      },
+      expect.objectContaining({
+        journalId: reversal.id,
+        number: reversal.number,
+        reversalOf: journal.id,
+      }),
+    ]);
+    for (const event of announced) {
+      expect(event).toMatchObject({
+        tenantId: scope.tenantId,
+        businessId: scope.businessId,
+        version: 1,
+      });
+    }
+    expect(new Set(announced.map((event) => event.id)).size).toBe(2);
+  });
 
-  it.failing(
-    'announces nothing for a journal that is not kept, and the next one once',
-    async () => {
-      const name = server.schema.name;
-      // The audit trail refuses the journal's record, after the journal and
-      // its announcement were written in the same transaction.
-      await server.schema.admin.query(
-        `create function ${name}.refuse_journal_audit() returns trigger
+  it('announces nothing for a journal that is not kept, and the next one once', async () => {
+    const name = server.schema.name;
+    // The audit trail refuses the journal's record, after the journal and
+    // its announcement were written in the same transaction.
+    await server.schema.admin.query(
+      `create function ${name}.refuse_journal_audit() returns trigger
          language plpgsql as $$
        begin
          if new.entity_type = 'core.journal' then
@@ -898,61 +893,57 @@ describeWithPostgres('the books', () => {
        end $$;
        create trigger refuse_journal_audit before insert on ${name}.audit_events
          for each row execute function ${name}.refuse_journal_audit();`,
-      );
-      try {
-        const refused = await send('post', ROUTES.journals, capital('1000'));
-        expect(refused.status).toBe(500);
-      } finally {
-        await server.schema.admin.query(
-          `drop trigger refuse_journal_audit on ${name}.audit_events;
+    );
+    try {
+      const refused = await send('post', ROUTES.journals, capital('1000'));
+      expect(refused.status).toBe(500);
+    } finally {
+      await server.schema.admin.query(
+        `drop trigger refuse_journal_audit on ${name}.audit_events;
          drop function ${name}.refuse_journal_audit();`,
-        );
-      }
-      expect(await journals()).toBe(0);
-      expect(await announcements()).toEqual([]);
-
-      const journal = await post(capital('1000'));
-      expect(
-        (await announcements()).map((event) => event.payload.journalId),
-      ).toEqual([journal.id]);
-    },
-  );
-
-  it.failing(
-    'announces opening balances, and the reversal and journal that replace them',
-    async () => {
-      const opening = (amount: string, replaces: string | null) => ({
-        asOf: periods[0]?.startDate,
-        lines: [
-          {
-            accountId: account('571'),
-            branchId: main,
-            debit: amount,
-            credit: '0',
-          },
-        ],
-        difference: { accountId: account('101'), branchId: main },
-        replaces,
-      });
-      const first = openingBalancesPosted.parse(
-        (await send('put', ROUTES.openingBalances, opening('5000', null))).body,
       );
-      expect(
-        (await announcements()).map((event) => event.payload.journalId),
-      ).toEqual([first.journal.id]);
-      const second = openingBalancesPosted.parse(
-        (
-          await send(
-            'put',
-            ROUTES.openingBalances,
-            opening('6000', first.journal.id),
-          )
-        ).body,
-      );
-      const announced = (await announcements()).map((event) => event.payload);
-      expect(announced).toHaveLength(3);
-      expect(announced[1]?.reversalOf).toBe(first.journal.id);
-      expect(announced[2]?.journalId).toBe(second.journal.id);
-    },
-  );
+    }
+    expect(await journals()).toBe(0);
+    expect(await announcements()).toEqual([]);
+
+    const journal = await post(capital('1000'));
+    expect(
+      (await announcements()).map((event) => event.payload.journalId),
+    ).toEqual([journal.id]);
+  });
+
+  it('announces opening balances, and the reversal and journal that replace them', async () => {
+    const opening = (amount: string, replaces: string | null) => ({
+      asOf: periods[0]?.startDate,
+      lines: [
+        {
+          accountId: account('571'),
+          branchId: main,
+          debit: amount,
+          credit: '0',
+        },
+      ],
+      difference: { accountId: account('101'), branchId: main },
+      replaces,
+    });
+    const first = openingBalancesPosted.parse(
+      (await send('put', ROUTES.openingBalances, opening('5000', null))).body,
+    );
+    expect(
+      (await announcements()).map((event) => event.payload.journalId),
+    ).toEqual([first.journal.id]);
+    const second = openingBalancesPosted.parse(
+      (
+        await send(
+          'put',
+          ROUTES.openingBalances,
+          opening('6000', first.journal.id),
+        )
+      ).body,
+    );
+    const announced = (await announcements()).map((event) => event.payload);
+    expect(announced).toHaveLength(3);
+    expect(announced[1]?.reversalOf).toBe(first.journal.id);
+    expect(announced[2]?.journalId).toBe(second.journal.id);
+  });
 });

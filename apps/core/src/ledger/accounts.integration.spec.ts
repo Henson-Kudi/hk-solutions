@@ -510,21 +510,18 @@ describeWithPostgres('the chart of accounts', () => {
   };
 
   // ⚑ ADR 0113: written before the code, merged marked it.failing.
-  it.failing(
-    'announces the journal that moves a balance to the account beneath',
-    async () => {
-      const till = await byCode('571');
-      await bringIn(till.id, '250000');
-      expect(await announcedJournals()).toHaveLength(1);
-      await add({
-        code: '5711',
-        name: named('Till 1'),
-        parentId: till.id,
-        takesOverParent: true,
-      });
-      const announced = await announcedJournals();
-      expect(announced).toHaveLength(2);
-      expect(new Set(announced).size).toBe(2);
-    },
-  );
+  it('announces the journal that moves a balance to the account beneath', async () => {
+    const till = await byCode('571');
+    await bringIn(till.id, '250000');
+    expect(await announcedJournals()).toHaveLength(1);
+    await add({
+      code: '5711',
+      name: named('Till 1'),
+      parentId: till.id,
+      takesOverParent: true,
+    });
+    const announced = await announcedJournals();
+    expect(announced).toHaveLength(2);
+    expect(new Set(announced).size).toBe(2);
+  });
 });
