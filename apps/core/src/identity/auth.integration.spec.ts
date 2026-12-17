@@ -91,9 +91,11 @@ describeWithPostgres('signing up and signing in', () => {
     return { phone, userId: String(up.body.userId) };
   };
 
+  // Starting core's real services takes more than Jest's 5 seconds on a
+  // loaded machine; the other integration tests allow it 120 too.
   beforeAll(async () => {
     server = await startTestServer(adminUrl as string);
-  });
+  }, 120_000);
 
   afterAll(async () => {
     await server?.stop();
