@@ -11,6 +11,7 @@ import { Decimal, DomainError } from '@hk/platform/universal';
 import { dayOf, openMissingFiscalYears } from './open-fiscal-years';
 import type {
   ChartReader,
+  LedgerEvents,
   LedgerProfiles,
   LedgerRepository,
   Today,
@@ -41,6 +42,11 @@ export interface ContactLedgerOptions {
    * contacts' unit of work, and only when no day was given (`Today`).
    */
   today: Today;
+  /**
+   * Optional: where each journal posted is announced (ADR 0113). The server
+   * always gives it; core's Postgres route tests check it.
+   */
+  events?: LedgerEvents;
 }
 
 export interface ContactOpeningRequest {

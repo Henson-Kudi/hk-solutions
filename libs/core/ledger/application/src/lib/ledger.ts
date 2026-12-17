@@ -35,6 +35,7 @@ import type {
   JournalPosition,
   JournalSummary,
   LedgerAudit,
+  LedgerEvents,
   LedgerProfiles,
   LedgerRepository,
   LedgerUnitOfWork,
@@ -106,6 +107,11 @@ export interface LedgerOptions {
   newId: () => string;
   /** Optional: where what people do is recorded. */
   audit?: LedgerAudit;
+  /**
+   * Optional: where each journal posted is announced (ADR 0113). The server
+   * always gives it; core's Postgres route tests check it.
+   */
+  events?: LedgerEvents;
   /**
    * Optional: the collective accounts contacts have chosen. Without it every
    * receivable and payable goes to its role's account.
