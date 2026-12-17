@@ -147,6 +147,14 @@ own. Oldest first, or newest first with `order=desc`; `next` is sent back as `af
 as `before` for the second. Each event carries everything its hash covers, so the chain can be
 checked by whoever reads it.
 
+## The catalog (ADR 0109)
+
+Under `/catalog`: units (the system ones, then the business's), categories (flat, by name; the app
+builds the tree), brands with their models, and attributes with their values and the categories
+they are linked to. Reading needs `catalog:view`, every change `catalog:configure`. A new entry
+carries the app's id; a change carries the `version` seen (409 when it has moved on); `DELETE`
+removes only what nothing used (409 otherwise: archive it). A rule broken is 422. Items come next.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

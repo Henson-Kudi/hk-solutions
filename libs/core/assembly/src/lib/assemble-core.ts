@@ -131,6 +131,15 @@ import {
   createPackContactProfiles,
 } from './assemble-contacts';
 import {
+  createCatalog,
+  type CatalogService,
+} from '@hk/core/catalog/application';
+import {
+  createPgCatalogUnitOfWork,
+  PgCatalogRepository,
+} from '@hk/core/catalog/infra-pg';
+import { createCatalogAudit, createNoCatalogUsage } from './assemble-catalog';
+import {
   PgLedgerRepository,
   createPgLedgerUnitOfWork,
 } from '@hk/core/ledger/infra-pg';
@@ -278,6 +287,8 @@ export interface Core {
   reports: LedgerReportsService;
   /** Customers, suppliers and the others the business deals with. */
   contacts: ContactsService;
+  /** What the business sells and buys, and how it is organised. */
+  catalog: CatalogService;
   /** Reading the audit trails: a business's, and a person's own. */
   audit: AuditTrailsService;
   entitlements: EntitlementsService;
@@ -709,6 +720,17 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     }),
   });
 
+  // The catalog (ADR 0036 to 0039, ADR 0109). Items wait for their routes,
+  // which bring the rules their prices and tax codes follow.
+  const catalog = createCatalog({
+    catalog: new PgCatalogRepository(tables, newId),
+    usage: createNoCatalogUsage(),
+    gate,
+    unitOfWork: createPgCatalogUnitOfWork(database),
+    audit: createCatalogAudit(businessTrail),
+    newId,
+  });
+
   // Reading the trails (ADR 0108). Writing them is each service's own.
   const audit = createAuditTrails({
     business: businessTrail,
@@ -767,6 +789,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     openingBalances,
     reports,
     contacts,
+    catalog,
     audit,
     entitlements,
     billing,

@@ -15,6 +15,7 @@ import {
   CORE_ME_ROUTES,
   CORE_REPORT_ROUTES,
   CORE_CONTACT_ROUTES,
+  CORE_CATALOG_ROUTES,
   CORE_BILLING_ROUTES,
   CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
@@ -829,6 +830,37 @@ describe('the Compose stack (plan row 3.11)', () => {
       accounts: [
         { role: 'customer', number: expect.stringMatching(/-00001$/) },
       ],
+    });
+    // The catalog's groundwork: a category and a unit, then the list (ADR 0109).
+    const categoryId = randomUUID();
+    expect(
+      (
+        await send(
+          'POST',
+          CORE_CATALOG_ROUTES.categories,
+          { categoryId, fields: { name: 'Phones' } },
+          id,
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await send(
+          'POST',
+          CORE_CATALOG_ROUTES.units,
+          { unitId: randomUUID(), fields: { name: 'Bale', kind: 'QUANTITY' } },
+          id,
+        )
+      ).status,
+    ).toBe(201);
+    const categories = await send(
+      'GET',
+      CORE_CATALOG_ROUTES.categories,
+      undefined,
+      id,
+    );
+    expect(await categories.json()).toMatchObject({
+      categories: [{ id: categoryId, name: 'Phones', parentId: null }],
     });
     expect(
       (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,

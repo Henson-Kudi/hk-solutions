@@ -15,6 +15,8 @@
     "@hk/core/audit/infra-pg": "0.0.1",
     "@hk/core/billing/application": "0.0.1",
     "@hk/core/billing/infra-pg": "0.0.1",
+    "@hk/core/catalog/application": "0.0.1",
+    "@hk/core/catalog/infra-pg": "0.0.1",
     "@hk/core/comms/application": "0.0.1",
     "@hk/core/contacts/application": "0.0.1",
     "@hk/core/contacts/domain": "0.0.1",
