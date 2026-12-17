@@ -1,3 +1,4 @@
+export * from './lib/address';
 export * from './lib/business';
 export * from './lib/chart';
 export * from './lib/pack';

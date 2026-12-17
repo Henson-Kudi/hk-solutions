@@ -1,5 +1,6 @@
 import type { CountryPack } from '@hk/country-packs/kernel';
 import { localizedText } from '@hk/platform/universal';
+import { CM_ADDRESS } from './address';
 import { CM_BUSINESS } from './business';
 import { CM_CHART } from './chart';
 import { CM_POSTING_RULES } from './posting-rules';
@@ -39,6 +40,7 @@ export const cmPack: CountryPack = {
     ],
   },
   business: CM_BUSINESS,
+  address: CM_ADDRESS,
   // What a VAT taxpayer's invoice shows (art. 150 (5)). The rest of the
   // article (dates, lines, price excluding tax, tax, totals) is in every
   // HK invoice layout already. "Pris en charge par l'État" is not offered

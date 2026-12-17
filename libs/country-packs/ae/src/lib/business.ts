@@ -208,6 +208,25 @@ export const AE_REGISTRATION_FIELDS: readonly FieldDef[] = [
     required: false,
     kind: 'text',
   },
+  // The licence and who issued it (ADR 0114). Each emirate's economic
+  // department and each free zone authority numbers its licences its own
+  // way, so the number is taken as text. Optional: asked when the UAE's
+  // e-invoicing needs it.
+  {
+    key: 'trade_licence',
+    label: localizedText(
+      'Trade licence number',
+      'Numéro de licence commerciale',
+    ),
+    required: false,
+    kind: 'text',
+  },
+  {
+    key: 'licensing_authority',
+    label: localizedText('Licence issued by', 'Licence délivrée par'),
+    required: false,
+    kind: 'text',
+  },
 ];
 
 export const AE_BUSINESS: PackBusiness = {

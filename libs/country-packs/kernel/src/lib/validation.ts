@@ -13,6 +13,7 @@ import {
   parseCurrencyCode,
   parseLocalizedText,
 } from '@hk/platform/universal';
+import { findAddressFormatIssues } from './address';
 import { isCapabilityKey } from './capabilities';
 import { isCountryCode } from './country';
 import {
@@ -44,6 +45,7 @@ export const PACK_AREAS = [
   'timeZones',
   'fiscal',
   'business',
+  'address',
   'documents',
   'contacts',
   'chart',
@@ -692,6 +694,11 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
         `report "${entry.key}" needs "${String(entry.capability)}", which the pack does not list`,
       );
     }
+  }
+
+  // ── address ──
+  for (const issue of findAddressFormatIssues(pack.address)) {
+    report('address', issue);
   }
 
   // ── contacts ──

@@ -5,6 +5,7 @@ import type {
   Result,
   RoundingMode,
 } from '@hk/platform/universal';
+import type { AddressFormat } from './address';
 import type { CapabilityKey } from './capabilities';
 import type { CountryCode } from './country';
 import type { RateTable, SourceNote } from './effective-dated';
@@ -34,6 +35,11 @@ export interface CountryPack {
   readonly timeZones: readonly string[];
   readonly fiscal: PackFiscal;
   readonly business: PackBusiness;
+  /**
+   * How an address is written here: for the business, its branches and the
+   * contacts in this country (ADR 0114).
+   */
+  readonly address: AddressFormat;
   /** What the law makes documents show. Absent: nothing beyond HK's own layouts. */
   readonly documents?: PackDocuments;
   /** What a contact of a business here may carry. */
