@@ -26,11 +26,19 @@ export interface AuditStore {
   ): Promise<AuditEvent>;
 
   /**
-   * Events of the business with a sequence greater than `afterSequence`, in
-   * order, at most `limit` of them.
+   * Events of the business with a sequence greater than `afterSequence`
+   * and, when `beforeSequence` is given, less than it: at most `limit` of
+   * them, oldest first, or newest first when `order` is 'desc'.
    */
-  read(
-    scope: AuditScope,
-    query: { afterSequence: number; limit: number },
-  ): Promise<AuditEvent[]>;
+  read(scope: AuditScope, query: AuditReadQuery): Promise<AuditEvent[]>;
+}
+
+/** Which events of a chain to read, and in what order. */
+export interface AuditReadQuery {
+  afterSequence: number;
+  /** Only events before this sequence. Left out: up to the end of the chain. */
+  beforeSequence?: number | null;
+  limit: number;
+  /** 'asc', the default, is oldest first; 'desc' is newest first. */
+  order?: 'asc' | 'desc';
 }

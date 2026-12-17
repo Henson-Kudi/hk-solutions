@@ -4,6 +4,7 @@ export * from './lib/business';
 export * from './lib/gateway';
 export * from './lib/identity';
 export * from './lib/invites';
+export * from './lib/audit';
 export * from './lib/contacts';
 export * from './lib/ledger';
 export * from './lib/reports';

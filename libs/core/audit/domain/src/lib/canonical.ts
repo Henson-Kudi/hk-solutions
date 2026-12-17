@@ -22,6 +22,8 @@ export const AUDIT_ERRORS = {
   EVENT_INVALID: 'AUDIT_EVENT_INVALID',
   /** A store was asked to work outside the scope it was given. */
   SCOPE_MISMATCH: 'AUDIT_SCOPE_MISMATCH',
+  /** Someone asked to read a trail they may not see. */
+  ACCESS_DENIED: 'AUDIT_ACCESS_DENIED',
 } as const;
 
 export type Json =

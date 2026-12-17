@@ -1,4 +1,4 @@
-import type { AuditStore } from '@hk/core/audit/application';
+import type { AuditReadQuery, AuditStore } from '@hk/core/audit/application';
 import {
   AUDIT_ERRORS,
   accountAuditScope,
@@ -12,7 +12,7 @@ import {
 } from '@hk/core/audit/domain';
 import { requireSystemTransaction, takeAdvisoryLock } from '@hk/platform/db';
 import { DomainError } from '@hk/platform/universal';
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt } from 'drizzle-orm';
 import type { AccountAuditEventsTable } from './account-schema';
 
 /**
@@ -97,11 +97,9 @@ export class PgAccountAuditStore implements AuditStore {
     return event;
   }
 
-  async read(
-    scope: AuditScope,
-    query: { afterSequence: number; limit: number },
-  ): Promise<AuditEvent[]> {
+  async read(scope: AuditScope, query: AuditReadQuery): Promise<AuditEvent[]> {
     const userId = this.account(scope);
+    const before = query.beforeSequence ?? null;
     const rows = await requireSystemTransaction()
       .select()
       .from(this.table)
@@ -109,9 +107,14 @@ export class PgAccountAuditStore implements AuditStore {
         and(
           eq(this.table.userId, userId),
           gt(this.table.sequence, query.afterSequence),
+          before === null ? undefined : lt(this.table.sequence, before),
         ),
       )
-      .orderBy(asc(this.table.sequence))
+      .orderBy(
+        query.order === 'desc'
+          ? desc(this.table.sequence)
+          : asc(this.table.sequence),
+      )
       .limit(query.limit);
     return rows.map((row) => ({
       ...accountAuditScope(row.userId),

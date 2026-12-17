@@ -139,6 +139,14 @@ changes, with the time it was made (`occurredAt`), and each field keeps its late
 `contacts:kyc` a contact comes without its identity document, and `kycHidden` says so. Looking for
 duplicates is a POST, never a refusal. The list's `next` is the `after` of the following page.
 
+## The audit trails (ADR 0108)
+
+`GET /audit-events` gives the business's trail to its owner and to those with `audit:view`, but
+not to someone limited to some branches; `GET /me/audit-events` gives the signed-in person their
+own. Oldest first, or newest first with `order=desc`; `next` is sent back as `after` for the first,
+as `before` for the second. Each event carries everything its hash covers, so the chain can be
+checked by whoever reads it.
+
 ## Passkeys (ADR 0085)
 
 A passkey is added in two steps under `/me`, as the person: `POST /me/passkeys/registration-options`

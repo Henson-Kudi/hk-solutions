@@ -31,10 +31,15 @@ import {
   PgPolicyStore,
   createPgEntitlementsUnitOfWork,
 } from '@hk/core/entitlements/infra-pg';
-import { createAuditLog } from '@hk/core/audit/application';
+import {
+  createAuditLog,
+  createAuditTrails,
+  type AuditTrailsService,
+} from '@hk/core/audit/application';
 import {
   PgAccountAuditStore,
   PgAuditStore,
+  createPgAuditTrailsUnitOfWork,
   nodeSha256,
 } from '@hk/core/audit/infra-pg';
 import {
@@ -273,6 +278,8 @@ export interface Core {
   reports: LedgerReportsService;
   /** Customers, suppliers and the others the business deals with. */
   contacts: ContactsService;
+  /** Reading the audit trails: a business's, and a person's own. */
+  audit: AuditTrailsService;
   entitlements: EntitlementsService;
   billing: BillingService;
   charging: ChargingService;
@@ -702,6 +709,14 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     }),
   });
 
+  // Reading the trails (ADR 0108). Writing them is each service's own.
+  const audit = createAuditTrails({
+    business: businessTrail,
+    account: accountTrail,
+    gate,
+    unitOfWork: createPgAuditTrailsUnitOfWork(database),
+  });
+
   // Billing, with entitlements behind its ports (assemble-billing.ts).
   const { billing, charging, changes, usage, parts } = assembleBilling({
     database,
@@ -752,6 +767,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     openingBalances,
     reports,
     contacts,
+    audit,
     entitlements,
     billing,
     charging,

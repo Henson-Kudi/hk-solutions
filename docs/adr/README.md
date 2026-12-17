@@ -112,6 +112,7 @@ these before proposing a change to how the repo is structured.
 | [0105](./0105-the-books-over-http.md)                                       | The books over HTTP                                                             | Accepted                           |
 | [0106](./0106-the-reports-over-http.md)                                     | The reports over HTTP, and a list of journals                                   | Accepted                           |
 | [0107](./0107-contacts-over-http.md)                                        | Contacts over HTTP, and their collective accounts in the books                  | Accepted                           |
+| [0108](./0108-reading-the-audit-trails.md)                                  | Reading the audit trails over HTTP                                              | Accepted                           |
 
 ## Adding one
 

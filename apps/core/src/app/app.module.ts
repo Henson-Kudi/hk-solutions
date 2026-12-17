@@ -30,6 +30,7 @@ import { RolesController } from '../identity/roles.controller';
 import { AccountsController } from '../ledger/accounts.controller';
 import { LedgerController } from '../ledger/ledger.controller';
 import { ReportsController } from '../ledger/reports.controller';
+import { AuditController, MyAuditController } from '../audit/audit.controller';
 import { ContactsController } from '../contacts/contacts.controller';
 import { BillingController } from '../billing/billing.controller';
 import {
@@ -86,6 +87,8 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   LedgerController,
   ReportsController,
   ContactsController,
+  AuditController,
+  MyAuditController,
 ];
 
 // The cluster's probes and the metrics scraper carry no token. These two are

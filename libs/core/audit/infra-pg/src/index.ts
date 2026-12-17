@@ -6,3 +6,4 @@ export * from './lib/pg-chain-directory';
 export * from './lib/pg-chain-reader';
 export * from './lib/schema';
 export * from './lib/write-once';
+export * from './lib/pg-audit-trails-unit-of-work';
