@@ -1,5 +1,7 @@
 import { DOCUMENT_ERRORS } from '@hk/core/documents/domain';
 import { ENTITLEMENT_ERRORS } from '@hk/core/entitlements/domain';
+import { FILE_ACCESS_ERRORS } from '@hk/core/assembly';
+import { FILE_ERRORS } from '@hk/core/files/domain';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import { AppError } from '@hk/platform/errors';
 import { isDomainError } from '@hk/platform/universal';
@@ -24,6 +26,10 @@ import { catchError, throwError, type Observable } from 'rxjs';
  * - 503 and 502 "the PDF service could not make it": unreachable or slow
  *   (retry later), or it refused the page (ADR 0111). Their kind is
  *   invariant, which would answer 500 and hide the reason.
+ * - 503 "files cannot be stored or read now": core has no object store
+ *   (ADR 0112).
+ * - 413 and 415 "too large", "not a type taken here": an upload refused
+ *   for its size or its type (ADR 0112), so a client knows which.
  * - 429 "wait, then try again": a code asked for too soon or too often, a
  *   password sign-in locked after too many wrong ones (ADR 0080). The
  *   seconds to wait go in a Retry-After header as well as the details.
@@ -46,6 +52,10 @@ export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
   [IDENTITY_ERRORS.RECOVERY_BLOCKED]: 429,
   [DOCUMENT_ERRORS.PDF_UNAVAILABLE]: 503,
   [DOCUMENT_ERRORS.PDF_FAILED]: 502,
+  [FILE_ACCESS_ERRORS.UNAVAILABLE]: 503,
+  [FILE_ERRORS.TOO_LARGE]: 413,
+  [FILE_ERRORS.TYPE_NOT_ALLOWED]: 415,
+  [FILE_ERRORS.TYPE_MISMATCH]: 415,
 };
 
 /** Retry-After, in whole seconds, when the refusal says how long to wait. */

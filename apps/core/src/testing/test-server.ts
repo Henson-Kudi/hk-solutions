@@ -15,11 +15,20 @@ import {
   type TokenSigner,
 } from '@hk/platform/internal-auth';
 import { createMemoryLogger, type MemoryLogger } from '@hk/platform/logger';
-import { createTestSchema, type TestSchema } from '@hk/platform/testing';
+import {
+  createTestSchema,
+  type StartedObjectStore,
+  type TestSchema,
+} from '@hk/platform/testing';
 import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { CoreAppModule, type CoreAppParts } from '../app/app.module';
 import { createGotenbergPdfRenderer } from '@hk/core/documents/infra-gotenberg';
+import {
+  createS3Client,
+  ensureBucket,
+  S3FileStorage,
+} from '@hk/core/files/infra-s3';
 import { createCoreParts, type CoreSettings } from '../app/core-parts';
 import { setupCoreApp } from '../app/create-app';
 
@@ -70,6 +79,40 @@ export interface TestServerOptions {
   /** Replaces settings, for a server that cannot reach its database. */
   settings?: (settings: CoreSettings) => CoreSettings;
 }
+
+/** The bucket core's tests keep files in. Keys carry each test's business. */
+export const TEST_FILES_BUCKET = 'hk-core-test-files';
+
+/** Core's test bucket in an object store, made if it is not there. */
+export const testFileStorageIn = async (
+  store: Omit<StartedObjectStore, 'stop'>,
+): Promise<S3FileStorage> => {
+  const client = createS3Client({
+    endpoint: store.endpoint,
+    region: store.region,
+    accessKeyId: store.accessKeyId,
+    secretAccessKey: store.secretAccessKey,
+  });
+  await ensureBucket(client, TEST_FILES_BUCKET);
+  return new S3FileStorage({ client, bucket: TEST_FILES_BUCKET });
+};
+
+/**
+ * The object store at HK_TEST_S3_ENDPOINT (pnpm infra:up); otherwise null,
+ * and files answer 503, as on a server without one. A test about files
+ * acquires a store itself (acquireObjectStore), which in CI starts one.
+ */
+const testFileStorage = async (): Promise<S3FileStorage | null> => {
+  const endpoint = process.env['HK_TEST_S3_ENDPOINT'];
+  if (!endpoint) return null;
+  return testFileStorageIn({
+    endpoint,
+    region: process.env['HK_TEST_S3_REGION'] || 'us-east-1',
+    // The test store takes any credentials. These are not secrets.
+    accessKeyId: process.env['HK_TEST_S3_ACCESS_KEY'] || 'test',
+    secretAccessKey: process.env['HK_TEST_S3_SECRET_KEY'] || 'test',
+  });
+};
 
 export const startTestServer = async (
   adminUrl: string,
@@ -149,6 +192,7 @@ export const startTestServer = async (
           url: process.env['HK_TEST_GOTENBERG_URL'],
         })
       : null,
+    fileStorage: await testFileStorage(),
   };
   const parts = createCoreParts(
     options.settings ? options.settings(settings) : settings,

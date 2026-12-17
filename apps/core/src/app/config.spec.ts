@@ -124,6 +124,28 @@ describe("core's configuration", () => {
     ).toEqual(['GOTENBERG_URL']);
   });
 
+  it('stores files only where a bucket and its region are set together, with both keys or neither', () => {
+    expect(readCoreConfig(complete).S3_BUCKET).toBeUndefined();
+    const store = {
+      ...complete,
+      S3_BUCKET: 'hk-files',
+      S3_REGION: 'eu-north-1',
+    };
+    expect(readCoreConfig(store).S3_BUCKET).toBe('hk-files');
+    expect(keysOf({ ...complete, S3_BUCKET: 'hk-files' })).toEqual([
+      'S3_REGION',
+    ]);
+    expect(keysOf({ ...complete, S3_REGION: 'eu-north-1' })).toEqual([
+      'S3_REGION',
+    ]);
+    expect(keysOf({ ...store, S3_ACCESS_KEY_ID: 'local' })).toEqual([
+      'S3_SECRET_ACCESS_KEY',
+    ]);
+    expect(keysOf({ ...store, S3_ENDPOINT: 'ftp://store:9090' })).toEqual([
+      'S3_ENDPOINT',
+    ]);
+  });
+
   it('needs who email is from when it sends email, and an SMTP URL, without repeating it', () => {
     expect(
       keysOf({

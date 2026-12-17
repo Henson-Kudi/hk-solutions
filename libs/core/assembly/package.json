@@ -26,6 +26,7 @@
     "@hk/core/documents/infra-pg": "0.0.1",
     "@hk/core/entitlements/application": "0.0.1",
     "@hk/core/entitlements/infra-pg": "0.0.1",
+    "@hk/core/files/application": "0.0.1",
     "@hk/core/files/domain": "0.0.1",
     "@hk/core/files/infra-pg": "0.0.1",
     "@hk/core/identity/application": "0.0.1",

@@ -170,7 +170,16 @@ null) or for a branch. `GET` and `PUT /documents/style` read and save the whole 
 HK's default). Reading needs `documents:view`, a change `documents:configure`; a change carries the
 `version` seen (409 when it has moved on). `GET /documents/style/preview?type=invoice|receipt`
 answers a sample stamped SAMPLE, as HTML, or as a PDF with `format=pdf` (503 when the PDF service
-is not there: try later).
+is not there: try later). `GET /documents/style/logo` answers the logo's bytes (ADR 0112).
+
+## Files (ADR 0112)
+
+`POST /files?purpose=image|attachment&name=` stores the request body, the file's bytes, with its
+type in `Content-Type`: not a form. Its type is decided from its bytes (415 when they are not, or
+the type is not taken); past the purpose's limit, 413. Not idempotent: a retry stores another copy.
+`GET /files/:fileId` says what a file is, to the person who uploaded it only. The bytes are read
+through what owns the file: `GET /documents/style/logo`, and
+`GET /contacts/:contactId/kyc/files/:fileId` with `contacts:kyc`. 503 when core has no object store.
 
 ## Passkeys (ADR 0085)
 

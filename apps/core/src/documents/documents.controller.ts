@@ -30,10 +30,13 @@ import {
   Param,
   Put,
   Query,
+  Res,
   StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { CORE } from '../app/tokens';
 import { inBusiness } from '../business/in-business';
+import { fileResponse } from '../files/file-response';
 
 /**
  * How the business's documents are numbered and how they look, over HTTP
@@ -110,6 +113,19 @@ export class DocumentsController {
         style: body.style,
         version: body.version,
       }),
+    );
+  }
+
+  /** The bytes of the style's logo (ADR 0112): 404 when it has none. */
+  @Get(CORE_DOCUMENTS_ROUTES.styleLogo)
+  @RequirePermission(VIEW)
+  async logo(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return fileResponse(
+      await this.core.files.logo(await inBusiness(this.core, user)),
+      response,
     );
   }
 

@@ -43,6 +43,11 @@ export const CORE_CONTACT_ROUTES = {
   numbering: '/contacts/numbering',
   /** PUT: a role's prefix, or null for the default. `contacts:configure`. */
   numberingRole: '/contacts/numbering/:role',
+  /**
+   * GET: the bytes of a scan or photo of the contact's identity document
+   * (ADR 0112): one its KYC names. `contacts:view` and `contacts:kyc`.
+   */
+  kycFile: '/contacts/:contactId/kyc/files/:fileId',
 } as const;
 
 const id = z.uuid();

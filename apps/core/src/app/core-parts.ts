@@ -14,6 +14,12 @@ import { createWebAuthnVerifier } from '@hk/core/identity/infra-webauthn';
 import { createSmtpEmailSender } from '@hk/core/comms/infra-smtp';
 import type { PdfRenderer } from '@hk/core/documents/application';
 import { createGotenbergPdfRenderer } from '@hk/core/documents/infra-gotenberg';
+import type { FileStorage } from '@hk/core/files/application';
+import {
+  createNodeSha256,
+  createS3Client,
+  S3FileStorage,
+} from '@hk/core/files/infra-s3';
 import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
@@ -90,7 +96,30 @@ export interface CoreSettings {
   };
   /** Makes PDFs, or null where core has no PDF service (ADR 0111). */
   pdfRenderer: PdfRenderer | null;
+  /** Where files' bytes are, or null where core has no object store (ADR 0112). */
+  fileStorage: FileStorage | null;
 }
+
+/** The object store of the configuration, or null when it names none. */
+const fileStorageOf = (config: CoreConfig): FileStorage | null =>
+  config.S3_BUCKET === undefined || config.S3_REGION === undefined
+    ? null
+    : new S3FileStorage({
+        client: createS3Client({
+          region: config.S3_REGION,
+          ...(config.S3_ENDPOINT === undefined
+            ? {}
+            : { endpoint: config.S3_ENDPOINT }),
+          ...(config.S3_ACCESS_KEY_ID === undefined ||
+          config.S3_SECRET_ACCESS_KEY === undefined
+            ? {}
+            : {
+                accessKeyId: config.S3_ACCESS_KEY_ID,
+                secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+              }),
+        }),
+        bucket: config.S3_BUCKET,
+      });
 
 export const settingsFrom = (
   config: CoreConfig,
@@ -155,6 +184,8 @@ export const settingsFrom = (
   pdfRenderer: config.GOTENBERG_URL
     ? createGotenbergPdfRenderer({ url: config.GOTENBERG_URL })
     : null,
+  // Files in the object store core-worker clears up after (ADR 0112).
+  fileStorage: fileStorageOf(config),
 });
 
 /** The public half of a private key: the key without its secret part. */
@@ -217,6 +248,10 @@ export const createCoreParts = (
     senders: settings.senders,
     billingSettings: settings.billingSettings,
     pdfRenderer: settings.pdfRenderer,
+    files:
+      settings.fileStorage === null
+        ? null
+        : { storage: settings.fileStorage, createHasher: createNodeSha256 },
   });
 
   const health = new HealthRegistry({
