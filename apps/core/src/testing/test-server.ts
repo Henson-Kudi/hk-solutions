@@ -15,7 +15,11 @@ import {
   type TokenSigner,
 } from '@hk/platform/internal-auth';
 import { createMemoryLogger, type MemoryLogger } from '@hk/platform/logger';
-import { createTestSchema, type TestSchema } from '@hk/platform/testing';
+import {
+  createTestSchema,
+  type StartedObjectStore,
+  type TestSchema,
+} from '@hk/platform/testing';
 import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { CoreAppModule, type CoreAppParts } from '../app/app.module';
@@ -79,22 +83,35 @@ export interface TestServerOptions {
 /** The bucket core's tests keep files in. Keys carry each test's business. */
 export const TEST_FILES_BUCKET = 'hk-core-test-files';
 
+/** Core's test bucket in an object store, made if it is not there. */
+export const testFileStorageIn = async (
+  store: Omit<StartedObjectStore, 'stop'>,
+): Promise<S3FileStorage> => {
+  const client = createS3Client({
+    endpoint: store.endpoint,
+    region: store.region,
+    accessKeyId: store.accessKeyId,
+    secretAccessKey: store.secretAccessKey,
+  });
+  await ensureBucket(client, TEST_FILES_BUCKET);
+  return new S3FileStorage({ client, bucket: TEST_FILES_BUCKET });
+};
+
 /**
- * The object store the tests have (pnpm infra:up), with core's test bucket
- * made; otherwise null, and files answer 503, as on a server without one.
+ * The object store at HK_TEST_S3_ENDPOINT (pnpm infra:up); otherwise null,
+ * and files answer 503, as on a server without one. A test about files
+ * acquires a store itself (acquireObjectStore), which in CI starts one.
  */
 const testFileStorage = async (): Promise<S3FileStorage | null> => {
   const endpoint = process.env['HK_TEST_S3_ENDPOINT'];
   if (!endpoint) return null;
-  const client = createS3Client({
+  return testFileStorageIn({
     endpoint,
     region: process.env['HK_TEST_S3_REGION'] || 'us-east-1',
     // The test store takes any credentials. These are not secrets.
     accessKeyId: process.env['HK_TEST_S3_ACCESS_KEY'] || 'test',
     secretAccessKey: process.env['HK_TEST_S3_SECRET_KEY'] || 'test',
   });
-  await ensureBucket(client, TEST_FILES_BUCKET);
-  return new S3FileStorage({ client, bucket: TEST_FILES_BUCKET });
 };
 
 export const startTestServer = async (

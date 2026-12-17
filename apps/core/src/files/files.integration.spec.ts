@@ -11,23 +11,33 @@ import {
   type FileView,
 } from '@hk/contracts/core-api';
 import { giveFakePasskey } from '@hk/core/identity/application';
-import { postgresTestUrl } from '@hk/platform/testing';
+import {
+  acquireObjectStore,
+  objectStoreAvailable,
+  postgresTestUrl,
+  type StartedObjectStore,
+} from '@hk/platform/testing';
 import request from 'supertest';
 import { lastCodeOf } from '../testing/step-up';
-import { startTestServer, type TestServer } from '../testing/test-server';
+import {
+  startTestServer,
+  testFileStorageIn,
+  type TestServer,
+} from '../testing/test-server';
 
 /**
  * Files over HTTP (ADR 0112), as the gateway forwards each request: an
  * upload streamed to the object store, what a file is for its uploader,
  * and the bytes read only through what owns them. Core's real services on
  * a real PostgreSQL and a real S3-compatible store. Needs
- * HK_TEST_DATABASE_URL and HK_TEST_S3_ENDPOINT.
+ * HK_TEST_DATABASE_URL, and HK_TEST_S3_ENDPOINT or HK_TEST_CONTAINERS=1
+ * (CI starts a store).
  *
  * Every name, number and password here is invented.
  */
 const adminUrl = postgresTestUrl();
 const describeWithStore =
-  adminUrl && process.env['HK_TEST_S3_ENDPOINT'] ? describe : describe.skip;
+  adminUrl && objectStoreAvailable() ? describe : describe.skip;
 const describeWithPostgres = adminUrl ? describe : describe.skip;
 
 const PASSWORD = 'Marble47-orchard'; // gitleaks:allow (made up for the tests)
@@ -131,7 +141,7 @@ describe('test setup', () => {
   it('has a PostgreSQL and an object store to test against when running in CI', () => {
     if (process.env['CI']) {
       expect(adminUrl).toBeDefined();
-      expect(process.env['HK_TEST_S3_ENDPOINT']).toBeDefined();
+      expect(objectStoreAvailable()).toBe(true);
     }
   });
 });
@@ -206,12 +216,19 @@ describeWithStore('files', () => {
     }
   };
 
+  let store: StartedObjectStore;
+
   beforeAll(async () => {
-    state.server = await startTestServer(adminUrl as string);
-  }, 120_000);
+    store = (await acquireObjectStore()) as StartedObjectStore;
+    const fileStorage = await testFileStorageIn(store);
+    state.server = await startTestServer(adminUrl as string, {
+      settings: (settings) => ({ ...settings, fileStorage }),
+    });
+  }, 180_000);
 
   afterAll(async () => {
     await state.server?.stop();
+    await store?.stop();
   });
 
   beforeEach(async () => {
