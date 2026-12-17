@@ -138,7 +138,11 @@ import {
   createPgCatalogUnitOfWork,
   PgCatalogRepository,
 } from '@hk/core/catalog/infra-pg';
-import { createCatalogAudit, createNoCatalogUsage } from './assemble-catalog';
+import {
+  createCatalogAudit,
+  createNoCatalogUsage,
+  createPackCatalogProfiles,
+} from './assemble-catalog';
 import {
   PgLedgerRepository,
   createPgLedgerUnitOfWork,
@@ -720,14 +724,14 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     }),
   });
 
-  // The catalog (ADR 0036 to 0039, ADR 0109). Items wait for their routes,
-  // which bring the rules their prices and tax codes follow.
+  // The catalog (ADR 0036 to 0039, ADR 0109, ADR 0110).
   const catalog = createCatalog({
     catalog: new PgCatalogRepository(tables, newId),
     usage: createNoCatalogUsage(),
     gate,
     unitOfWork: createPgCatalogUnitOfWork(database),
     audit: createCatalogAudit(businessTrail),
+    profiles: createPackCatalogProfiles({ business, packs }),
     newId,
   });
 

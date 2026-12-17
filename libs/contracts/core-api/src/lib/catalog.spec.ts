@@ -6,6 +6,11 @@ import {
   catalogListQuery,
   createAttributeRequest,
   createCategoryRequest,
+  createItemRequest,
+  itemLookupQuery,
+  listItemsQuery,
+  updateItemRequest,
+  variantPlanRequest,
   createUnitRequest,
   createValueRequest,
   moveCategoryRequest,
@@ -236,5 +241,73 @@ describe('brands, attributes and values', () => {
       seedAttributesRequest.safeParse({ kind: 'clothing', language: 'ar' })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('an item', () => {
+  it('is made with its price as a decimal string, never a number', () => {
+    expect(
+      createItemRequest.safeParse({
+        itemId: ID,
+        fields: { name: 'Bread', price: '150' },
+      }).success,
+    ).toBe(true);
+    for (const price of [150, '1,50', '-5', '1e3', '']) {
+      expect(
+        createItemRequest.safeParse({
+          itemId: ID,
+          fields: { name: 'Bread', price },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('takes kit parts with decimal quantities, and refuses a kind it does not know', () => {
+    expect(
+      createItemRequest.safeParse({
+        itemId: ID,
+        fields: {
+          kind: 'kit',
+          name: 'Gift box',
+          price: '5000',
+          parts: [{ itemId: OTHER, quantity: '0.5' }],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      createItemRequest.safeParse({
+        itemId: ID,
+        fields: { kind: 'bundle', name: 'Gift box', price: '5000' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('never names its kind, serial kind or code in a change', () => {
+    for (const changes of [{ kind: 'kit' }, { serial: 'IMEI' }, { sku: 'X' }]) {
+      expect(updateItemRequest.safeParse({ version: 1, changes }).success).toBe(
+        false,
+      );
+    }
+    expect(
+      updateItemRequest.parse({ version: 1, changes: { price: '175' } }),
+    ).toEqual({ version: 1, changes: { price: '175' } });
+  });
+
+  it('is listed 50 at a time unless asked, never more than 100', () => {
+    expect(listItemsQuery.parse({})).toEqual({ limit: 50 });
+    expect(listItemsQuery.safeParse({ limit: '101' }).success).toBe(false);
+    expect(itemLookupQuery.safeParse({}).success).toBe(false);
+  });
+
+  it('plans variants from at least one attribute picked', () => {
+    expect(variantPlanRequest.safeParse({ selections: [] }).success).toBe(
+      false,
+    );
+    expect(
+      variantPlanRequest.safeParse({
+        selections: [{ attributeId: ID, valueIds: [OTHER] }],
+        overrides: [{ valueIds: [OTHER], exclude: true }],
+      }).success,
+    ).toBe(true);
   });
 });

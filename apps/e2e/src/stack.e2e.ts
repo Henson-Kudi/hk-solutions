@@ -862,6 +862,34 @@ describe('the Compose stack (plan row 3.11)', () => {
     expect(await categories.json()).toMatchObject({
       categories: [{ id: categoryId, name: 'Phones', parentId: null }],
     });
+    // An item, then what its code names, as a till would scan it (ADR 0110).
+    const itemId = randomUUID();
+    const item = await send(
+      'POST',
+      CORE_CATALOG_ROUTES.items,
+      {
+        itemId,
+        fields: {
+          name: 'Kora K3 phone',
+          price: '85000',
+          sku: 'TEL-E2E',
+          categoryId,
+        },
+      },
+      id,
+    );
+    expect(item.status).toBe(201);
+    const found = await send(
+      'GET',
+      `${CORE_CATALOG_ROUTES.itemLookup}?code=tel-e2e`,
+      undefined,
+      id,
+    );
+    expect(await found.json()).toMatchObject({
+      item: { id: itemId, sku: 'TEL-E2E', price: '85000' },
+      packaging: null,
+      variant: null,
+    });
     expect(
       (await send('GET', CORE_LEDGER_ROUTES.periods, undefined, id)).status,
     ).toBe(403);

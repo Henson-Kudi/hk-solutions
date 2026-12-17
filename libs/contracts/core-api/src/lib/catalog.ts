@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 /**
- * The business's catalog (ADR 0036 to 0039, ADR 0109), under /catalog, a
- * prefix of the `business` kind: every business has one. This part is its
- * groundwork: units of measure, categories, brands and their models, and
- * attributes with their values. Items come next.
+ * The business's catalog (ADR 0036 to 0039), under /catalog, a prefix of
+ * the `business` kind: every business has one. Its groundwork (units of
+ * measure, categories, brands and their models, attributes with their
+ * values: ADR 0109), and its items with their packagings, variants and
+ * kits (ADR 0110).
  *
- * Reading needs `catalog:view`; every change here needs
- * `catalog:configure`. A new entry is made under an id the app chose, so
+ * Reading needs `catalog:view`. A change to the groundwork needs
+ * `catalog:configure`; to items and variants `catalog:create`,
+ * `catalog:update`, or `catalog:archive` (which also deletes). A new entry is made under an id the app chose, so
  * that sending it twice makes one. A change carries the `version` the
  * person saw: one made since is not overwritten (409). DELETE removes only
  * what nothing ever used; anything else is archived instead (409).
@@ -82,6 +84,38 @@ export const CORE_CATALOG_ROUTES = {
   valueArchive: '/catalog/values/:valueId/archive',
   /** POST. */
   valueRestore: '/catalog/values/:valueId/restore',
+
+  /**
+   * GET: items by name, a page at a time. `catalog:view`. POST: a new one,
+   * goods, a service or a kit. `catalog:create`.
+   */
+  items: '/catalog/items',
+  /** GET: what a scanned or typed code names. `catalog:view`. */
+  itemLookup: '/catalog/items/lookup',
+  /**
+   * GET: one. `catalog:view`. PATCH: the fields sent. `catalog:update`.
+   * DELETE: only if nothing ever used it. `catalog:archive`.
+   */
+  item: '/catalog/items/:itemId',
+  /** POST. `catalog:archive`. */
+  itemArchive: '/catalog/items/:itemId/archive',
+  /** POST. `catalog:archive`. */
+  itemRestore: '/catalog/items/:itemId/restore',
+  /** GET: the item's variants, by number. `catalog:view`. POST: one more. `catalog:create`. */
+  itemVariants: '/catalog/items/:itemId/variants',
+  /** POST: the variants the values picked would make, making none. `catalog:view`. */
+  variantPreview: '/catalog/items/:itemId/variants/preview',
+  /** POST: every combination of the values picked not made yet. `catalog:create`. */
+  variantGenerate: '/catalog/items/:itemId/variants/generate',
+  /**
+   * PATCH: its name, barcode, price or cost. `catalog:update`. DELETE: only
+   * if nothing ever used it. `catalog:archive`.
+   */
+  variant: '/catalog/variants/:variantId',
+  /** POST. `catalog:archive`. */
+  variantArchive: '/catalog/variants/:variantId/archive',
+  /** POST. `catalog:archive`. */
+  variantRestore: '/catalog/variants/:variantId/restore',
 } as const;
 
 const id = z.uuid();
@@ -393,3 +427,251 @@ export const reorderedValues = z.strictObject({
   values: z.array(valueView),
 });
 export type ReorderedValues = z.infer<typeof reorderedValues>;
+
+// ── Items ───────────────────────────────────────────────────────────────────
+
+export const itemKind = z.enum(['goods', 'service', 'kit']);
+export const serialKind = z.enum(['IMEI', 'SERIAL_NUMBER', 'BARCODE']);
+/**
+ * An amount in the business's currency, as an exact decimal string: "1500",
+ * "12.50". Never a number. Core refuses more decimals than the currency has.
+ */
+export const catalogAmount = z.string().regex(/^\d{1,10}(\.\d{1,6})?$/);
+/** A system unit ("system:piece") or one of the business's. */
+const unitRef = z.string().min(1).max(64);
+const barcode = z.string().min(1).max(64);
+
+export const packagingFields = z.strictObject({
+  /** "Carton", "Paquet de 12". */
+  name: z.string().min(1).max(50),
+  /** How many base units it holds: 2 or more. */
+  quantity: z.number().int().min(2).max(1_000_000),
+  barcode: barcode.nullable().optional(),
+  /** Its own price; quantity x the item's when left out or null. */
+  price: catalogAmount.nullable().optional(),
+});
+
+export const kitPartFields = z.strictObject({
+  itemId: id,
+  /** The variant, when the part has variants. */
+  variantId: id.nullable().optional(),
+  /** In the part's base unit: "2", or "0.5" of something sold by weight. */
+  quantity: z.string().regex(/^\d{1,7}(\.\d{1,3})?$/),
+});
+
+const itemShape = {
+  name: z.string().min(1).max(200),
+  description: nullableText(2000),
+  categoryId: id.nullable(),
+  brandId: id.nullable(),
+  modelId: id.nullable(),
+  unitId: unitRef,
+  barcode: barcode.nullable(),
+  price: catalogAmount,
+  cost: catalogAmount.nullable(),
+  /** One of the country pack's codes: "TVA_STD". */
+  taxCode: z.string().min(1).max(40),
+  tracksStock: z.boolean(),
+  packagings: z.array(packagingFields).max(10),
+  parts: z.array(kitPartFields).max(50),
+};
+
+/**
+ * A new item. Goods when no kind is given, counted in pieces, stocked. A
+ * service is counted in services and never stocked; a kit is made of its
+ * parts and holds no stock. The code is made up when left blank; the tax
+ * code is the pack's proposal for the business when left out.
+ */
+export const createItemRequest = z.strictObject({
+  itemId: id,
+  fields: z.strictObject({
+    kind: itemKind.optional(),
+    /** The code (SKU): capitals, unique in the business; fixed once made. */
+    sku: z.string().max(40).nullable().optional(),
+    /** For stocked goods told apart one by one. Fixed once made. */
+    serial: serialKind.nullable().optional(),
+    name: itemShape.name,
+    description: itemShape.description.optional(),
+    categoryId: itemShape.categoryId.optional(),
+    brandId: itemShape.brandId.optional(),
+    modelId: itemShape.modelId.optional(),
+    unitId: itemShape.unitId.optional(),
+    barcode: itemShape.barcode.optional(),
+    price: itemShape.price,
+    cost: itemShape.cost.optional(),
+    taxCode: itemShape.taxCode.optional(),
+    tracksStock: itemShape.tracksStock.optional(),
+    packagings: itemShape.packagings.optional(),
+    parts: itemShape.parts.optional(),
+  }),
+});
+export type CreateItemRequest = z.infer<typeof createItemRequest>;
+
+/** Only the fields to change; a list is replaced whole. Kind, serial and code never change. */
+export const updateItemRequest = patchOf(itemShape);
+export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
+
+export const listItemsQuery = z.strictObject({
+  status: catalogStatus.optional(),
+  categoryId: id.optional(),
+  brandId: id.optional(),
+  /** Words of the name, or the start of a code or barcode. */
+  search: z.string().min(1).max(100).optional(),
+  /** The `next` of the page before. */
+  after: z.string().min(1).max(400).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListItemsQuery = z.infer<typeof listItemsQuery>;
+
+export const itemLookupQuery = z.strictObject({
+  /** As scanned or typed: a code in any letters, or a barcode. */
+  code: z.string().min(1).max(100),
+});
+export type ItemLookupQuery = z.infer<typeof itemLookupQuery>;
+
+export const packagingView = z.strictObject({
+  name: z.string(),
+  quantity: z.number().int(),
+  barcode: z.string().nullable(),
+  price: z.string().nullable(),
+});
+
+export const itemView = z.strictObject({
+  id,
+  kind: itemKind,
+  sku: z.string(),
+  serial: serialKind.nullable(),
+  name: z.string(),
+  description: z.string().nullable(),
+  categoryId: id.nullable(),
+  brandId: id.nullable(),
+  modelId: id.nullable(),
+  unitId: z.string(),
+  barcode: z.string().nullable(),
+  price: z.string(),
+  cost: z.string().nullable(),
+  taxCode: z.string(),
+  tracksStock: z.boolean(),
+  packagings: z.array(packagingView),
+  parts: z.array(
+    z.strictObject({
+      itemId: id,
+      variantId: id.nullable(),
+      quantity: z.string(),
+    }),
+  ),
+  status: catalogStatus,
+  version,
+});
+export type ItemView = z.infer<typeof itemView>;
+
+export const itemPage = z.strictObject({
+  items: z.array(itemView),
+  /** Sent back as `after` for the next page; null on the last. */
+  next: z.string().nullable(),
+});
+export type ItemPage = z.infer<typeof itemPage>;
+
+export const itemUpdated = z.strictObject({
+  item: itemView,
+  /** The fields that changed. */
+  changed: z.array(z.string()),
+});
+export type ItemUpdated = z.infer<typeof itemUpdated>;
+
+// ── Variants ────────────────────────────────────────────────────────────────
+
+const variantValue = z.strictObject({ attributeId: id, valueId: id });
+
+export const variantView = z.strictObject({
+  id,
+  itemId: id,
+  /** Its item's code, "/" and its number: "TEL-K3J9QX/2". */
+  code: z.string(),
+  name: z.string(),
+  values: z.array(variantValue),
+  barcode: z.string().nullable(),
+  /** Its own price, or null for the item's. */
+  price: z.string().nullable(),
+  cost: z.string().nullable(),
+  status: catalogStatus,
+  version,
+});
+export type VariantView = z.infer<typeof variantView>;
+
+export const variantList = z.strictObject({ variants: z.array(variantView) });
+export type VariantList = z.infer<typeof variantList>;
+
+export const itemLookup = z.strictObject({
+  item: itemView,
+  /** The packaging whose barcode it was. */
+  packaging: packagingView.nullable(),
+  /** The variant whose code or barcode it was. */
+  variant: variantView.nullable(),
+});
+export type ItemLookup = z.infer<typeof itemLookup>;
+
+/** The values picked, per attribute, and changes to single combinations. */
+export const variantPlanRequest = z.strictObject({
+  selections: z
+    .array(
+      z.strictObject({
+        attributeId: id,
+        valueIds: z.array(id).min(1).max(100),
+      }),
+    )
+    .min(1)
+    .max(10),
+  overrides: z
+    .array(
+      z.strictObject({
+        /** The combination: one value per attribute picked. */
+        valueIds: z.array(id).min(1).max(10),
+        /** Left out: never made. */
+        exclude: z.boolean().optional(),
+        name: z.string().min(1).max(200).optional(),
+        price: catalogAmount.optional(),
+        cost: catalogAmount.optional(),
+      }),
+    )
+    .max(500)
+    .optional(),
+});
+export type VariantPlanRequest = z.infer<typeof variantPlanRequest>;
+
+export const variantPreview = z.strictObject({
+  variants: z.array(
+    z.strictObject({
+      name: z.string(),
+      values: z.array(variantValue),
+      price: z.string().nullable(),
+      cost: z.string().nullable(),
+      /** Left out by an override: shown, never made. */
+      excluded: z.boolean(),
+      /** The item has it already: not made again. */
+      exists: z.boolean(),
+    }),
+  ),
+});
+export type VariantPreview = z.infer<typeof variantPreview>;
+
+/** One variant, by its values or by a name of its own. */
+export const addVariantRequest = z.strictObject({
+  variantId: id,
+  fields: z.strictObject({
+    values: z.array(variantValue).max(10).optional(),
+    name: z.string().min(1).max(200).nullable().optional(),
+    barcode: barcode.nullable().optional(),
+    price: catalogAmount.nullable().optional(),
+    cost: catalogAmount.nullable().optional(),
+  }),
+});
+export type AddVariantRequest = z.infer<typeof addVariantRequest>;
+
+export const updateVariantRequest = patchOf({
+  name: z.string().min(1).max(200),
+  barcode: barcode.nullable(),
+  price: catalogAmount.nullable(),
+  cost: catalogAmount.nullable(),
+});
+export type UpdateVariantRequest = z.infer<typeof updateVariantRequest>;

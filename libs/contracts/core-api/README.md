@@ -153,7 +153,14 @@ Under `/catalog`: units (the system ones, then the business's), categories (flat
 builds the tree), brands with their models, and attributes with their values and the categories
 they are linked to. Reading needs `catalog:view`, every change `catalog:configure`. A new entry
 carries the app's id; a change carries the `version` seen (409 when it has moved on); `DELETE`
-removes only what nothing used (409 otherwise: archive it). A rule broken is 422. Items come next.
+removes only what nothing used (409 otherwise: archive it). A rule broken is 422.
+
+Items (ADR 0110): goods, services and kits (a kit's parts and goods' packagings are sent with the
+item), listed by name 50 a page with `next`, and found by what a till scans:
+`GET /catalog/items/lookup?code=` answers the item and the packaging or variant the code was.
+Prices are decimal strings with no more decimals than the business's currency has. A new item is
+proposed the pack's tax code for the business: one that charges VAT if it is liable, one that does
+not otherwise. Variants are previewed (a POST that changes nothing), then generated once.
 
 ## Passkeys (ADR 0085)
 
