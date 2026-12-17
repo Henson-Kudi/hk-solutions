@@ -11,6 +11,7 @@ import {
   signedUp,
   type AccountView,
 } from '@hk/contracts/core-api';
+import { coreJournalPosted } from '@hk/contracts/events';
 import { ACCOUNT_ERRORS } from '@hk/core/accounts/domain';
 import { giveFakePasskey } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
@@ -496,4 +497,34 @@ describeWithPostgres('the chart of accounts', () => {
     ]);
     expect(JSON.stringify(rows)).not.toContain('Secret');
   });
+
+  /** The journals announced on core's outbox for the business (ADR 0113). */
+  const announcedJournals = async (): Promise<string[]> => {
+    const { rows } = await server.schema.admin.query(
+      `select payload from ${server.schema.name}.outbox
+        where business_id = $1 and topic = $2
+        order by occurred_at, id`,
+      [scope.businessId, coreJournalPosted.topic],
+    );
+    return rows.map((row) => String(row.payload.journalId));
+  };
+
+  // ⚑ ADR 0113: written before the code, merged marked it.failing.
+  it.failing(
+    'announces the journal that moves a balance to the account beneath',
+    async () => {
+      const till = await byCode('571');
+      await bringIn(till.id, '250000');
+      expect(await announcedJournals()).toHaveLength(1);
+      await add({
+        code: '5711',
+        name: named('Till 1'),
+        parentId: till.id,
+        takesOverParent: true,
+      });
+      const announced = await announcedJournals();
+      expect(announced).toHaveLength(2);
+      expect(new Set(announced).size).toBe(2);
+    },
+  );
 });

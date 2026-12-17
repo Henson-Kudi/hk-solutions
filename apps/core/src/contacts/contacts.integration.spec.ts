@@ -18,6 +18,7 @@ import {
   signedUp,
   type ContactView,
 } from '@hk/contracts/core-api';
+import { coreJournalPosted } from '@hk/contracts/events';
 import { CONTACT_ERRORS } from '@hk/core/contacts/domain';
 import { giveFakePasskey } from '@hk/core/identity/application';
 import { postgresTestUrl } from '@hk/platform/testing';
@@ -676,5 +677,34 @@ describeWithPostgres('the contacts', () => {
         expect([route, fromRole.status]).toEqual([route, 403]);
       }
     }
+  });
+
+  /** The numbers of the journals announced on core's outbox for the business (ADR 0113). */
+  const announcedJournals = async (): Promise<string[]> => {
+    const { rows } = await server.schema.admin.query(
+      `select payload from ${server.schema.name}.outbox
+        where business_id = $1 and topic = $2
+        order by occurred_at, id`,
+      [scope.businessId, coreJournalPosted.topic],
+    );
+    return rows.map((row) => String(row.payload.number));
+  };
+
+  // ⚑ ADR 0113: written before the code, merged marked it.failing.
+  it.failing('announces a contact’s opening balance once', async () => {
+    const made = await create(customer('Bea Example'));
+    const body = {
+      role: 'customer',
+      amount: '75000',
+      side: 'owed_to_us',
+      offsetAccountId: ids.get('101'),
+      branchId: main,
+    };
+    const route = at(ROUTES.openingBalance, { contactId: made.id });
+    const posted = contactOpeningBalancePosted.parse(
+      (await send('post', route, body)).body,
+    );
+    await send('post', route, body);
+    expect(await announcedJournals()).toEqual([posted.journalNumber]);
   });
 });

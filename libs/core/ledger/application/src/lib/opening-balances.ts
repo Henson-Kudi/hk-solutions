@@ -20,6 +20,7 @@ import type {
   BusinessScope,
   ChartReader,
   LedgerAudit,
+  LedgerEvents,
   LedgerProfiles,
   LedgerRepository,
   LedgerUnitOfWork,
@@ -60,6 +61,11 @@ export interface OpeningBalancesOptions {
   newId: () => string;
   /** Optional: where what people do is recorded. */
   audit?: LedgerAudit;
+  /**
+   * Optional: where each journal posted is announced (ADR 0113). The server
+   * always gives it; core's Postgres route tests check it.
+   */
+  events?: LedgerEvents;
   /**
    * Optional: the business's own date today, as for the ledger's other
    * postings (ADR 0053, `LedgerOptions.today`; `Today`).

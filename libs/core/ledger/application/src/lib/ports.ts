@@ -315,3 +315,18 @@ export interface LedgerAuditEvent {
 export interface LedgerAudit {
   record(scope: BusinessScope, event: LedgerAuditEvent): Promise<void>;
 }
+
+/**
+ * Where a journal is announced once it is posted (ADR 0113). On the server
+ * this is `core.journal.posted` on core's outbox, so a product can link the
+ * journal to its document.
+ *
+ * Called inside the unit of work that stores the journal, right after it is
+ * stored, whatever made it: an event, an exception tried again, a journal
+ * entered by hand, a reversal, a revaluation, opening balances, a contact's
+ * opening balance or an account's balance moved. So the announcement is kept
+ * with the journal or not at all, and a journal is announced once.
+ */
+export interface LedgerEvents {
+  journalPosted(journal: JournalEntry): Promise<void>;
+}

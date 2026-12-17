@@ -21,6 +21,7 @@ import type {
   ChartReader,
   LedgerAudit,
   LedgerAuditEvent,
+  LedgerEvents,
   LedgerProfile,
   LedgerProfiles,
   LedgerRepository,
@@ -222,6 +223,8 @@ interface Books {
   years: FiscalYear[];
   periods: Period[];
   journals: JournalEntry[];
+  /** The journals announced, in order: kept with the books, so undone with them. */
+  announced: JournalEntry[];
   exceptions: StoredException[];
   balances: AccountBalance[];
   sequences: Record<string, number>;
@@ -230,6 +233,13 @@ interface Books {
 export interface InMemoryLedgerStore {
   ledger: LedgerRepository;
   unitOfWork: LedgerUnitOfWork;
+  /**
+   * Where journals are announced (ADR 0113), as the outbox does it on the
+   * server: inside the unit of work, and undone with it.
+   */
+  events: LedgerEvents;
+  /** The journals announced for a business, in order. FOR TESTS. */
+  announced(scope: BusinessScope): JournalEntry[];
 }
 
 export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
@@ -250,6 +260,7 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
       years: [],
       periods: [],
       journals: [],
+      announced: [],
       exceptions: [],
       balances: [],
       sequences: {},
@@ -605,7 +616,16 @@ export const createInMemoryLedgerStore = (): InMemoryLedgerStore => {
     },
   };
 
-  return { ledger, unitOfWork };
+  const events: LedgerEvents = {
+    journalPosted: async (journal) => {
+      here('journalPosted').announced.push(copy(journal));
+    },
+  };
+
+  const announced = (scope: BusinessScope): JournalEntry[] =>
+    copy(books[keyOf(scope)]?.announced ?? []);
+
+  return { ledger, unitOfWork, events, announced };
 };
 
 /** The made-up rules and currency of core/ledger/domain, FOR TESTS. */
