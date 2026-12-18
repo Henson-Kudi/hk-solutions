@@ -63,6 +63,14 @@ export interface AddressPartDef {
  */
 export interface AddressFormat {
   readonly lines: readonly (readonly AddressPartDef[])[];
+  /**
+   * Parts a screen starts from the business's legal details: the part, and
+   * the key of the registration field whose value it takes (ADR 0114). A
+   * suggestion only: the person may change it, since a business licensed in
+   * one place may work from another. The field must be a select field whose
+   * every option the part also lists.
+   */
+  readonly prefill?: Readonly<Partial<Record<AddressPart, string>>>;
 }
 
 export const ADDRESS_ERRORS = {

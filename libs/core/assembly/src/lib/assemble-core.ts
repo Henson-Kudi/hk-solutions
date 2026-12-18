@@ -195,15 +195,19 @@ import {
   createBusinesses,
   countryRequirements,
   createLegalChangePreview,
+  createDetails,
   createLocations,
+  createSettings,
   createTenancyAudit,
   type BusinessesService,
   type CountryRequirements,
+  type DetailsService,
   type LocationsService,
 } from '@hk/core/tenancy/application';
 import {
   PgBranchRepository,
   PgBusinessRepository,
+  PgSettingsRepository,
   PgTenantRepository,
   PgWarehouseRepository,
   createPgTenancyUnitOfWork,
@@ -325,6 +329,8 @@ export interface Core {
   /** Tenancy: what each country served asks of a business. */
   countries: readonly CountryRequirements[];
   locations: LocationsService;
+  /** Tenancy: how to reach the business and its branches (ADR 0115). */
+  details: DetailsService;
   chart: ChartOfAccountsService;
   ledger: LedgerService;
   /** What the accounts held on the first day the books were kept here. */
@@ -666,6 +672,16 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     clock,
     newId,
   });
+  const details = createDetails({
+    settings: createSettings({
+      businesses: businessRows,
+      branches,
+      settings: new PgSettingsRepository(tables, newId),
+      unitOfWork: tenancyUnitOfWork,
+      audit: tenancyAudit,
+    }),
+    packs,
+  });
   const gate = createBusinessGate({ businesses: businessRows, branches });
 
   // Tier 2 recovery (ADR 0087, ADR 0090): tenancy says who owns an open
@@ -904,6 +920,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     businesses,
     countries: countryRequirements(packs),
     locations,
+    details,
     chart,
     ledger,
     openingBalances,

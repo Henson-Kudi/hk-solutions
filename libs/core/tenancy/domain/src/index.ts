@@ -1,4 +1,5 @@
 export * from './lib/business';
+export * from './lib/details';
 export * from './lib/errors';
 export * from './lib/location';
 export * from './lib/settings';

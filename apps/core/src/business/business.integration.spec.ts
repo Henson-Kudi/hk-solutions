@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
+  CORE_BRANCH_ROUTES,
   CORE_BUSINESS_ROUTES,
   CORE_COUNTRY_ROUTES,
   GATEWAY_FORWARD_SCOPE,
@@ -8,6 +9,7 @@ import {
   STEP_UP_TOKEN_HEADER,
   businessView,
   countries,
+  detailsView,
   signedUp,
   type BusinessView,
 } from '@hk/contracts/core-api';
@@ -357,5 +359,151 @@ describeWithPostgres('a business', () => {
     expect(
       cameroon?.registrationFields.find(({ key }) => key === 'niu'),
     ).toMatchObject({ sensitive: true, kind: 'text' });
+    // How to ask for an address there (ADR 0114).
+    const parts = cameroon?.addressFormat.lines.flat() ?? [];
+    expect(parts.map(({ part }) => part)).not.toContain('postalCode');
+    expect(parts.find(({ part }) => part === 'city')?.required).toBe(true);
+    expect(parts.find(({ part }) => part === 'region')?.options).toHaveLength(
+      10,
+    );
+    const uae = list.find(({ code }) => code === 'AE');
+    expect(uae?.addressFormat.prefill).toEqual({ region: 'emirate' });
+  });
+
+  describe('its details (ADR 0115)', () => {
+    const DETAILS = CORE_BUSINESS_ROUTES.details;
+    const branchDetails = (branchId: string) =>
+      CORE_BRANCH_ROUTES.details.replace(':branchId', branchId);
+    const ADDRESS = {
+      line1: 'Rue Example 12',
+      area: 'Akwa',
+      poBox: '1234',
+      city: 'Douala',
+      region: 'littoral',
+    };
+
+    const mainBranch = async (): Promise<string> => {
+      const answer = await send(owner, 'get', CORE_BRANCH_ROUTES.branches);
+      expect(answer.status).toBe(200);
+      const found = (
+        answer.body as { branches: { id: string; isMain: boolean }[] }
+      ).branches.find(({ isMain }) => isMain);
+      return found?.id ?? '';
+    };
+
+    it('are filled in by the business and shown by a branch until it has its own', async () => {
+      const before = await send(owner, 'get', DETAILS, { permissions: [] });
+      expect(before.status).toBe(200);
+      expect(detailsView.parse(before.body).values.address).toBeNull();
+
+      const filled = await send(owner, 'patch', DETAILS, {
+        body: {
+          address: ADDRESS,
+          phone: '677 00 00 01',
+          email: 'shop@example.com',
+          website: 'example.com',
+          hours: { mon: [{ opens: '08:00', closes: '17:00' }] },
+        },
+      });
+      expect(filled.status).toBe(200);
+      expect(detailsView.parse(filled.body).values).toEqual({
+        address: ADDRESS,
+        phone: '+237677000001',
+        email: 'shop@example.com',
+        website: 'https://example.com',
+        hours: { mon: [{ opens: '08:00', closes: '17:00' }] },
+      });
+
+      const branch = branchDetails(await mainBranch());
+      const inherited = detailsView.parse(
+        (await send(owner, 'get', branch, { permissions: [] })).body,
+      );
+      expect(inherited.values.phone).toBe('+237677000001');
+      expect(inherited.sources.phone).toBe('business');
+
+      const own = await send(owner, 'patch', branch, {
+        body: { phone: '+237 677 00 00 02', address: { city: 'Yaoundé' } },
+      });
+      expect(own.status).toBe(200);
+      expect(detailsView.parse(own.body)).toMatchObject({
+        values: {
+          phone: '+237677000002',
+          address: { city: 'Yaoundé' },
+          email: 'shop@example.com',
+        },
+        sources: { phone: 'branch', address: 'branch', email: 'business' },
+      });
+      // The business's own are unchanged.
+      expect(
+        detailsView.parse(
+          (await send(owner, 'get', DETAILS, { permissions: [] })).body,
+        ).values.phone,
+      ).toBe('+237677000001');
+    });
+
+    it('refuses what the country or the branch cannot have, without quoting it', async () => {
+      const unknown = await send(owner, 'patch', DETAILS, {
+        body: { address: { city: 'Douala', postalCode: '98765' } },
+      });
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.code).toBe('ADDRESS_PART_UNKNOWN');
+      expect(JSON.stringify(unknown.body)).not.toContain('98765');
+
+      const phone = await send(owner, 'patch', DETAILS, {
+        body: { phone: '999 99 99 99' },
+      });
+      expect(phone.status).toBe(422);
+      expect(phone.body.code).toBe(TENANCY_ERRORS.DETAILS_INVALID);
+      expect(JSON.stringify(phone.body)).not.toContain('999');
+
+      const email = await send(
+        owner,
+        'patch',
+        branchDetails(await mainBranch()),
+        {
+          body: { email: 'branch@example.com' },
+        },
+      );
+      // Not a field a branch's request has at all.
+      expect(email.status).toBe(400);
+    });
+
+    it('are seen by every member and changed only with the permission', async () => {
+      await open();
+      expect(
+        (await send(cashier, 'get', DETAILS, { permissions: [] })).status,
+      ).toBe(200);
+      const refused = await send(cashier, 'patch', DETAILS, {
+        body: { phone: '677000003' },
+      });
+      expect(refused.status).toBe(403);
+      const noPermission = await send(owner, 'patch', DETAILS, {
+        body: { phone: '677000003' },
+        permissions: [],
+      });
+      expect(noPermission.status).toBe(403);
+    });
+
+    it('write each change in the trail by field, never the value', async () => {
+      await send(owner, 'patch', DETAILS, {
+        body: { phone: '677000004', email: 'shop@example.com' },
+      });
+      const rows = (await trail()).filter(
+        (row) => row.entity_type === 'core.setting',
+      );
+      expect(rows).toEqual([
+        expect.objectContaining({
+          action: 'update',
+          entity_id: 'core.details',
+          details: {
+            key: 'core.details',
+            branchId: null,
+            fields: ['email', 'phone'],
+          },
+        }),
+      ]);
+      expect(JSON.stringify(rows)).not.toContain('677000004');
+      expect(JSON.stringify(rows)).not.toContain('example.com');
+    });
   });
 });

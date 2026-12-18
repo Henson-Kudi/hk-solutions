@@ -2,11 +2,15 @@ import {
   CORE_BUSINESS_ROUTES,
   CORE_COUNTRY_ROUTES,
   businessView,
+  changeBusinessDetailsRequest,
   changeLegalDetailsRequest,
+  detailsView,
   updateBusinessRequest,
   type BusinessView,
+  type ChangeBusinessDetailsRequest,
   type ChangeLegalDetailsRequest,
   type Countries,
+  type DetailsView,
   type UpdateBusinessRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
@@ -73,6 +77,34 @@ export class BusinessController {
       changes,
       stepUpId,
     });
+  }
+
+  /**
+   * How to reach the business (ADR 0115). Every member may see it: it is
+   * what the business prints for its customers.
+   */
+  @Get(CORE_BUSINESS_ROUTES.details)
+  async details(@CurrentPrincipal() user: UserPrincipal): Promise<DetailsView> {
+    return detailsView.parse(
+      await this.core.details.viewDetails(await inBusiness(this.core, user)),
+    );
+  }
+
+  @Patch(CORE_BUSINESS_ROUTES.details)
+  @HttpCode(200)
+  @RequirePermission('business:update')
+  @Idempotent({ transactions: 'own' })
+  async changeDetails(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(changeBusinessDetailsRequest))
+    changes: ChangeBusinessDetailsRequest,
+  ): Promise<DetailsView> {
+    return detailsView.parse(
+      await this.core.details.changeBusinessDetails({
+        ...(await inBusiness(this.core, user)),
+        changes,
+      }),
+    );
   }
 }
 

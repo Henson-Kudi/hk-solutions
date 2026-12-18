@@ -1,7 +1,6 @@
-import { parsePhoneNumber } from '@hk/core/comms/domain';
+import { parseLocalPhoneNumber } from '@hk/core/comms/domain';
 import type { CountryCode } from '@hk/country-packs/kernel';
 import { DomainError, err, type Result } from '@hk/platform/universal';
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { CONTACT_ERRORS } from './errors';
 
 /**
@@ -18,15 +17,6 @@ export const parseContactPhone = (
       details: { field: 'phones', reason: 'number_invalid' },
     }),
   );
-  if (typeof input !== 'string') return invalid;
-  const compact = input.replace(/[\s().-]+/g, '');
-  if (compact.startsWith('+')) {
-    const international = parsePhoneNumber(compact);
-    return international.ok ? international : invalid;
-  }
-  // Digits only reach the library: nothing else is a local number.
-  if (!/^\d{4,15}$/.test(compact)) return invalid;
-  const parsed = parsePhoneNumberFromString(compact, region);
-  if (!parsed || !parsed.isValid()) return invalid;
-  return parsePhoneNumber(parsed.number);
+  const parsed = parseLocalPhoneNumber(input, region);
+  return parsed.ok ? parsed : invalid;
 };

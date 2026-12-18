@@ -24,7 +24,9 @@ import {
   type SettingsService,
 } from './settings';
 import {
+  DETAILS_PARITY_TRANSCRIPT,
   SETTINGS_PARITY_TRANSCRIPT,
+  runDetailsParityScenario,
   runSettingsParityScenario,
   settingsRepositoryConformance,
 } from './settings-conformance';
@@ -75,6 +77,12 @@ describe('settings storage in memory', () => {
     expect(
       await runSettingsParityScenario(createInMemoryTenancyStore()),
     ).toEqual(SETTINGS_PARITY_TRANSCRIPT);
+  });
+
+  it('views the business’s details to the same result as every other storage', async () => {
+    expect(
+      await runDetailsParityScenario(createInMemoryTenancyStore()),
+    ).toEqual(DETAILS_PARITY_TRANSCRIPT);
   });
 });
 

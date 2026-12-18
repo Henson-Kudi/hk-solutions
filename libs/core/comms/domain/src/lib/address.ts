@@ -80,6 +80,35 @@ export const parsePhoneNumber = (input: unknown): Result<string> => {
     : err(invalid('phone number'));
 };
 
+/**
+ * A phone number as a person types it into a form: with its country code
+ * ("+237 677 23 45 12"), or the local way ("677 23 45 12"), read as a
+ * number of `region`, an ISO 3166-1 alpha-2 code such as the business's own
+ * country. Returns E.164.
+ *
+ * Only for a number someone typed about themselves or their business. A
+ * number a message is sent to on someone's word goes through
+ * parsePhoneNumber, which takes no default country.
+ */
+export const parseLocalPhoneNumber = (
+  input: unknown,
+  region: string,
+): Result<string> => {
+  if (typeof input !== 'string') return err(invalid('phone number'));
+  const compact = input.replace(/[\s().-]+/g, '');
+  if (compact.startsWith('+')) return parsePhoneNumber(compact);
+  // Digits only reach the library: nothing else is a local number.
+  if (!/^\d{4,15}$/.test(compact) || !/^[A-Z]{2}$/.test(region)) {
+    return err(invalid('phone number'));
+  }
+  const parsed = parsePhoneNumberFromString(
+    compact,
+    region as Parameters<typeof parsePhoneNumberFromString>[1],
+  );
+  if (!parsed || !parsed.isValid()) return err(invalid('phone number'));
+  return parsePhoneNumber(parsed.number);
+};
+
 const DOT = '•';
 
 /**

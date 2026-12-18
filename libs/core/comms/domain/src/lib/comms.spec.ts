@@ -3,6 +3,7 @@ import {
   maskEmail,
   maskPhone,
   parseEmailAddress,
+  parseLocalPhoneNumber,
   parsePhoneNumber,
 } from './address';
 import {
@@ -149,6 +150,29 @@ describe('phone numbers', () => {
     ['+123456789012345', 'fifteen digits that fit no country'],
   ])('rejects "%s" (%s)', (input) => {
     expect(codeOf(parsePhoneNumber(input))).toBe(COMMS_ERRORS.ADDRESS_INVALID);
+  });
+
+  describe('typed the local way', () => {
+    it.each([
+      ['677 23 45 12', 'CM', '+237677234512'],
+      ['050 000 0001', 'AE', '+971500000001'],
+      ['+33 6 12 34 56 78', 'CM', '+33612345678'],
+    ])('reads "%s" in %s as %s', (input, region, expected) => {
+      expect(valueOf(parseLocalPhoneNumber(input, region))).toBe(expected);
+    });
+
+    it.each([
+      ['999 99 99 99', 'CM', 'digits no Cameroon number starts with'],
+      ['677 23 45 12', 'cm', 'a region not in upper case'],
+      ['677 23 45 12', 'ZZ', 'a region that does not exist'],
+      ['677-23-45-12 x5', 'CM', 'letters'],
+      ['+237999999999', 'CM', 'an international number that is not valid'],
+      [42 as unknown, 'CM', 'not text'],
+    ])('rejects "%s" in %s (%s)', (input: unknown, region: string) => {
+      expect(codeOf(parseLocalPhoneNumber(input, region))).toBe(
+        COMMS_ERRORS.ADDRESS_INVALID,
+      );
+    });
   });
 
   it('never quotes a number its country could not have issued', () => {

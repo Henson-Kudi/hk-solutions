@@ -27,6 +27,23 @@ export interface CountryRequirements {
     /** An ID number: hide it on screen. */
     sensitive: boolean;
   }[];
+  /**
+   * How an address is written there (ADR 0114): its lines in print order,
+   * each with its parts side by side. A part not listed is not asked for.
+   */
+  addressFormat: {
+    lines: readonly (readonly {
+      part: string;
+      label: LocalizedText;
+      required: boolean;
+      /** A fixed list to choose from; empty for free text. */
+      options: readonly { key: string; label: LocalizedText }[];
+      /** Printed before the value: "P.O. Box". */
+      prefix: LocalizedText | null;
+    }[])[];
+    /** Parts a screen starts from a registration field, by the field's key. */
+    prefill: Readonly<Record<string, string>>;
+  };
 }
 
 /** The countries served. On the server, the pack registry. */
@@ -55,4 +72,23 @@ export const countryRequirements = (
       options: (field.options ?? []).map(({ key, label }) => ({ key, label })),
       sensitive: field.sensitive ?? false,
     })),
+    addressFormat: {
+      lines: pack.address.lines.map((line) =>
+        line.map((def) => ({
+          part: def.part,
+          label: def.label,
+          required: def.required,
+          options: (def.options ?? []).map(({ key, label }) => ({
+            key,
+            label,
+          })),
+          prefix: def.prefix ?? null,
+        })),
+      ),
+      prefill: Object.fromEntries(
+        Object.entries(pack.address.prefill ?? {}).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined,
+        ),
+      ),
+    },
   }));

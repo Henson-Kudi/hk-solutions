@@ -700,6 +700,38 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
   for (const issue of findAddressFormatIssues(pack.address)) {
     report('address', issue);
   }
+  // A part started from the legal details must take every value the field
+  // may hold, so a suggestion is always an address the format accepts.
+  for (const [part, fieldKey] of Object.entries(pack.address.prefill ?? {})) {
+    const def = pack.address.lines.flat().find((item) => item.part === part);
+    const field = pack.business.registrationFields.find(
+      (item) => item.key === fieldKey,
+    );
+    if (def === undefined) {
+      report('address', `prefills "${part}", which it does not show`);
+    } else if (field === undefined) {
+      report(
+        'address',
+        `prefills "${part}" from "${String(fieldKey)}", which is not a registration field`,
+      );
+    } else if (field.kind !== 'select' || field.sensitive === true) {
+      report(
+        'address',
+        `prefills "${part}" from "${String(fieldKey)}", which is not a plain select field`,
+      );
+    } else {
+      const keys = (def.options ?? []).map((option) => option.key);
+      const missing = (field.options ?? []).find(
+        (option) => !keys.includes(option.key),
+      );
+      if (def.options === undefined || missing !== undefined) {
+        report(
+          'address',
+          `prefills "${part}" from "${String(fieldKey)}", whose options it does not all list`,
+        );
+      }
+    }
+  }
 
   // ── contacts ──
   const documents = pack.contacts?.identityDocuments ?? [];

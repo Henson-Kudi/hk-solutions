@@ -2,7 +2,9 @@ import {
   CORE_BRANCH_ROUTES,
   CORE_WAREHOUSE_ROUTES,
   branchView,
+  changeBranchDetailsRequest,
   createBranchRequest,
+  detailsView,
   createWarehouseRequest,
   listBranchesQuery,
   listWarehousesQuery,
@@ -10,7 +12,9 @@ import {
   warehouseView,
   type BranchList,
   type BranchView,
+  type ChangeBranchDetailsRequest,
   type CreateBranchRequest,
+  type DetailsView,
   type CreateWarehouseRequest,
   type ListBranchesQuery,
   type ListWarehousesQuery,
@@ -97,6 +101,42 @@ export class BranchesController {
         ...(await inBusiness(this.core, user)),
         ...changes,
         branchId,
+      }),
+    );
+  }
+
+  /**
+   * How to reach a branch, with what it takes from the business (ADR 0115).
+   * Every member may see a branch they work in.
+   */
+  @Get(CORE_BRANCH_ROUTES.details)
+  async details(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Param('branchId', idParam) branchId: string,
+  ): Promise<DetailsView> {
+    return detailsView.parse(
+      await this.core.details.viewDetails({
+        ...(await inBusiness(this.core, user)),
+        branchId,
+      }),
+    );
+  }
+
+  @Patch(CORE_BRANCH_ROUTES.details)
+  @HttpCode(200)
+  @RequirePermission('business:update')
+  @Idempotent({ transactions: 'own' })
+  async changeDetails(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Param('branchId', idParam) branchId: string,
+    @Body(new ZodValidationPipe(changeBranchDetailsRequest))
+    changes: ChangeBranchDetailsRequest,
+  ): Promise<DetailsView> {
+    return detailsView.parse(
+      await this.core.details.changeBranchDetails({
+        ...(await inBusiness(this.core, user)),
+        branchId,
+        changes,
       }),
     );
   }

@@ -22,6 +22,9 @@ import type { BusinessPack } from './business';
  *   registration     tax_id   required, six digits, an ID number
  *                    reg_no   optional, free text
  *                    regime   required, one of "small" or "standard"
+ *   address          street; city, required; zone, one of "small" or
+ *                    "standard", started from the regime (a real pack
+ *                    starts a place from a place, as the UAE's emirate)
  */
 const sixDigits = (value: string): Result<string> => {
   const digits = value.replace(/[\s-]/g, '');
@@ -75,5 +78,29 @@ export const createTestBusinessPack = (
       },
     ],
     taxIdValidator: sixDigits,
+  },
+  address: {
+    lines: [
+      [
+        {
+          part: 'line1',
+          label: localizedText('Street', 'Rue'),
+          required: false,
+        },
+      ],
+      [{ part: 'city', label: localizedText('City', 'Ville'), required: true }],
+      [
+        {
+          part: 'region',
+          label: localizedText('Zone', 'Zone'),
+          required: false,
+          options: [
+            { key: 'small', label: localizedText('Small', 'Petite') },
+            { key: 'standard', label: localizedText('Standard', 'Normale') },
+          ],
+        },
+      ],
+    ],
+    prefill: { region: 'regime' },
   },
 });

@@ -6,6 +6,7 @@ import {
   mayWorkInBranch,
   parseSettingPatch,
   resolveSetting,
+  type Business,
   type ResolvedSetting,
   type SettingDefinition,
 } from '@hk/core/tenancy/domain';
@@ -40,6 +41,16 @@ export const SETTING_USE_CASES = {
   },
 } as const;
 
+/**
+ * A setting's definition, or how to make it from the business: for a
+ * setting that depends on the country, such as the business's details,
+ * whose address follows the country's format (ADR 0115). The function is
+ * called inside the business's unit of work, once the person is let in.
+ */
+export type DefinitionSource<Values extends object> =
+  | SettingDefinition<Values>
+  | ((business: Business) => SettingDefinition<Values>);
+
 export interface SettingsOptions {
   businesses: BusinessRepository;
   branches: BranchRepository;
@@ -58,7 +69,7 @@ export interface SettingsService {
   readSetting<Values extends object>(input: {
     scope: BusinessScope;
     actor: Actor;
-    definition: SettingDefinition<Values>;
+    definition: DefinitionSource<Values>;
     branchId?: string | null;
   }): Promise<ResolvedSetting<Values>>;
   /**
@@ -69,7 +80,7 @@ export interface SettingsService {
   changeBusinessSetting<Values extends object>(input: {
     scope: BusinessScope;
     actor: Actor;
-    definition: SettingDefinition<Values>;
+    definition: DefinitionSource<Values>;
     changes: unknown;
   }): Promise<ResolvedSetting<Values>>;
   /**
@@ -80,7 +91,7 @@ export interface SettingsService {
   changeBranchSetting<Values extends object>(input: {
     scope: BusinessScope;
     actor: Actor;
-    definition: SettingDefinition<Values>;
+    definition: DefinitionSource<Values>;
     branchId: string;
     changes: unknown;
   }): Promise<ResolvedSetting<Values>>;
@@ -95,8 +106,10 @@ const branchNotFound = (): DomainError =>
 
 /** A definition with a malformed key is a mistake in the product, not in the request. */
 const checked = <Values extends object>(
-  definition: SettingDefinition<Values>,
+  source: DefinitionSource<Values>,
+  business: Business,
 ): SettingDefinition<Values> => {
+  const definition = typeof source === 'function' ? source(business) : source;
   if (!isSettingKey(definition.key)) {
     throw new DomainError(
       TENANCY_ERRORS.SETTING_INVALID,
@@ -133,10 +146,12 @@ export const createSettings = (options: SettingsOptions): SettingsService => {
   };
 
   const readSetting: SettingsService['readSetting'] = (input) => {
-    const definition = checked(input.definition);
     const branchId = input.branchId ?? null;
     return unitOfWork.tenant(input.scope, async () => {
-      await enterBusiness(businesses, input.actor);
+      const definition = checked(
+        input.definition,
+        await enterBusiness(businesses, input.actor),
+      );
       if (branchId !== null) await ownOpenBranch(input.actor, branchId);
       return resolveSetting(
         definition,
@@ -156,17 +171,19 @@ export const createSettings = (options: SettingsOptions): SettingsService => {
     input: {
       scope: BusinessScope;
       actor: Actor;
-      definition: SettingDefinition<Values>;
+      definition: DefinitionSource<Values>;
       changes: unknown;
     },
     branchId: string | null,
   ): Promise<ResolvedSetting<Values>> => {
-    const definition = checked(input.definition);
     const patch = parseSettingPatch(input.changes);
     if (!patch.ok) throw patch.error;
 
     return unitOfWork.tenant(input.scope, async () => {
-      await enterBusiness(businesses, input.actor);
+      const definition = checked(
+        input.definition,
+        await enterBusiness(businesses, input.actor),
+      );
       mayChange(input.actor, definition as SettingDefinition<object>);
       if (branchId !== null) await ownOpenBranch(input.actor, branchId);
 

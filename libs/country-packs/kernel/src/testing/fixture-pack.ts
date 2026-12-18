@@ -432,6 +432,7 @@ export const createFixturePack = (): CountryPack => {
           },
         ],
       ],
+      prefill: { region: 'region' },
     },
     contacts: {
       identityDocuments: [
