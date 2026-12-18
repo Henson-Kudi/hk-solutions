@@ -13,6 +13,7 @@
     "lint:root": "eslint tools \"*.{mjs,cjs,js,ts}\"",
     "stack:up": "node tools/scripts/stack.mjs up",
     "stack:down": "node tools/scripts/stack.mjs down",
+    "stack:seed": "node tools/scripts/stack-seed.mjs",
     "infra:up": "docker compose -f deploy/compose/docker-compose.yml up -d --wait",
     "infra:down": "docker compose -f deploy/compose/docker-compose.yml down",
     "db:migrate": "nx build migrator && docker compose -f deploy/compose/docker-compose.yml --profile apps run --rm --build migrator"

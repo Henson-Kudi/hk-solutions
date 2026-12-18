@@ -45,6 +45,7 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - HK_TEST_REDIS_URL=redis://127.0.0.1:63790 HK_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54320/hk HK_TEST_S3_ENDPOINT=http://127.0.0.1:9090 HK_TEST_GOTENBERG_URL=http://127.0.0.1:30100 HK_TEST_SMTP_URL=smtp://127.0.0.1:11025 HK_TEST_MAILPIT_URL=http://127.0.0.1:18025 nx affected -t test   also runs the tests that need a real Redis, Postgres, object store, Gotenberg or Mailpit (after pnpm infra:up); CI always does
 - pnpm test:hermes                                              the line above plus a compile with the real Hermes compiler (docs/adr/0002)
 - pnpm stack:up / pnpm stack:down                              the whole stack in Docker (core :3100, worker :3200, gateway :3300), with its own Redis so tests can run beside it; down stops the apps only (--all everything, --volumes deletes data); secrets in gitignored deploy/compose/.env.local, made once
+- pnpm stack:seed                                               the test price books of Cameroon and the UAE (invented prices) into the local stack, through billing; only ever 127.0.0.1; safe to run again
 - nx run e2e:e2e                                                end-to-end test of the Compose stack, on its own stack (project hk-e2e, its own ports); HK_E2E_<NAME>_PORT moves one that another program holds (HK_E2E_OBJECT_STORE_PORT=9191)
 
 ## Review
