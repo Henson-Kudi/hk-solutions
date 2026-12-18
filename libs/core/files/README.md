@@ -63,7 +63,7 @@ A file that is pending, deleted, or another business's is simply not found.
 ## Over HTTP (ADR 0112)
 
 Core uploads through `POST /files`, streaming the request body to `upload`. No route opens a file by
-its id: each owner opens its own (the document style's logo, a contact's KYC scans) after checking
+its id: each owner opens its own (the document style's logo and company stamp, a contact's KYC scans) after checking
 its permission and that it names the file. Whoever uploaded a file may only `describe` it.
 
 ## Storage services

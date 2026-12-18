@@ -13,6 +13,7 @@ const ID = '018f2c1e-7a3b-7c4d-8e5f-60718293a4b5';
 const STYLE = {
   accentColour: '#0f766e',
   logoFileId: ID,
+  stampFileId: null,
   footer: null,
   paymentInstructions: null,
   receiptPaper: '80mm',
@@ -81,6 +82,7 @@ describe('a style', () => {
     ).toBe(true);
     for (const style of [
       { ...STYLE, accentColour: 'teal' },
+      { ...STYLE, stampFileId: 'not-an-id' },
       { ...STYLE, accentColour: '#0f766' },
       { ...STYLE, logoFileId: 'logo.png' },
       { ...STYLE, footer: 'x'.repeat(501) },

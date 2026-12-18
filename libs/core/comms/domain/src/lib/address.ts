@@ -109,6 +109,16 @@ export const parseLocalPhoneNumber = (
   return parsePhoneNumber(parsed.number);
 };
 
+/**
+ * A stored phone number (E.164) as it is printed: grouped the way its
+ * country groups it, "+237 6 77 23 45 12". Anything that is not a valid
+ * number is printed as it is.
+ */
+export const formatPhoneForPrint = (e164: string): string => {
+  const parsed = E164.test(e164) ? parsePhoneNumberFromString(e164) : undefined;
+  return parsed && parsed.isValid() ? parsed.formatInternational() : e164;
+};
+
 const DOT = '•';
 
 /**

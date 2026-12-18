@@ -10,10 +10,10 @@ import { z } from 'zod';
  * `image` is PNG, JPEG, WebP or GIF up to 5 MB, an `attachment` PDF, PNG,
  * JPEG, WebP, DOCX or XLSX up to 10 MB. HTML, SVG and XML are never taken.
  *
- * A file is read only through what owns it: the logo at
- * /documents/style/logo, an identity document under its contact. Whoever
- * uploaded a file may see what it is here, never its bytes; for anyone
- * else it is not found.
+ * A file is read only through what owns it: the logo and the company
+ * stamp at /documents/style/logo and /documents/style/stamp, an identity
+ * document under its contact. Whoever uploaded a file may see what it is
+ * here, never its bytes; for anyone else it is not found.
  */
 export const FILES_PREFIX = '/files';
 

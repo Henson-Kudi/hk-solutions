@@ -62,6 +62,7 @@ const world = () => {
 const STYLE = {
   accentColour: '#1f6feb',
   logoFileId: LOGO,
+  stampFileId: null,
   footer: 'Merci',
   paymentInstructions: 'MTN MoMo',
   receiptPaper: '58mm',
@@ -187,6 +188,26 @@ describe('a business’s style', () => {
         }),
       ),
     ).toBe(`${DOCUMENT_ERRORS.FIELD_INVALID} logoFileId not_found`);
+  });
+
+  it('needs a company stamp the business has stored, like the logo', async () => {
+    const made = world();
+    expect(
+      await errorOf(() =>
+        made.layouts.setStyle({
+          ...made.on,
+          style: { ...STYLE, stampFileId: id(0xbad) },
+          version: 0,
+        }),
+      ),
+    ).toBe(`${DOCUMENT_ERRORS.FIELD_INVALID} stampFileId not_found`);
+    // A stored image is taken: the logo's own will do.
+    const saved = await made.layouts.setStyle({
+      ...made.on,
+      style: { ...STYLE, stampFileId: LOGO },
+      version: 0,
+    });
+    expect(saved.stampFileId).toBe(LOGO);
   });
 
   it('keeps a logo already set without looking for it again', async () => {

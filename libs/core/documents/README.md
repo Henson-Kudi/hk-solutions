@@ -34,6 +34,7 @@ const html = await layouts.renderDocument({
   content, // a DocumentContent: amounts as decimal strings
   locale: 'fr',
   logoSrc, // the logo as an image data URL, or null
+  stampSrc, // the company stamp the same way; left out for none
 });
 ```
 
@@ -41,8 +42,12 @@ const html = await layouts.renderDocument({
 - **Receipts use the till's paper (80 or 58 mm). Every other document is A4.**
 - **What the law makes a document show** (its title, NIU/RCCM or TRN, the exempt wording) comes from
   the country pack's `documents.rules`. It can't be turned off.
-- **A business sets its colour, logo, footer, payment instructions and till paper**, with
-  `setStyle`.
+- **A business sets its colour, logo, company stamp, footer, payment instructions and till paper**,
+  with `setStyle`. The stamp prints at the end of a full-page document, never on a till receipt
+  (ADR 0117).
+- **The seller block is built from what is stored** (ADR 0117): the address the way the country
+  writes one, the phone, the email and the website, from a branch's details where it set them and
+  the business's otherwise.
 
 ## Sharing
 

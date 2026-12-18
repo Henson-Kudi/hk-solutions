@@ -66,6 +66,8 @@ export interface RenderInput {
   paper?: unknown;
   /** The logo as an image data URL, read by the caller from core/files. */
   logoSrc: string | null;
+  /** The company stamp, the same way; left out for none. */
+  stampSrc?: string | null;
 }
 
 /** A document's page and the paper it is laid out for. */
@@ -134,17 +136,21 @@ export const createLayouts = (options: LayoutOptions): LayoutService => {
           );
         }
         const next = parsed.value;
-        if (
-          next.logoFileId !== null &&
-          next.logoFileId !== before.logoFileId &&
-          !(await profiles.imageExists(next.logoFileId))
-        ) {
-          throw failure(
-            DOCUMENT_ERRORS.FIELD_INVALID,
-            'A field is not valid.',
-            'validation',
-            { field: 'logoFileId', reason: 'not_found' },
-          );
+        // An image newly chosen must be one stored in the business.
+        for (const field of ['logoFileId', 'stampFileId'] as const) {
+          const fileId = next[field];
+          if (
+            fileId !== null &&
+            fileId !== before[field] &&
+            !(await profiles.imageExists(fileId))
+          ) {
+            throw failure(
+              DOCUMENT_ERRORS.FIELD_INVALID,
+              'A field is not valid.',
+              'validation',
+              { field, reason: 'not_found' },
+            );
+          }
         }
         const saved = await styles.saveStyle({
           ...next,
@@ -209,6 +215,7 @@ export const createLayouts = (options: LayoutOptions): LayoutService => {
           style,
           rule,
           logoSrc: input.logoSrc,
+          stampSrc: input.stampSrc ?? null,
         });
         return { html, paper };
       }),

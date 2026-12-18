@@ -129,6 +129,19 @@ export class DocumentsController {
     );
   }
 
+  /** The bytes of the style's company stamp (ADR 0117): 404 when it has none. */
+  @Get(CORE_DOCUMENTS_ROUTES.styleStamp)
+  @RequirePermission(VIEW)
+  async stamp(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    return fileResponse(
+      await this.core.files.stamp(await inBusiness(this.core, user)),
+      response,
+    );
+  }
+
   /**
    * The page is self-contained: its styles are inline and its only image a
    * data URL. The headers keep it so: nothing it might hold runs, and the
@@ -150,6 +163,7 @@ export class DocumentsController {
       ...(await inBusiness(this.core, user)),
       documentType: PREVIEW_TYPES[query.type],
       locale: query.locale,
+      branchId: query.branchId ?? null,
     };
     if (query.format === 'pdf') {
       const pdf = await this.core.documents.settings.previewPdf(input);
