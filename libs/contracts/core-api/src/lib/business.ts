@@ -23,6 +23,11 @@ export const CORE_BUSINESS_ROUTES = {
   business: '/business',
   /** PATCH: what is printed on its invoices and used for tax, after a step-up. */
   legalDetails: '/business/legal-details',
+  /**
+   * GET: how to reach it and where to find it (ADR 0115). PATCH: changes
+   * them, with `business:update`.
+   */
+  details: '/business/details',
 } as const;
 
 export const CORE_COUNTRY_ROUTES = { countries: '/countries' } as const;
@@ -120,6 +125,26 @@ export const countryRequirements = z.object({
       sensitive: z.boolean(),
     }),
   ),
+  /** How an address is written there (ADR 0114). */
+  addressFormat: z.object({
+    /** In print order; the parts of a line are printed side by side. */
+    lines: z.array(
+      z.array(
+        z.object({
+          /** line1, line2, area, city, region, postalCode or poBox. */
+          part: z.string(),
+          label: words,
+          required: z.boolean(),
+          /** A fixed list to choose from; empty for free text. */
+          options: z.array(z.object({ key: z.string(), label: words })),
+          /** Printed before the value: "P.O. Box". */
+          prefix: words.nullable(),
+        }),
+      ),
+    ),
+    /** Parts a screen starts from a registration field, by the field's key. */
+    prefill: z.record(z.string(), z.string()),
+  }),
 });
 export type CountryRequirements = z.infer<typeof countryRequirements>;
 
@@ -127,3 +152,90 @@ export const countries = z.object({
   countries: z.array(countryRequirements),
 });
 export type Countries = z.infer<typeof countries>;
+
+// ── Details: how to reach the business and its branches (ADR 0115) ──────────
+
+/**
+ * An address, by part: line1, line2, area, city, region, postalCode, poBox.
+ * Which parts a country takes, and which it requires, is its addressFormat
+ * in /countries; the server checks.
+ */
+export const addressInput = z
+  .record(text(20), text(300))
+  .refine((value) => Object.keys(value).length <= 10, 'too many parts');
+
+const period = z.strictObject({
+  /** "08:00", in the business's time zone. */
+  opens: text(5),
+  /** "17:30"; "24:00" for midnight. A period does not run past midnight. */
+  closes: text(5),
+});
+
+/** By day, Monday first: mon to sun. A day left out is a day closed. */
+export const openingHours = z.partialRecord(
+  z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']),
+  z.array(period).max(10),
+);
+
+/**
+ * Only what is given changes; null clears a field, so the business's
+ * default (or, for a branch, the business's own) shows through.
+ */
+const detailsFields = {
+  address: addressInput.nullable().optional(),
+  /** With its country code, or the local way for the business's country. */
+  phone: text(40).nullable().optional(),
+  hours: openingHours.nullable().optional(),
+};
+
+export const changeBusinessDetailsRequest = z
+  .strictObject({
+    ...detailsFields,
+    email: text(254).nullable().optional(),
+    /** "example.com" is taken as https. */
+    website: text(200).nullable().optional(),
+  })
+  .refine(saysSomething, NOTHING);
+export type ChangeBusinessDetailsRequest = z.infer<
+  typeof changeBusinessDetailsRequest
+>;
+
+/** A branch has its own address, phone and hours; email and website are the business's. */
+export const changeBranchDetailsRequest = z
+  .strictObject(detailsFields)
+  .refine(saysSomething, NOTHING);
+export type ChangeBranchDetailsRequest = z.infer<
+  typeof changeBranchDetailsRequest
+>;
+
+const source = z.enum(['default', 'business', 'branch']);
+
+export const detailsView = z.object({
+  values: z.object({
+    address: z.record(z.string(), z.string()).nullable(),
+    /** E.164. */
+    phone: z.string().nullable(),
+    email: z.string().nullable(),
+    website: z.string().nullable(),
+    hours: z
+      .partialRecord(
+        z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']),
+        z.array(z.object({ opens: z.string(), closes: z.string() })),
+      )
+      .nullable(),
+  }),
+  /** Where each value came from: nothing set, the business, or the branch. */
+  sources: z.object({
+    address: source,
+    phone: source,
+    email: source,
+    website: source,
+    hours: source,
+  }),
+  /**
+   * When no address applies yet, the one a screen starts from, taken from
+   * the legal details (the UAE's emirate). Nothing is stored until saved.
+   */
+  addressPrefill: z.record(z.string(), z.string()).nullable(),
+});
+export type DetailsView = z.infer<typeof detailsView>;

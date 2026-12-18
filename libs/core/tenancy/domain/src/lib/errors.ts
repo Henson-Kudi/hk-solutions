@@ -70,6 +70,12 @@ export const TENANCY_ERRORS = {
    * the error of the product that owns the setting.
    */
   SETTING_INVALID: 'TENANCY_SETTING_INVALID',
+  /**
+   * A phone, email, website or opening hours not valid. Details carry the
+   * field and why, never the value. An address gets the address errors of
+   * the country packs (ADDRESS_*), which name the part.
+   */
+  DETAILS_INVALID: 'TENANCY_DETAILS_INVALID',
   /** A branch cannot override this field: it is set for the whole business. */
   SETTING_NOT_OVERRIDABLE: 'TENANCY_SETTING_NOT_OVERRIDABLE',
 } as const;

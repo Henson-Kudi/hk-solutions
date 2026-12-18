@@ -8,11 +8,13 @@ import {
   type AuditEventsTable,
 } from '@hk/core/audit/infra-pg';
 import {
+  DETAILS_PARITY_TRANSCRIPT,
   SETTINGS_PARITY_TRANSCRIPT,
   createBusinesses,
   createLocations,
   createRecordingBusinessAccess,
   createSettings,
+  runDetailsParityScenario,
   runSettingsParityScenario,
   settingsRepositoryConformance,
   type Actor,
@@ -175,6 +177,16 @@ describeWithPostgres('settings on PostgreSQL', () => {
         branches: new PgBranchRepository(schema.tables),
       }),
     ).toEqual(SETTINGS_PARITY_TRANSCRIPT);
+  });
+
+  it('views the business’s details to the same result as every other storage', async () => {
+    expect(
+      await runDetailsParityScenario({
+        ...storage,
+        businesses: new PgBusinessRepository(schema.tables),
+        branches: new PgBranchRepository(schema.tables),
+      }),
+    ).toEqual(DETAILS_PARITY_TRANSCRIPT);
   });
 
   describe('the table', () => {

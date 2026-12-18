@@ -1,6 +1,7 @@
 import {
   TEST_ORDERS_SETTING,
   TEST_PACK_COUNTRIES,
+  createTestBusinessPack,
   type Business,
   type SettingLayer,
 } from '@hk/core/tenancy/domain';
@@ -9,7 +10,8 @@ import {
   expectTrue,
   type ConformanceCase,
 } from '@hk/platform/test-kit';
-import { isDomainError } from '@hk/platform/universal';
+import { isDomainError, ok } from '@hk/platform/universal';
+import { createDetails } from './details';
 import type { Actor } from './entry';
 import type {
   BranchRepository,
@@ -18,7 +20,7 @@ import type {
   SettingsRepository,
   TenancyUnitOfWork,
 } from './ports';
-import { createSettings } from './settings';
+import { createSettings, type SettingsService } from './settings';
 
 /**
  * What every storage of settings must do, including keeping businesses
@@ -301,11 +303,16 @@ const CASHIER: Actor = {
 export const runSettingsParityScenario = async (
   subject: SettingsParitySubject,
 ): Promise<unknown[]> => {
-  const { businesses, branches, unitOfWork } = subject;
-  const service = createSettings(subject);
-  const definition = TEST_ORDERS_SETTING;
+  await seedShop(subject, {});
+  return runSettingsStory(createSettings(subject));
+};
 
-  await unitOfWork.tenant(SHOP, async () => {
+/** The shop of the stories, with its main branch, a second, and a closed one. */
+const seedShop = (
+  subject: SettingsParitySubject,
+  registration: Readonly<Record<string, string>>,
+): Promise<void> =>
+  subject.unitOfWork.tenant(SHOP, async () => {
     const business: Business = {
       id: SHOP.businessId,
       tenantId: SHOP.tenantId,
@@ -317,19 +324,19 @@ export const runSettingsParityScenario = async (
       timeZone: 'Africa/Douala',
       fiscalYearStartMonth: 7,
       accountingBasis: 'accrual',
-      registration: {},
+      registration,
       status: 'ACTIVE',
       setupStepsDone: ['chart', 'products'],
       createdAt: T0,
       version: 1,
     };
-    await businesses.create(business);
+    await subject.businesses.create(business);
     for (const [branchId, name, code, isMain, status] of [
       [MAIN, 'Main', 'MAIN', true, 'active'],
       [AKWA, 'Akwa', 'AKW', false, 'active'],
       [CLOSED, 'Old', 'OLD', false, 'archived'],
     ] as const) {
-      await branches.create({
+      await subject.branches.create({
         id: branchId,
         name,
         code,
@@ -341,10 +348,20 @@ export const runSettingsParityScenario = async (
     }
   });
 
+/** A transcript, and a way to add a line to it. */
+const recorder = () => {
   const transcript: unknown[] = [];
   const say = async (what: string, action: () => Promise<unknown>) => {
     transcript.push([what, await outcome(action)]);
   };
+  return { transcript, say };
+};
+
+const runSettingsStory = async (
+  service: SettingsService,
+): Promise<unknown[]> => {
+  const definition = TEST_ORDERS_SETTING;
+  const { transcript, say } = recorder();
   const read = (actor: Actor, branchId?: string) =>
     service.readSetting({ scope: SHOP, actor, definition, branchId });
 
@@ -529,5 +546,183 @@ export const SETTINGS_PARITY_TRANSCRIPT: readonly unknown[] = [
   [
     'the business goes back to the defaults',
     { values: D, sources: DEFAULT_SOURCES },
+  ],
+];
+
+// ── The business's details, on every storage (ADR 0115) ─────────────────────
+
+/**
+ * A scripted morning of filling in how to reach a shop and its branch.
+ * Viewing details is declared `offline: true`, so every adapter's test runs
+ * this and compares the result with DETAILS_PARITY_TRANSCRIPT. The country
+ * is tenancy's made-up one: street, city (required), zone, the zone started
+ * from the regime in the legal details.
+ */
+export const runDetailsParityScenario = async (
+  subject: SettingsParitySubject,
+): Promise<unknown[]> => {
+  await seedShop(subject, { tax_id: '123456', regime: 'small' });
+  const service = createDetails({
+    settings: createSettings(subject),
+    packs: { find: () => ok(createTestBusinessPack()) },
+  });
+  const { transcript, say } = recorder();
+  const view = (actor: Actor, branchId?: string) =>
+    service.viewDetails({ scope: SHOP, actor, branchId });
+
+  await say('with nothing set, the address starts from the legal details', () =>
+    view(OWNER),
+  );
+  await say('the business fills in its details', () =>
+    service.changeBusinessDetails({
+      scope: SHOP,
+      actor: OWNER,
+      changes: {
+        address: {
+          line1: '1 Test Road',
+          city: 'Testville',
+          region: 'standard',
+        },
+        phone: '+237 677 23 45 12',
+        email: 'shop@example.com',
+        hours: { mon: [{ opens: '08:00', closes: '17:00' }] },
+      },
+    }),
+  );
+  await say('a branch with none of its own shows the business’s', () =>
+    view(CASHIER, AKWA),
+  );
+  await say('a branch sets its own address and hours', () =>
+    service.changeBranchDetails({
+      scope: SHOP,
+      actor: OWNER,
+      branchId: AKWA,
+      changes: {
+        address: { city: 'Otherville' },
+        hours: { sat: [{ opens: '09:00', closes: '13:00' }] },
+      },
+    }),
+  );
+  await say(
+    'the branch shows its own, and the business’s phone and email',
+    () => view(CASHIER, AKWA),
+  );
+  await say('the business itself is unchanged', () => view(CASHIER));
+  await say('a branch cannot have an email of its own', () =>
+    service.changeBranchDetails({
+      scope: SHOP,
+      actor: OWNER,
+      branchId: AKWA,
+      changes: { email: 'branch@example.com' },
+    }),
+  );
+  await say('an address the country’s format refuses is not stored', () =>
+    service.changeBusinessDetails({
+      scope: SHOP,
+      actor: OWNER,
+      changes: { address: { line1: '2 Test Road' } },
+    }),
+  );
+  await say('a cashier cannot change the details', () =>
+    service.changeBranchDetails({
+      scope: SHOP,
+      actor: CASHIER,
+      branchId: AKWA,
+      changes: { phone: '+237677234513' },
+    }),
+  );
+  await say('a cashier cannot see a branch that is not theirs', () =>
+    view(CASHIER, MAIN),
+  );
+  await say('the branch goes back to the business’s address', () =>
+    service.changeBranchDetails({
+      scope: SHOP,
+      actor: OWNER,
+      branchId: AKWA,
+      changes: { address: null },
+    }),
+  );
+  return transcript;
+};
+
+const DETAILS_DEFAULT_SOURCES = {
+  address: 'default',
+  phone: 'default',
+  email: 'default',
+  website: 'default',
+  hours: 'default',
+} as const;
+const SHOP_DETAILS = {
+  address: { line1: '1 Test Road', city: 'Testville', region: 'standard' },
+  phone: '+237677234512',
+  email: 'shop@example.com',
+  website: null,
+  hours: { mon: [{ opens: '08:00', closes: '17:00' }] },
+};
+const SHOP_FILLED_IN = {
+  values: SHOP_DETAILS,
+  sources: {
+    ...DETAILS_DEFAULT_SOURCES,
+    address: 'business',
+    phone: 'business',
+    email: 'business',
+    hours: 'business',
+  },
+  addressPrefill: null,
+};
+const BRANCH_OWN = {
+  values: {
+    ...SHOP_DETAILS,
+    address: { city: 'Otherville' },
+    hours: { sat: [{ opens: '09:00', closes: '13:00' }] },
+  },
+  sources: { ...SHOP_FILLED_IN.sources, address: 'branch', hours: 'branch' },
+  addressPrefill: null,
+};
+
+/** What runDetailsParityScenario must return, on every storage. */
+export const DETAILS_PARITY_TRANSCRIPT: readonly unknown[] = [
+  [
+    'with nothing set, the address starts from the legal details',
+    {
+      values: {
+        address: null,
+        phone: null,
+        email: null,
+        website: null,
+        hours: null,
+      },
+      sources: DETAILS_DEFAULT_SOURCES,
+      addressPrefill: { region: 'small' },
+    },
+  ],
+  ['the business fills in its details', SHOP_FILLED_IN],
+  ['a branch with none of its own shows the business’s', SHOP_FILLED_IN],
+  ['a branch sets its own address and hours', BRANCH_OWN],
+  ['the branch shows its own, and the business’s phone and email', BRANCH_OWN],
+  ['the business itself is unchanged', SHOP_FILLED_IN],
+  [
+    'a branch cannot have an email of its own',
+    {
+      error: 'TENANCY_SETTING_NOT_OVERRIDABLE',
+      details: { key: 'core.details', field: 'email' },
+    },
+  ],
+  [
+    'an address the country’s format refuses is not stored',
+    { error: 'ADDRESS_PART_REQUIRED', details: { part: 'city' } },
+  ],
+  [
+    'a cashier cannot change the details',
+    { error: 'TENANCY_ACCESS_DENIED', details: {} },
+  ],
+  ['a cashier cannot see a branch that is not theirs', BRANCH_NOT_FOUND],
+  [
+    'the branch goes back to the business’s address',
+    {
+      ...BRANCH_OWN,
+      values: { ...BRANCH_OWN.values, address: SHOP_DETAILS.address },
+      sources: { ...BRANCH_OWN.sources, address: 'business' },
+    },
   ],
 ];

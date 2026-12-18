@@ -3,6 +3,7 @@ export * from './lib/business-facts';
 export * from './lib/businesses';
 export * from './lib/conformance';
 export * from './lib/countries';
+export * from './lib/details';
 export * from './lib/in-memory';
 export * from './lib/legal-change';
 export * from './lib/location-conformance';

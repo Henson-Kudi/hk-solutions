@@ -59,4 +59,6 @@ export const AE_ADDRESS: AddressFormat = {
       },
     ],
   ],
+  // The emirate the business is licensed in starts the one it is in.
+  prefill: { region: 'emirate' },
 };

@@ -802,6 +802,41 @@ describe('findPackIssues', () => {
       'address',
       '"region" lists an option twice',
     ],
+    [
+      'an address prefilled from a field that does not exist',
+      (d) => {
+        d.address.prefill = { region: 'province' };
+      },
+      'address',
+      'prefills "region" from "province", which is not a registration field',
+    ],
+    [
+      'an address prefilled into a part it does not show',
+      (d) => {
+        d.address.prefill = { postalCode: 'region' };
+      },
+      'address',
+      'prefills "postalCode", which it does not show',
+    ],
+    [
+      'an address prefilled from an ID number',
+      (d) => {
+        d.address.prefill = { region: 'tax_id' };
+      },
+      'address',
+      'prefills "region" from "tax_id", which is not a plain select field',
+    ],
+    [
+      'an address prefilled from a field with an option the part lacks',
+      (d) => {
+        const region = pick(pick(d.address.lines, 2), 0) as {
+          options: unknown[];
+        };
+        region.options = region.options.slice(0, 1);
+      },
+      'address',
+      'prefills "region" from "region", whose options it does not all list',
+    ],
     // contacts
     [
       'no identity document',

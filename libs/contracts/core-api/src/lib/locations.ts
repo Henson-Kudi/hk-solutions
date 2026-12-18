@@ -16,6 +16,11 @@ export const CORE_BRANCH_ROUTES = {
   branches: '/branches',
   /** PATCH: its name or its code. */
   branch: '/branches/:branchId',
+  /**
+   * GET: how to reach it, with what it takes from the business (ADR 0115).
+   * PATCH: its own address, phone or hours, with `business:update`.
+   */
+  details: '/branches/:branchId/details',
   /** POST: closes it. Not the main one, nor one with warehouses open. */
   archive: '/branches/:branchId/archive',
   /** POST: opens it again. */
