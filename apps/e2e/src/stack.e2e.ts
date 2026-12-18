@@ -929,6 +929,8 @@ describe('the Compose stack (plan row 3.11)', () => {
             style: {
               accentColour: '#0F766E',
               logoFileId: logo.id,
+              // The same image as the company stamp (ADR 0117).
+              stampFileId: logo.id,
               footer: null,
               paymentInstructions: null,
               receiptPaper: '80mm',
@@ -948,6 +950,7 @@ describe('the Compose stack (plan row 3.11)', () => {
     const html = await page.text();
     expect(html).toContain('SPÉCIMEN');
     expect(html).toContain(`data:image/png;base64,${png.toString('base64')}`);
+    expect(html).toContain('<div class="company-stamp">');
     const logoRead = await send(
       'GET',
       CORE_DOCUMENTS_ROUTES.styleLogo,
@@ -956,6 +959,14 @@ describe('the Compose stack (plan row 3.11)', () => {
     );
     expect(logoRead.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await logoRead.arrayBuffer()).equals(png)).toBe(true);
+    const stampRead = await send(
+      'GET',
+      CORE_DOCUMENTS_ROUTES.styleStamp,
+      undefined,
+      id,
+    );
+    expect(stampRead.status).toBe(200);
+    expect(Buffer.from(await stampRead.arrayBuffer()).equals(png)).toBe(true);
     const pdf = await send(
       'GET',
       `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=receipt&format=pdf`,
