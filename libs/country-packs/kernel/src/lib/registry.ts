@@ -1,4 +1,5 @@
 import { DomainError, err, ok, type Result } from '@hk/platform/universal';
+import { GENERIC_ADDRESS_FORMAT, type AddressFormat } from './address';
 import type { CountryCode } from './country';
 import type { CountryPack } from './country-pack';
 import { findPackIssues } from './validation';
@@ -94,4 +95,16 @@ export const createPackRegistry = (
       return found.value;
     },
   });
+};
+
+/**
+ * The format for an address in a country (ADR 0114): its pack's, or the
+ * generic one for a country without a pack, such as a contact abroad.
+ */
+export const addressFormatFor = (
+  packs: PackRegistry,
+  country: string,
+): AddressFormat => {
+  const pack = packs.find(country);
+  return pack.ok ? pack.value.address : GENERIC_ADDRESS_FORMAT;
 };

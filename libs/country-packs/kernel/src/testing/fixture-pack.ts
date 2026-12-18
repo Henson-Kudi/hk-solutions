@@ -389,6 +389,50 @@ export const createFixturePack = (): CountryPack => {
         kind: 'tax_return',
       },
     ],
+    // Invented: a street, a district and a city on one line, a region from
+    // a list, and a box number.
+    address: {
+      lines: [
+        [
+          {
+            part: 'line1',
+            label: localizedText('Street', 'Rue'),
+            required: false,
+          },
+        ],
+        [
+          {
+            part: 'area',
+            label: localizedText('District', 'Quartier'),
+            required: false,
+          },
+          {
+            part: 'city',
+            label: localizedText('City', 'Ville'),
+            required: true,
+          },
+        ],
+        [
+          {
+            part: 'region',
+            label: localizedText('Region', 'Région'),
+            required: false,
+            options: [
+              { key: 'north', label: localizedText('North', 'Nord') },
+              { key: 'south', label: localizedText('South', 'Sud') },
+            ],
+          },
+        ],
+        [
+          {
+            part: 'poBox',
+            label: localizedText('P.O. Box', 'Boîte postale'),
+            required: false,
+            prefix: localizedText('P.O. Box', 'B.P.'),
+          },
+        ],
+      ],
+    },
     contacts: {
       identityDocuments: [
         {

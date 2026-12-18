@@ -756,6 +756,52 @@ describe('findPackIssues', () => {
       'reports',
       'needs "reports.syscohada", which the pack does not list',
     ],
+    // address
+    [
+      'an address with no lines',
+      (d) => {
+        d.address.lines = [];
+      },
+      'address',
+      'needs at least one line',
+    ],
+    [
+      'an address part shown twice',
+      (d) => {
+        d.address.lines.push([pick(pick(d.address.lines, 1), 1)]);
+      },
+      'address',
+      '"city" is shown twice',
+    ],
+    [
+      'an address part that does not exist',
+      (d) => {
+        (pick(pick(d.address.lines, 0), 0) as { part: string }).part = 'zip';
+      },
+      'address',
+      '"zip" is not an address part',
+    ],
+    [
+      'an address label without French',
+      (d) => {
+        (pick(pick(d.address.lines, 1), 1) as { label: unknown }).label = {
+          en: 'City',
+        };
+      },
+      'address',
+      '"city" needs "en" and "fr" labels',
+    ],
+    [
+      'an address list with an option twice',
+      (d) => {
+        const region = pick(pick(d.address.lines, 2), 0) as {
+          options: unknown[];
+        };
+        region.options = [...region.options, region.options[0]];
+      },
+      'address',
+      '"region" lists an option twice',
+    ],
     // contacts
     [
       'no identity document',
@@ -943,6 +989,7 @@ describe('findPackIssues', () => {
     // Guards the table above: PACK_AREAS and the table grow together.
     expect([...PACK_AREAS].sort()).toEqual(
       [
+        'address',
         'business',
         'capabilities',
         'chart',

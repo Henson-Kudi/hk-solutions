@@ -3,6 +3,7 @@ import {
   type CountryPack,
 } from '@hk/country-packs/kernel';
 import { localizedText } from '@hk/platform/universal';
+import { AE_ADDRESS } from './address';
 import { AE_BUSINESS } from './business';
 import { AE_CHART } from './chart';
 import { SOURCES } from './sources';
@@ -42,6 +43,7 @@ export const aePack: CountryPack = {
     ],
   },
   business: AE_BUSINESS,
+  address: AE_ADDRESS,
   // Only a VAT-registered business issues tax invoices (art. 59). Arabic
   // titles come with the Arabic text of the app.
   documents: {

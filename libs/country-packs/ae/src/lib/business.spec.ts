@@ -67,7 +67,7 @@ describe('registration fields', () => {
     return found;
   };
 
-  it('asks for VAT status, TRNs, emirate and where the business is established', () => {
+  it('asks for VAT status, TRNs, emirate, where the business is established and its trade licence', () => {
     expect(
       AE_REGISTRATION_FIELDS.map((item) => [item.key, item.required]),
     ).toEqual([
@@ -77,7 +77,17 @@ describe('registration fields', () => {
       ['emirate', true],
       ['establishment', true],
       ['free_zone_name', false],
+      ['trade_licence', false],
+      ['licensing_authority', false],
     ]);
+  });
+
+  it('takes the trade licence and who issued it as text, because each authority numbers its own way', () => {
+    for (const key of ['trade_licence', 'licensing_authority']) {
+      expect(field(key).kind).toBe('text');
+      expect(field(key).required).toBe(false);
+      expect(field(key).validate).toBeUndefined();
+    }
   });
 
   it('does not require a TRN, because a small business has none', () => {

@@ -118,6 +118,7 @@ these before proposing a change to how the repo is structured.
 | [0111](./0111-document-numbering-and-style-over-http.md)                    | Document numbering and style over HTTP                                          | Accepted                           |
 | [0112](./0112-files-over-http.md)                                           | Files over HTTP                                                                 | Accepted                           |
 | [0113](./0113-core-announces-each-journal.md)                               | Core announces each journal it posts                                            | Accepted                           |
+| [0114](./0114-business-and-contact-details.md)                              | Business, branch and contact details, and how an address is written             | Accepted                           |
 
 ## Adding one
 
