@@ -293,4 +293,49 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
       });
     });
   });
+
+  it("give a contact saved before 0013 its business's country, and keep its address and city", async () => {
+    // Every name and id here is invented.
+    const before = await scratchDatabase('before_contact_country');
+    const migrations = await loadCoreMigrations();
+    const upTo = migrations.findIndex((one) => one.name.startsWith('0013_'));
+    expect(upTo).toBeGreaterThan(0);
+    await as(before, CORE_OWNER_ROLE, () =>
+      runMigrations({
+        client: before,
+        schema: CORE_SCHEMA,
+        migrations: migrations.slice(0, upTo),
+      }),
+    );
+    const business = '0190a000-0000-7000-8000-0000000000b1';
+    const contact = '0190a000-0000-7000-8000-0000000000c1';
+    await before.query(
+      `insert into core.businesses (id, tenant_id, business_id, name, country, legal_form, currency, time_zone, fiscal_year_start_month, accounting_basis, registration, status, setup_steps_done, registered_at)
+       values ($1, $1, $1, 'Example Shop', 'AE', 'llc', 'AED', 'Asia/Dubai', 1, 'accrual', '{}', 'ACTIVE', '{}', now())`,
+      [business],
+    );
+    await before.query(
+      `insert into core.contacts (id, tenant_id, business_id, kind, name, name_key, roles, phones, phone_numbers, emails, address, city, tax_ids, tax_id_keys, status, field_times)
+       values ($1, $2, $2, 'person', 'Ada Example', 'ada example', '{customer}', '[]', '{}', '{}', 'Street 1', 'Example City', '[]', '{}', 'ACTIVE', '{}')`,
+      [contact, business],
+    );
+
+    await as(before, CORE_OWNER_ROLE, () =>
+      runMigrations({ client: before, schema: CORE_SCHEMA, migrations }),
+    );
+
+    const { rows } = await before.query(
+      'select country, address, city, address_line2, attention from core.contacts where id = $1',
+      [contact],
+    );
+    expect(rows).toEqual([
+      {
+        country: 'AE',
+        address: 'Street 1',
+        city: 'Example City',
+        address_line2: null,
+        attention: null,
+      },
+    ]);
+  }, 120_000);
 });

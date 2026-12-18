@@ -9,16 +9,18 @@ Changes here need Henson's line-by-line review where they touch accounts or the 
 
 The business's one record of who someone is and how to reach them:
 
-| Field                      | Notes                                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `kind`                     | `person` or `organisation`                                                                               |
-| `name`                     | Required. Not unique: two people may share a name                                                        |
-| `roles`                    | `customer`, `supplier`, `employee`; at least one                                                         |
-| `phones`                   | Up to 5, each with a label and whether WhatsApp may reach it. Typed with a country code or the local way |
-| `emails`                   | Up to 5, in lower case                                                                                   |
-| `address`, `city`, `notes` | Free text                                                                                                |
-| `taxIds`                   | Registration numbers, by kind: a tax number, a trade register entry                                      |
-| `kyc`                      | An identity document, of a kind the country's pack lists. Needs `contacts:kyc` to see or change          |
+| Field                | Notes                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kind`               | `person` or `organisation`                                                                                                                 |
+| `name`               | Required. Not unique: two people may share a name                                                                                          |
+| `roles`              | `customer`, `supplier`, `employee`; at least one                                                                                           |
+| `country`            | ISO 3166-1, any country. The business's unless set (ADR 0116)                                                                              |
+| `phones`             | Up to 5, each with a label and whether WhatsApp may reach it. Typed with a country code or the local way, which is the contact's country's |
+| `emails`             | Up to 5, in lower case                                                                                                                     |
+| `address`            | By part, written the way the contact's country writes one; the generic way for a country without a pack (ADR 0114)                         |
+| `attention`, `notes` | Free text. `attention` is the person a document is addressed to                                                                            |
+| `taxIds`             | Registration numbers, by kind: a tax number, a trade register entry                                                                        |
+| `kyc`                | An identity document, of a kind the country's pack lists. Needs `contacts:kyc` to see or change                                            |
 
 What a role needs beyond that belongs to the module that uses it: what a customer owes to the
 ledger, an employment to HR. Logging in is identity's, not a contact role.

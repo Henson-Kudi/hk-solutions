@@ -83,8 +83,22 @@ describe('an edit', () => {
   it('changes at least one field', () => {
     expect(updateContactRequest.safeParse({ changes: {} }).success).toBe(false);
     expect(
-      updateContactRequest.safeParse({ changes: { city: null } }).success,
+      updateContactRequest.safeParse({ changes: { attention: null } }).success,
     ).toBe(true);
+  });
+
+  it('takes a country as two capital letters, and an address as its parts', () => {
+    const ok = (changes: unknown) =>
+      updateContactRequest.safeParse({ changes }).success;
+    expect(ok({ country: 'US', address: { line1: '1 Example Road' } })).toBe(
+      true,
+    );
+    expect(ok({ address: null })).toBe(true);
+    expect(ok({ country: 'us' })).toBe(false);
+    expect(ok({ country: null })).toBe(false);
+    // An address is no longer one line of text, and the city is one of its parts.
+    expect(ok({ address: 'Street 1, Example Town' })).toBe(false);
+    expect(ok({ city: 'Example Town' })).toBe(false);
   });
 });
 
@@ -109,7 +123,10 @@ describe('the other requests', () => {
       findDuplicatesRequest.safeParse({ fields: { name: 'Bea' } }).success,
     ).toBe(true);
     expect(
-      findDuplicatesRequest.safeParse({ fields: { city: 'Douala' } }).success,
+      findDuplicatesRequest.safeParse({ fields: { country: 'US' } }).success,
+    ).toBe(true);
+    expect(
+      findDuplicatesRequest.safeParse({ fields: { notes: 'Douala' } }).success,
     ).toBe(false);
   });
 

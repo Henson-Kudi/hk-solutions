@@ -1,8 +1,16 @@
 import { parseEmailAddress } from '@hk/core/comms/domain';
-import type { CountryCode } from '@hk/country-packs/kernel';
+import {
+  ADDRESS_PARTS,
+  GENERIC_ADDRESS_FORMAT,
+  isIsoCountryCode,
+  parseAddress,
+  type Address,
+  type AddressFormat,
+} from '@hk/country-packs/kernel';
 import {
   DomainError,
   err,
+  isDomainError,
   ok,
   parseLocalDate,
   type Result,
@@ -25,6 +33,10 @@ import { parseContactPhone } from './phone';
  * A contact holds personal data: phone numbers, email addresses, ID
  * document numbers. An error names the field and the reason, never the
  * value.
+ *
+ * A contact is in a country, the business's unless it says otherwise
+ * (ADR 0114, ADR 0116). Its address is written the way that country writes
+ * one, and a phone number typed without its code is read as that country's.
  */
 
 export const CONTACT_KINDS = ['person', 'organisation'] as const;
@@ -38,8 +50,7 @@ export const CONTACT_RULES = {
   maxPhones: 5,
   phoneLabelMaxLength: 40,
   maxEmails: 5,
-  addressMaxLength: 300,
-  cityMaxLength: 100,
+  attentionMaxLength: 200,
   notesMaxLength: 2000,
   maxTaxIds: 5,
   taxIdMaxLength: 50,
@@ -83,8 +94,12 @@ export interface ContactFields {
   roles: ContactRole[];
   phones: ContactPhone[];
   emails: string[];
-  address: string | null;
-  city: string | null;
+  /** ISO 3166-1 alpha-2: any country, with a pack or without. */
+  country: string;
+  /** In the parts the country's format shows; null when there is none. */
+  address: Address | null;
+  /** The person a document for this contact is addressed to: "Attn: Accounts". */
+  attention: string | null;
   taxIds: ContactTaxId[];
   notes: string | null;
   kyc: ContactKyc | null;
@@ -96,10 +111,11 @@ export const CONTACT_FIELDS: readonly ContactField[] = [
   'kind',
   'name',
   'roles',
+  'country',
   'phones',
   'emails',
   'address',
-  'city',
+  'attention',
   'taxIds',
   'notes',
   'kyc',
@@ -115,12 +131,23 @@ export interface Contact extends ContactFields {
   version: number;
 }
 
-/** What the country's pack says about contacts. */
+/** What the business's country's pack says about contacts. */
 export interface ContactRules {
-  /** The country a phone number typed without its code belongs to. */
-  phoneRegion: CountryCode;
+  /** The business's country: a new contact's, unless it names its own. */
+  country: string;
   /** The identity documents a person may show, by key. */
   documentTypes: readonly string[];
+  /**
+   * How a country writes an address: its pack's format, or the generic
+   * one for a country without a pack.
+   */
+  addressFormat(country: string): AddressFormat;
+}
+
+/** The country an entry's address and phone numbers are read in. */
+interface ReadIn {
+  country: string;
+  addressFormat: AddressFormat;
 }
 
 const invalid = (field: string, reason: string): DomainError =>
@@ -154,6 +181,15 @@ const list = (value: unknown, field: string): Result<unknown[]> => {
   return Array.isArray(value) ? ok(value) : err(invalid(field, 'not_a_list'));
 };
 
+/** The parts in one order, so that two readings of one address are the same. */
+const ordered = (address: Address): Address => {
+  const parts: Address = {};
+  for (const part of ADDRESS_PARTS) {
+    if (address[part] !== undefined) parts[part] = address[part];
+  }
+  return parts;
+};
+
 const fileId = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9A-Za-z-]{1,64}$/.test(value);
 
@@ -170,6 +206,7 @@ const parseField: {
   [Field in ContactField]: (
     value: unknown,
     rules: ContactRules,
+    readIn: ReadIn,
   ) => Result<ContactFields[Field]>;
 } = {
   kind: (value) =>
@@ -207,7 +244,10 @@ const parseField: {
     return ok(CONTACT_ROLES.filter((role) => unique.includes(role)));
   },
 
-  phones: (value, rules) => {
+  country: (value) =>
+    isIsoCountryCode(value) ? ok(value) : err(invalid('country', 'unknown')),
+
+  phones: (value, _rules, readIn) => {
     const phones = list(value, 'phones');
     if (!phones.ok) return phones;
     if (phones.value.length > CONTACT_RULES.maxPhones) {
@@ -216,7 +256,7 @@ const parseField: {
     const parsed: ContactPhone[] = [];
     for (const item of phones.value) {
       const raw = (item ?? {}) as Partial<Record<keyof ContactPhone, unknown>>;
-      const number = parseContactPhone(raw.number, rules.phoneRegion);
+      const number = parseContactPhone(raw.number, readIn.country);
       if (!number.ok) return err(invalid('phones', 'number_invalid'));
       if (parsed.some((phone) => phone.number === number.value)) {
         return err(invalid('phones', 'repeated'));
@@ -256,8 +296,16 @@ const parseField: {
     return ok(parsed);
   },
 
-  address: (value) => text(value, 'address', CONTACT_RULES.addressMaxLength),
-  city: (value) => text(value, 'city', CONTACT_RULES.cityMaxLength),
+  // A refusal is the address's own: it names the part, never the value.
+  address: (value, _rules, readIn) => {
+    const address = parseAddress(readIn.addressFormat, value);
+    if (!address.ok) return address;
+    return ok(address.value === null ? null : ordered(address.value));
+  },
+
+  attention: (value) =>
+    text(value, 'attention', CONTACT_RULES.attentionMaxLength),
+
   notes: (value) => {
     if (value === null || value === undefined) return ok(null);
     if (typeof value !== 'string') return err(invalid('notes', 'not_text'));
@@ -351,40 +399,86 @@ const parseField: {
   },
 };
 
-/** The fields of a new contact, read from what a person entered. */
+const readInCountry = (country: string, rules: ContactRules): ReadIn => ({
+  country,
+  addressFormat: rules.addressFormat(country),
+});
+
+/**
+ * The fields of a new contact, read from what a person entered. A contact
+ * that names no country is in the business's.
+ */
 export const parseContactFields = (
   input: unknown,
   rules: ContactRules,
 ): Result<ContactFields> => {
   const raw = (input ?? {}) as Partial<Record<ContactField, unknown>>;
+  const country = parseField.country(
+    raw.country === undefined ? rules.country : raw.country,
+    rules,
+    readInCountry(rules.country, rules),
+  );
+  if (!country.ok) return country;
+  const readIn = readInCountry(country.value, rules);
   const fields: Partial<ContactFields> = {};
   for (const field of CONTACT_FIELDS) {
-    const parsed = parseField[field](
-      field === 'kind' && raw.kind === undefined ? 'person' : raw[field],
-      rules,
-    );
+    const given =
+      field === 'kind' && raw.kind === undefined
+        ? 'person'
+        : field === 'country'
+          ? country.value
+          : raw[field];
+    const parsed = parseField[field](given, rules, readIn);
     if (!parsed.ok) return parsed;
     (fields as Record<string, unknown>)[field] = parsed.value;
   }
   return ok(fields as ContactFields);
 };
 
-/** The fields an edit names, read from what a person entered. Others stay as they are. */
+/**
+ * The fields an edit names, read from what a person entered. Others stay as
+ * they are.
+ *
+ * The edit's address and phone numbers are read in the country it names,
+ * or else the contact's. But when the contact's country was changed after
+ * the edit was made, on another device, the edit was written for a country
+ * no longer known here: its address is read in the generic format, which
+ * takes any part, so that an edit made offline is not lost (ADR 0116).
+ */
 export const parseContactPatch = (
   input: unknown,
   rules: ContactRules,
+  contact: Pick<Contact, 'country' | 'fieldTimes'>,
+  occurredAt: string,
 ): Result<Partial<ContactFields>> => {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     return err(invalid('changes', 'not_an_object'));
   }
   const raw = input as Record<string, unknown>;
+  let readIn: ReadIn;
+  if ('country' in raw) {
+    const country = parseField.country(
+      raw['country'],
+      rules,
+      readInCountry(contact.country, rules),
+    );
+    if (!country.ok) return country;
+    readIn = readInCountry(country.value, rules);
+  } else if (occurredAt < contact.fieldTimes.country) {
+    readIn = {
+      country: contact.country,
+      addressFormat: GENERIC_ADDRESS_FORMAT,
+    };
+  } else {
+    readIn = readInCountry(contact.country, rules);
+  }
   const patch: Partial<ContactFields> = {};
   for (const key of Object.keys(raw)) {
     if (!CONTACT_FIELDS.includes(key as ContactField)) {
       return err(invalid(key, 'unknown_field'));
     }
     const field = key as ContactField;
-    const parsed = parseField[field](raw[field], rules);
+    const parsed = parseField[field](raw[field], rules, readIn);
     if (!parsed.ok) return parsed;
     (patch as Record<string, unknown>)[field] = parsed.value;
   }
@@ -450,6 +544,48 @@ export const applyContactPatch = (
   // A role taken on brings its auxiliary account, waiting for its number.
   next.accounts = accountsFor(next.roles, contact.accounts);
   return { contact: changed.length > 0 ? next : contact, changed, overruled };
+};
+
+/**
+ * Refuses an edit that moves a contact to another country but keeps an
+ * address the new country does not write that way: a UAE address needs its
+ * emirate, a Cameroonian one no postal code. The edit sends the address too,
+ * in the new country's format (Henson, 2026-12-18).
+ *
+ * Never refused when the address was changed after the edit was made, on
+ * another device: the person editing did not see that address, and an edit
+ * made offline is not lost for it.
+ */
+export const checkAddressInCountry = (
+  edit: ContactEdit,
+  rules: ContactRules,
+  occurredAt: string,
+): Result<ContactEdit> => {
+  const { contact, changed } = edit;
+  if (
+    !changed.includes('country') ||
+    changed.includes('address') ||
+    contact.address === null ||
+    contact.fieldTimes.address > occurredAt
+  ) {
+    return ok(edit);
+  }
+  const fits = parseAddress(
+    rules.addressFormat(contact.country),
+    contact.address,
+  );
+  if (fits.ok) return ok(edit);
+  return err(
+    new DomainError(CONTACT_ERRORS.FIELD_INVALID, 'A field is not valid.', {
+      details: {
+        field: 'address',
+        reason: 'not_in_country_format',
+        part: isDomainError(fits.error)
+          ? ((fits.error.details['part'] as string | undefined) ?? null)
+          : null,
+      },
+    }),
+  );
 };
 
 /** Why a contact may be the same as one being entered. */

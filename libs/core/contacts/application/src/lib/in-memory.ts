@@ -7,8 +7,12 @@ import {
   type ContactRole,
   type ContactRules,
 } from '@hk/core/contacts/domain';
-import { COUNTRY_CODES } from '@hk/country-packs/kernel';
-import { DomainError } from '@hk/platform/universal';
+import {
+  COUNTRY_CODES,
+  GENERIC_ADDRESS_FORMAT,
+  type AddressFormat,
+} from '@hk/country-packs/kernel';
+import { DomainError, localizedText } from '@hk/platform/universal';
 import type {
   Actor,
   BusinessGate,
@@ -217,10 +221,46 @@ export const createInMemoryContactsStore = (): InMemoryContactsStore => {
   return { contacts, unitOfWork };
 };
 
+/**
+ * A made-up way of writing an address, FOR TESTS, for the first pack's
+ * country: a street line, a district, a required city and a region from a
+ * list. Every other country writes the generic way.
+ */
+export const TEST_ADDRESS_FORMAT: AddressFormat = {
+  lines: [
+    [{ part: 'line1', label: localizedText('Street', 'Rue'), required: false }],
+    [
+      {
+        part: 'area',
+        label: localizedText('District', 'Quartier'),
+        required: false,
+      },
+    ],
+    [{ part: 'city', label: localizedText('City', 'Ville'), required: true }],
+    [
+      {
+        part: 'region',
+        label: localizedText('Region', 'Région'),
+        required: false,
+        options: [
+          { key: 'north', label: localizedText('North', 'Nord') },
+          { key: 'south', label: localizedText('South', 'Sud') },
+        ],
+      },
+    ],
+  ],
+};
+
+const TEST_FORMATS = new Map<string, AddressFormat>([
+  [COUNTRY_CODES[0], TEST_ADDRESS_FORMAT],
+]);
+
 /** The made-up rules for tests: the first pack's country, two documents. */
 export const TEST_CONTACT_RULES: ContactRules = {
-  phoneRegion: COUNTRY_CODES[0],
+  country: COUNTRY_CODES[0],
   documentTypes: ['national_id', 'passport'],
+  addressFormat: (country) =>
+    TEST_FORMATS.get(country) ?? GENERIC_ADDRESS_FORMAT,
 };
 
 export const createFixedContactProfiles = (

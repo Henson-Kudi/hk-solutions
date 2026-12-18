@@ -297,33 +297,95 @@ describeWithPostgres('the contacts', () => {
     const made = await create(customer('Bea Example'));
     const route = at(ROUTES.contact, { contactId: made.id });
     const later = await send('patch', route, {
-      changes: { city: 'Douala', notes: 'Pays at month end' },
+      changes: {
+        address: { line1: 'Rue 1', city: 'Douala' },
+        notes: 'Pays at month end',
+      },
       occurredAt: '2030-01-02T10:00:00.000Z',
     });
     expect(later.status).toBe(200);
     expect(contactUpdated.parse(later.body)).toMatchObject({
       contact: {
-        city: 'Douala',
+        address: { line1: 'Rue 1', city: 'Douala' },
         notes: 'Pays at month end',
         name: 'Bea Example',
       },
-      changed: ['city', 'notes'],
+      changed: ['address', 'notes'],
       overruled: [],
     });
 
-    // Made earlier on another device, it arrives after: the city stays.
+    // Made earlier on another device, it arrives after: the address stays.
     const earlier = await send('patch', route, {
-      changes: { city: 'Yaoundé', name: 'Bea N. Example' },
+      changes: {
+        address: { line1: 'Rue 9', city: 'Yaoundé' },
+        name: 'Bea N. Example',
+      },
       occurredAt: '2030-01-01T10:00:00.000Z',
     });
     expect(contactUpdated.parse(earlier.body)).toMatchObject({
-      contact: { city: 'Douala', name: 'Bea N. Example' },
+      contact: {
+        address: { line1: 'Rue 1', city: 'Douala' },
+        name: 'Bea N. Example',
+      },
       changed: ['name'],
-      overruled: ['city'],
+      overruled: ['address'],
     });
 
     const empty = await send('patch', route, { changes: {} });
     expect(empty.status).toBe(400);
+  });
+
+  it("keeps a contact's country, address and attention line, each written the way its country writes them (ADR 0116)", async () => {
+    // In the business's country by default, with its address checked
+    // against that country's format: the city is required there.
+    const home = await create(customer('Bea Example'));
+    const route = at(ROUTES.contact, { contactId: home.id });
+    const noCity = await send('patch', route, {
+      changes: { address: { line1: 'Rue 1' } },
+    });
+    expect([noCity.status, noCity.body.code, noCity.body.details]).toEqual([
+      422,
+      'ADDRESS_PART_REQUIRED',
+      { part: 'city' },
+    ]);
+
+    // Abroad, in a country without a pack: any part, and a phone number
+    // typed the local way is that country's. 555-01xx is kept for fiction.
+    const abroad = await create(
+      customer('Eko Example', {
+        country: 'US',
+        phones: [{ number: '(202) 555-0100', label: null, whatsapp: false }],
+        address: { line1: '1 Example Road', postalCode: '00000' },
+        attention: 'Accounts',
+      }),
+    );
+    expect(abroad).toMatchObject({
+      country: 'US',
+      phones: [{ number: '+12025550100' }],
+      address: { line1: '1 Example Road', postalCode: '00000' },
+      attention: 'Accounts',
+    });
+
+    // Moved home, it needs its address in the home country's format.
+    const abroadRoute = at(ROUTES.contact, { contactId: abroad.id });
+    const moved = await send('patch', abroadRoute, {
+      changes: { country: home.country },
+    });
+    expect([moved.status, moved.body.details]).toEqual([
+      422,
+      { field: 'address', reason: 'not_in_country_format', part: 'postalCode' },
+    ]);
+    const movedWithAddress = await send('patch', abroadRoute, {
+      changes: {
+        country: home.country,
+        address: { line1: 'Rue 1', city: 'Douala' },
+      },
+    });
+    expect(movedWithAddress.status).toBe(200);
+    expect(contactUpdated.parse(movedWithAddress.body)).toMatchObject({
+      contact: { country: home.country, address: { city: 'Douala' } },
+      changed: ['country', 'address'],
+    });
   });
 
   it('warns of possible duplicates without refusing, and needs no key to ask', async () => {
@@ -402,7 +464,7 @@ describeWithPostgres('the contacts', () => {
       'patch',
       at(ROUTES.contact, { contactId: made.id }),
       {
-        changes: { city: 'Douala' },
+        changes: { attention: 'Accounts' },
       },
     );
     expect(edit.status).toBe(409);
@@ -580,7 +642,7 @@ describeWithPostgres('the contacts', () => {
       }),
     );
     await send('patch', at(ROUTES.contact, { contactId: made.id }), {
-      changes: { city: 'Douala' },
+      changes: { address: { line1: 'Rue 1', city: 'Douala' } },
     });
     const { rows } = await server.schema.admin.query(
       `select action, entity_type, details from ${server.schema.name}.audit_events
@@ -614,7 +676,7 @@ describeWithPostgres('the contacts', () => {
       [
         'patch',
         at(ROUTES.contact, { contactId }),
-        { changes: { city: 'Douala' } },
+        { changes: { attention: 'Accounts' } },
         'contacts:update',
       ],
       [

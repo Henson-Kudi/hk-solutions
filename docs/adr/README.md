@@ -120,6 +120,7 @@ these before proposing a change to how the repo is structured.
 | [0113](./0113-core-announces-each-journal.md)                               | Core announces each journal it posts                                            | Accepted                           |
 | [0114](./0114-business-and-contact-details.md)                              | Business, branch and contact details, and how an address is written             | Accepted                           |
 | [0115](./0115-business-and-branch-details-over-http.md)                     | Business and branch details over HTTP                                           | Accepted                           |
+| [0116](./0116-contact-country-address-and-attention.md)                     | A contact's country, address and attention line                                 | Accepted                           |
 
 ## Adding one
 

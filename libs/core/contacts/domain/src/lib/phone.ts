@@ -1,16 +1,16 @@
 import { parseLocalPhoneNumber } from '@hk/core/comms/domain';
-import type { CountryCode } from '@hk/country-packs/kernel';
 import { DomainError, err, type Result } from '@hk/platform/universal';
 import { CONTACT_ERRORS } from './errors';
 
 /**
  * A contact's phone number, as a person types it: with its country code
  * ("+237 677 23 45 12"), or the local way ("677 23 45 12"), which is read
- * as a number of the business's own country. Stored in E.164.
+ * as a number of the contact's own country (ADR 0116). Stored in E.164.
  */
 export const parseContactPhone = (
   input: unknown,
-  region: CountryCode,
+  /** ISO 3166-1 alpha-2: the contact's country. */
+  region: string,
 ): Result<string> => {
   const invalid = err(
     new DomainError(CONTACT_ERRORS.FIELD_INVALID, 'A field is not valid.', {
