@@ -1,4 +1,5 @@
 import type { AuditLog } from '@hk/core/audit/application';
+import { formatPhoneForPrint } from '@hk/core/comms/domain';
 import type {
   Actor,
   BusinessScope,
@@ -22,11 +23,16 @@ import {
   type DocumentLine,
   type LegalRule,
   type PrintRule,
+  type SellerBlock,
   type Series,
   type TaxSummaryLine,
 } from '@hk/core/documents/domain';
 import type { FileRecord } from '@hk/core/files/domain';
-import type { CountryPack } from '@hk/country-packs/kernel';
+import {
+  addressLines,
+  type Address,
+  type CountryPack,
+} from '@hk/country-packs/kernel';
 import { requireTenantContext } from '@hk/platform/db';
 import {
   Decimal,
@@ -45,7 +51,7 @@ import {
 
 type DocumentsPack = Pick<
   CountryPack,
-  'business' | 'currencies' | 'documents' | 'fiscal' | 'tax'
+  'address' | 'business' | 'currencies' | 'documents' | 'fiscal' | 'tax'
 >;
 
 interface PackFinder {
@@ -186,18 +192,76 @@ export interface DocumentSeriesOverview {
   defaults: (DefaultSeries & { documentType: string })[];
 }
 
+export type PreviewInput = InBusiness & {
+  documentType: PreviewDocumentType;
+  locale: Locale;
+  branchId?: string | null;
+};
+
 export interface DocumentSettings {
   /** The series set, and the defaults: `documents:view`. */
   series(input: InBusiness): Promise<DocumentSeriesOverview>;
-  /** A sample document in the business's style, as a page: `documents:view`. */
-  previewPage(
-    input: InBusiness & { documentType: PreviewDocumentType; locale: Locale },
-  ): Promise<RenderedPage>;
+  /**
+   * A sample document in the business's style, as a page: `documents:view`.
+   * Its seller block is the branch's details when `branchId` is given, each
+   * detail the branch has not set being the business's.
+   */
+  previewPage(input: PreviewInput): Promise<RenderedPage>;
   /** The same sample as a PDF. Made after the page's transaction ends. */
-  previewPdf(
-    input: InBusiness & { documentType: PreviewDocumentType; locale: Locale },
-  ): Promise<Uint8Array>;
+  previewPdf(input: PreviewInput): Promise<Uint8Array>;
 }
+
+/**
+ * The details a seller block prints (ADR 0115): the branch's where it set
+ * them, else the business's, as tenancy's settings resolve them.
+ */
+export interface SellerDetails {
+  address: Address | null;
+  /** E.164. */
+  phone: string | null;
+  email: string | null;
+  /** With its scheme: "https://example.com". */
+  website: string | null;
+}
+
+/**
+ * The seller block of a document, from what is stored (ADR 0117): the
+ * legal name, or the trading name when there is none; the address the way
+ * the country writes one; the phone, grouped as the country groups it; the
+ * email; the website without "https://"; and the registration values,
+ * which the country's print rule picks from.
+ */
+export const sellerBlockOf = (options: {
+  business: Pick<
+    Awaited<ReturnType<BusinessOf['current']>>,
+    'name' | 'legalName' | 'registration'
+  >;
+  details: SellerDetails | null;
+  pack: Pick<DocumentsPack, 'address'>;
+  locale: Locale;
+}): SellerBlock => {
+  const { business, details, pack, locale } = options;
+  const lines =
+    details === null
+      ? []
+      : [
+          ...(details.address === null
+            ? []
+            : addressLines(pack.address, details.address, locale)),
+          ...(details.phone === null
+            ? []
+            : [formatPhoneForPrint(details.phone)]),
+          ...(details.email === null ? [] : [details.email]),
+          ...(details.website === null
+            ? []
+            : [details.website.replace(/^https:\/\//, '')]),
+        ];
+  return {
+    name: business.legalName ?? business.name,
+    lines,
+    registration: business.registration,
+  };
+};
 
 /** What a sample is sold: the label, the quantity and the unit price. */
 const SAMPLE_LINES = [
@@ -218,8 +282,11 @@ export const sampleDocument = (options: {
   number: string;
   business: Awaited<ReturnType<BusinessOf['current']>>;
   pack: DocumentsPack;
+  /** The block printed for the seller: see sellerBlockOf. */
+  seller: SellerBlock;
 }): DocumentContent => {
-  const { documentType, locale, today, number, business, pack } = options;
+  const { documentType, locale, today, number, business, pack, seller } =
+    options;
   const { currency, registration } = business;
   const { tax } = pack;
   const taxCode = tax.isLiable(registration)
@@ -296,11 +363,7 @@ export const sampleDocument = (options: {
     suppliedOn: null,
     currency,
     minorUnits: pack.currencies.minorUnits[currency] ?? 2,
-    seller: {
-      name: business.legalName ?? business.name,
-      lines: [],
-      registration,
-    },
+    seller,
     buyer: receipt
       ? null
       : { name: labelOf('sampleCustomer', locale), lines: [], taxIds: {} },
@@ -338,6 +401,17 @@ export const createDocumentSettings = (options: {
    * transaction.
    */
   logoDataUrl?: (input: InBusiness) => Promise<string | null>;
+  /** The style's company stamp the same way (ADR 0117). */
+  stampDataUrl?: (input: InBusiness) => Promise<string | null>;
+  /**
+   * The details the seller block prints: the branch's, each unset one the
+   * business's, or the business's when no branch is given. Asked before
+   * the page's unit of work: they are tenancy's, read in its own. Left
+   * out: the block holds the name and registration numbers only.
+   */
+  sellerDetails?: (
+    input: InBusiness & { branchId: string | null },
+  ) => Promise<SellerDetails>;
 }): DocumentSettings => {
   const { numbering, layouts, renderer, numberingProfiles, unitOfWork } =
     options;
@@ -359,6 +433,12 @@ export const createDocumentSettings = (options: {
 
     previewPage: async (input) => {
       const logoSrc = (await options.logoDataUrl?.(input)) ?? null;
+      const stampSrc = (await options.stampDataUrl?.(input)) ?? null;
+      const details =
+        (await options.sellerDetails?.({
+          ...input,
+          branchId: input.branchId ?? null,
+        })) ?? null;
       return unitOfWork.tenant(input.scope, async () => {
         const { series, defaults } = await settings.series(input);
         const business = await options.business.current();
@@ -382,12 +462,19 @@ export const createDocumentSettings = (options: {
           }),
           business,
           pack,
+          seller: sellerBlockOf({
+            business,
+            details,
+            pack,
+            locale: input.locale,
+          }),
         });
         return layouts.renderPage({
           scope: input.scope,
           content,
           locale: input.locale,
           logoSrc,
+          stampSrc,
         });
       });
     },

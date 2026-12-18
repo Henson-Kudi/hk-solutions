@@ -10006,6 +10006,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "stamp_file_id": {
+          "name": "stamp_file_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "footer": {
           "name": "footer",
           "type": "text",
@@ -10088,6 +10094,10 @@
         "document_styles_texts": {
           "name": "document_styles_texts",
           "value": "(\"core\".\"document_styles\".\"footer\" is null or char_length(\"core\".\"document_styles\".\"footer\") between 1 and 500) and (\"core\".\"document_styles\".\"payment_instructions\" is null or char_length(\"core\".\"document_styles\".\"payment_instructions\") between 1 and 500) and (\"core\".\"document_styles\".\"logo_file_id\" is null or char_length(\"core\".\"document_styles\".\"logo_file_id\") between 1 and 64)"
+        },
+        "document_styles_stamp": {
+          "name": "document_styles_stamp",
+          "value": "\"core\".\"document_styles\".\"stamp_file_id\" is null or char_length(\"core\".\"document_styles\".\"stamp_file_id\") between 1 and 64"
         }
       },
       "isRLSEnabled": false

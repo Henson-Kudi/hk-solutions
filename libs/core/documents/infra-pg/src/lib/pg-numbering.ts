@@ -428,6 +428,7 @@ type StyleRow = Row<DocumentsTables['documentStyles']>;
 const styleOf = (row: StyleRow): DocumentStyle => ({
   accentColour: row.accentColour,
   logoFileId: row.logoFileId,
+  stampFileId: row.stampFileId,
   footer: row.footer,
   paymentInstructions: row.paymentInstructions,
   receiptPaper: row.receiptPaper as DocumentStyle['receiptPaper'],
@@ -457,6 +458,7 @@ export class PgDocumentStyleRepository implements DocumentStyleRepository {
       const columns = {
         accentColour: style.accentColour,
         logoFileId: style.logoFileId,
+        stampFileId: style.stampFileId,
         footer: style.footer,
         paymentInstructions: style.paymentInstructions,
         receiptPaper: style.receiptPaper,

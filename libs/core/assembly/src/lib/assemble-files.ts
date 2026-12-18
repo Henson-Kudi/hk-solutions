@@ -16,7 +16,7 @@ import { DomainError, isDomainError, type Clock } from '@hk/platform/universal';
 
 /**
  * Files over HTTP (ADR 0112). A file is read only through what owns it:
- * the logo through the document style, an identity document through its
+ * the logo and the company stamp through the document style, an identity document through its
  * contact. Whoever uploaded a file may see what it is, never its bytes:
  * the app that sent them has them already.
  */
@@ -58,6 +58,8 @@ export interface FileAccess {
   describe(input: InBusiness & { fileId: string }): Promise<FileRecord>;
   /** The logo of the document style: `documents:view`. */
   logo(input: InBusiness): Promise<OpenedFile>;
+  /** The company stamp of the document style: `documents:view` (ADR 0117). */
+  stamp(input: InBusiness): Promise<OpenedFile>;
   /**
    * A scan or photo of a contact's identity document: `contacts:view` and
    * `contacts:kyc`. Only a file the contact's KYC names is found.
@@ -67,7 +69,12 @@ export interface FileAccess {
   ): Promise<OpenedFile>;
   /** The logo as a data URL for a page, or null when there is none to show. */
   logoDataUrl(input: InBusiness): Promise<string | null>;
+  /** The company stamp the same way. */
+  stampDataUrl(input: InBusiness): Promise<string | null>;
 }
+
+/** The images the document style holds. */
+type StyleImage = 'logoFileId' | 'stampFileId';
 
 const notFound = (): DomainError =>
   new DomainError(FILE_ERRORS.NOT_FOUND, 'The file was not found.', {
@@ -118,6 +125,39 @@ export const createFileAccess = (options: {
 
   // Each owner is asked first, in its own unit of work; the bytes are read
   // after it ends, never inside a transaction.
+  const styleImage = async (
+    input: InBusiness,
+    field: StyleImage,
+  ): Promise<OpenedFile> => {
+    const fileId = (await options.layouts.getStyle(input))[field];
+    if (fileId === null) throw notFound();
+    return files().open(input.scope, fileId);
+  };
+
+  const styleImageDataUrl = async (
+    input: InBusiness,
+    field: StyleImage,
+  ): Promise<string | null> => {
+    if (service === null) return null;
+    const fileId = (await options.layouts.getStyle(input))[field];
+    if (fileId === null) return null;
+    try {
+      const opened = await service.open(input.scope, fileId);
+      const bytes = await readAll(opened.body);
+      return `data:${opened.record.contentType};base64,${bytes.toString('base64')}`;
+    } catch (error) {
+      // An image removed since the style was saved: the page shows none.
+      if (
+        isDomainError(error) &&
+        (error.code === FILE_ERRORS.NOT_FOUND ||
+          error.code === FILE_ERRORS.OBJECT_NOT_FOUND)
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  };
+
   const access: FileAccess = {
     upload: (input) =>
       files().upload(input.scope, {
@@ -134,11 +174,8 @@ export const createFileAccess = (options: {
       return record;
     },
 
-    logo: async (input) => {
-      const style = await options.layouts.getStyle(input);
-      if (style.logoFileId === null) throw notFound();
-      return files().open(input.scope, style.logoFileId);
-    },
+    logo: (input) => styleImage(input, 'logoFileId'),
+    stamp: (input) => styleImage(input, 'stampFileId'),
 
     kycFile: async (input) => {
       const contact = await options.contacts.getContact(input);
@@ -151,26 +188,8 @@ export const createFileAccess = (options: {
       return files().open(input.scope, input.fileId);
     },
 
-    logoDataUrl: async (input) => {
-      if (service === null) return null;
-      const style = await options.layouts.getStyle(input);
-      if (style.logoFileId === null) return null;
-      try {
-        const opened = await service.open(input.scope, style.logoFileId);
-        const bytes = await readAll(opened.body);
-        return `data:${opened.record.contentType};base64,${bytes.toString('base64')}`;
-      } catch (error) {
-        // A logo removed since the style was saved: the page shows none.
-        if (
-          isDomainError(error) &&
-          (error.code === FILE_ERRORS.NOT_FOUND ||
-            error.code === FILE_ERRORS.OBJECT_NOT_FOUND)
-        ) {
-          return null;
-        }
-        throw error;
-      }
-    },
+    logoDataUrl: (input) => styleImageDataUrl(input, 'logoFileId'),
+    stampDataUrl: (input) => styleImageDataUrl(input, 'stampFileId'),
   };
   return access;
 };

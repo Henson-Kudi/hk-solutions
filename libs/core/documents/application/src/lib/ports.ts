@@ -186,6 +186,8 @@ export interface SourcedDocument {
   locale: Locale;
   /** The business's logo as an image data URL, or null. */
   logoSrc: string | null;
+  /** The business's company stamp, the same way; left out for none. */
+  stampSrc?: string | null;
 }
 
 /**

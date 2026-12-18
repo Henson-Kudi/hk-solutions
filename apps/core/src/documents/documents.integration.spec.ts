@@ -40,6 +40,7 @@ const at = (route: string, values: Record<string, string>): string =>
 const STYLE = {
   accentColour: '#0f766e',
   logoFileId: null,
+  stampFileId: null,
   footer: 'Merci de votre confiance.',
   paymentInstructions: 'Mobile money: 600 00 00 00',
   receiptPaper: '58mm',
@@ -303,6 +304,7 @@ describeWithPostgres('document numbering and style', () => {
     ).toEqual({
       accentColour: '#1F2937',
       logoFileId: null,
+      stampFileId: null,
       footer: null,
       paymentInstructions: null,
       receiptPaper: '80mm',
@@ -386,6 +388,79 @@ describeWithPostgres('document numbering and style', () => {
     expect(receipt.text).toContain('SAMPLE');
     expect(receipt.text).toMatch(/REC-\d{4}-000001/);
     expect(receipt.text).toContain('width: 54mm');
+  });
+
+  it("prints the seller block from the stored details: a branch's own, else the business's (ADR 0117)", async () => {
+    const { details } = server.parts.core;
+    const asOwner = {
+      scope,
+      actor: { userId: owner.userId, isOwner: true, permissions: [] },
+    };
+    const { branches } = branchList.parse(
+      await expectStatus(200, 'get', CORE_BRANCH_ROUTES.branches),
+    );
+    const branchId = branches[0]?.id ?? '';
+
+    // Nothing stored yet: the name and the registration numbers only.
+    const bare = await preview('type=invoice&locale=fr');
+    expect(bare.text).toContain('Ada Boutique');
+    expect(bare.text).not.toContain('Akwa');
+
+    await details.changeBusinessDetails({
+      ...asOwner,
+      changes: {
+        address: {
+          line1: 'Rue 1.234',
+          area: 'Akwa',
+          city: 'Douala',
+          poBox: '4321',
+        },
+        phone: '677 23 45 12',
+        email: 'contact@example.test',
+        website: 'example.test',
+      },
+    });
+
+    // The business's, written the way Cameroon writes an address.
+    const business = (await preview('type=invoice&locale=fr')).text;
+    for (const line of [
+      'Rue 1.234',
+      'Akwa',
+      'B.P. 4321, Douala',
+      '+237 6 77 23 45 12',
+      'contact@example.test',
+      'example.test',
+    ]) {
+      expect(business).toContain(line);
+    }
+    expect(business).not.toContain('https://');
+
+    // A branch without its own address prints the business's.
+    const inherited = (
+      await preview(`type=invoice&locale=fr&branchId=${branchId}`)
+    ).text;
+    expect(inherited).toContain('B.P. 4321, Douala');
+
+    // Its own address and phone, once set; the email stays the business's.
+    await details.changeBranchDetails({
+      ...asOwner,
+      branchId,
+      changes: {
+        address: { line1: 'Avenue 5', city: 'Yaoundé' },
+        phone: '699 00 00 01',
+      },
+    });
+    const own = (await preview(`type=invoice&locale=fr&branchId=${branchId}`))
+      .text;
+    expect(own).toContain('Avenue 5');
+    expect(own).toContain('+237 6 99 00 00 01');
+    expect(own).not.toContain('Douala');
+    expect(own).toContain('contact@example.test');
+
+    // A branch that is not the business's is not found.
+    expect(
+      (await preview(`type=invoice&branchId=${randomUUID()}`)).status,
+    ).toBe(404);
   });
 
   it('previews a business outside VAT with no tax and no VAT mentions', async () => {

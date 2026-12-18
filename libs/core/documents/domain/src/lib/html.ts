@@ -16,7 +16,7 @@ import type {
  *
  * - Every text is escaped: much of it was typed by people.
  * - The page loads nothing: no fonts, scripts or images from elsewhere. A
- *   logo comes in as a data URL, so a PDF made today and one made next
+ *   logo or a company stamp comes in as a data URL, so a PDF made today and one made next
  *   year are the same, and opening a document tells no one anything.
  * - Right-to-left languages get dir="rtl"; the styles use start and end,
  *   never left and right.
@@ -30,6 +30,11 @@ export interface RenderOptions {
   rule: PrintRule | null;
   /** The logo as a data URL of a PNG, JPEG, WebP or GIF image; null for none. */
   logoSrc: string | null;
+  /**
+   * The company stamp, the same way; null for none. Left out: none. Only a
+   * full-page document shows it, at its end (ADR 0117).
+   */
+  stampSrc?: string | null;
 }
 
 const LOGO_SRC =
@@ -94,6 +99,8 @@ const css = (paper: PaperSize, accent: string): string =>
     'td { padding: 0.25em 0.2em; vertical-align: top; }',
     `.total td { font-weight: bold; border-top: 2px solid ${accent}; }`,
     '.logo { max-height: 18mm; max-width: 50mm; }',
+    '.company-stamp { text-align: end; margin-top: 1em; }',
+    '.company-stamp img { max-height: 35mm; max-width: 50mm; }',
     '.stamp { position: fixed; top: 35%; inset-inline: 0; text-align: center; font-size: 4em; font-weight: bold; color: rgba(200, 0, 0, 0.25); transform: rotate(-20deg); }',
     '.receipt h1 { font-size: 1.3em; text-align: center; }',
     '.receipt .center { text-align: center; }',
@@ -136,6 +143,11 @@ export const renderDocumentHtml = (
   const logo =
     options.logoSrc !== null && LOGO_SRC.test(options.logoSrc)
       ? `<img class="logo" alt="" src="${escapeHtml(options.logoSrc)}">`
+      : '';
+  const stampSrc = options.stampSrc ?? null;
+  const companyStamp =
+    !receipt && stampSrc !== null && LOGO_SRC.test(stampSrc)
+      ? `<div class="company-stamp"><img alt="" src="${escapeHtml(stampSrc)}"></div>`
       : '';
 
   const title = escapeHtml(
@@ -260,6 +272,7 @@ export const renderDocumentHtml = (
     receipt ? '' : taxes,
     `<table>${totals}</table>`,
     receipt && taxes !== '' ? taxes : '',
+    companyStamp,
     foot,
     '</body></html>',
   ].join('');

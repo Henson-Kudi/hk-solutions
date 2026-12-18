@@ -106,6 +106,7 @@ describe('a business’s style', () => {
   const valid = {
     accentColour: ' #1f6feb ',
     logoFileId: null,
+    stampFileId: null,
     footer: '  Merci de votre visite\r\nÀ bientôt ',
     paymentInstructions: '',
     receiptPaper: '58mm',
@@ -115,6 +116,7 @@ describe('a business’s style', () => {
     expect(outcome(parseDocumentStyle(valid))).toEqual({
       accentColour: '#1F6FEB',
       logoFileId: null,
+      stampFileId: null,
       footer: 'Merci de votre visite\nÀ bientôt',
       paymentInstructions: null,
       receiptPaper: '58mm',
@@ -127,6 +129,8 @@ describe('a business’s style', () => {
     [{ accentColour: '#12345G' }, 'accentColour invalid'],
     [{ logoFileId: '' }, 'logoFileId invalid'],
     [{ logoFileId: 7 }, 'logoFileId invalid'],
+    [{ stampFileId: '' }, 'stampFileId invalid'],
+    [{ stampFileId: 'x'.repeat(65) }, 'stampFileId invalid'],
     [{ footer: 'x'.repeat(501) }, 'footer too_long'],
     [{ footer: 3 }, 'footer invalid'],
     [{ paymentInstructions: 'x'.repeat(501) }, 'paymentInstructions too_long'],
@@ -489,6 +493,45 @@ describe('a logo and a colour', () => {
         ),
       ),
     ).toBe('DOCUMENTS_VALUE_INVALID accentColour');
+  });
+});
+
+describe('a company stamp (ADR 0117)', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const shown = `<div class="company-stamp"><img alt="" src="${png}"></div>`;
+
+  it('is printed at the end of a full-page document, before its foot', () => {
+    const html = renderDocumentHtml(INVOICE, options({ stampSrc: png }));
+    expect(html).toContain(shown);
+    // After the totals, before the payment instructions and the footer.
+    expect(html.indexOf(shown)).toBeGreaterThan(
+      html.indexOf('<tr class="total">'),
+    );
+    expect(html.indexOf(shown)).toBeLessThan(html.indexOf('MTN MoMo'));
+  });
+
+  it('is never printed on a till receipt', () => {
+    expect(
+      renderDocumentHtml(
+        { ...INVOICE, documentType: 'sales.receipt' },
+        options({ paper: '80mm', rule: null, stampSrc: png }),
+      ),
+    ).not.toContain('company-stamp"');
+  });
+
+  it('shows only an image data URL, and nothing when there is none', () => {
+    expect(renderDocumentHtml(INVOICE, options())).not.toContain(
+      'class="company-stamp"',
+    );
+    for (const src of [
+      'https://example.com/stamp.png',
+      'data:image/svg+xml;base64,PHN2Zz4=',
+      `${png}" onerror="x`,
+    ]) {
+      expect(
+        renderDocumentHtml(INVOICE, options({ stampSrc: src })),
+      ).not.toContain('class="company-stamp"');
+    }
   });
 });
 

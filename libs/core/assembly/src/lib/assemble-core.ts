@@ -864,6 +864,17 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
       packs,
       today,
       logoDataUrl: files.logoDataUrl,
+      stampDataUrl: files.stampDataUrl,
+      // The branch's details, each unset one the business's (ADR 0115).
+      sellerDetails: async (input) => {
+        const { values } = await details.viewDetails(input);
+        return {
+          address: values.address,
+          phone: values.phone,
+          email: values.email,
+          website: values.website,
+        };
+      },
     }),
   };
 

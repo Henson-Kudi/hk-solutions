@@ -196,7 +196,10 @@ describeWithStore('files', () => {
     return who;
   };
 
-  const setLogo = async (logoFileId: string | null) => {
+  const setLogo = async (
+    logoFileId: string | null,
+    stampFileId: string | null = null,
+  ) => {
     const answer = await http()
       .put(CORE_DOCUMENTS_ROUTES.style)
       .set('Authorization', `Bearer ${await tokenOf(owner, scope)}`)
@@ -206,6 +209,7 @@ describeWithStore('files', () => {
         style: {
           accentColour: '#0f766e',
           logoFileId,
+          stampFileId,
           footer: null,
           paymentInstructions: null,
           receiptPaper: '80mm',
@@ -402,6 +406,47 @@ describeWithStore('files', () => {
     expect(String(page.body)).toContain(
       `data:image/png;base64,${PNG.toString('base64')}`,
     );
+  });
+
+  it('gives the company stamp to whoever may see the style, and prints it on a full page only (ADR 0117)', async () => {
+    expect((await get(CORE_DOCUMENTS_ROUTES.styleStamp)).status).toBe(404);
+
+    const file = await uploaded(
+      'purpose=image&name=stamp.png',
+      'image/png',
+      PNG,
+    );
+    await setLogo(null, file.id);
+
+    const read = await get(CORE_DOCUMENTS_ROUTES.styleStamp);
+    expect(read.status).toBe(200);
+    expect(Buffer.compare(read.body as Buffer, PNG)).toBe(0);
+    expect(read.headers['content-type']).toBe('image/png');
+    expect(read.headers['content-security-policy']).toBe(
+      "default-src 'none'; sandbox",
+    );
+    const cashier = await member('cashier');
+    expect(
+      (
+        await get(CORE_DOCUMENTS_ROUTES.styleStamp, {
+          who: cashier,
+          permissions: ['documents:view'],
+        })
+      ).status,
+    ).toBe(403);
+
+    const image = `data:image/png;base64,${PNG.toString('base64')}`;
+    const invoice = await get(
+      `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=invoice`,
+    );
+    expect(String(invoice.body)).toContain(
+      `<div class="company-stamp"><img alt="" src="${image}"></div>`,
+    );
+    const receipt = await get(
+      `${CORE_DOCUMENTS_ROUTES.stylePreview}?type=receipt`,
+    );
+    expect(receipt.status).toBe(200);
+    expect(String(receipt.body)).not.toContain(image);
   });
 
   it('gives an identity document only through its contact, to whoever may see the KYC', async () => {

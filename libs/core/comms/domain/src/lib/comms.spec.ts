@@ -3,6 +3,7 @@ import {
   maskEmail,
   maskPhone,
   parseEmailAddress,
+  formatPhoneForPrint,
   parseLocalPhoneNumber,
   parsePhoneNumber,
 } from './address';
@@ -150,6 +151,18 @@ describe('phone numbers', () => {
     ['+123456789012345', 'fifteen digits that fit no country'],
   ])('rejects "%s" (%s)', (input) => {
     expect(codeOf(parsePhoneNumber(input))).toBe(COMMS_ERRORS.ADDRESS_INVALID);
+  });
+
+  describe('printed', () => {
+    it.each([
+      ['+12025550100', '+1 202 555 0100'],
+      ['+237677234512', '+237 6 77 23 45 12'],
+      // Not a valid number: printed as it is, never dropped.
+      ['+123', '+123'],
+      ['not a number', 'not a number'],
+    ])('prints %s as %s', (stored, printed) => {
+      expect(formatPhoneForPrint(stored)).toBe(printed);
+    });
   });
 
   describe('typed the local way', () => {

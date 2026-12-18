@@ -36,6 +36,11 @@ export const CORE_DOCUMENTS_ROUTES = {
    * the style has none.
    */
   styleLogo: '/documents/style/logo',
+  /**
+   * GET: the bytes of the style's company stamp (ADR 0117), with its type;
+   * 404 when the style has none.
+   */
+  styleStamp: '/documents/style/stamp',
 } as const;
 
 /** "sales.invoice": lower-case words joined by dots. */
@@ -85,13 +90,14 @@ export const seriesOverview = z.object({
 export const receiptPaper = z.enum(['80mm', '58mm']);
 
 /**
- * The whole style: what is left out is cleared. `logoFileId` is a stored
- * image of the business. The footer and payment instructions are at most
+ * The whole style. `logoFileId` and `stampFileId` are stored images of the
+ * business (POST /files), or null for none. The footer and payment instructions are at most
  * 500 characters, and an empty one is none.
  */
 export const documentStyleFields = z.strictObject({
   accentColour: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
   logoFileId: z.uuid().nullable(),
+  stampFileId: z.uuid().nullable(),
   footer: z.string().max(500).nullable(),
   paymentInstructions: z.string().max(500).nullable(),
   receiptPaper,
@@ -106,6 +112,7 @@ export const setStyleRequest = z.strictObject({
 export const documentStyleView = z.object({
   accentColour: z.string(),
   logoFileId: z.string().nullable(),
+  stampFileId: z.string().nullable(),
   footer: z.string().nullable(),
   paymentInstructions: z.string().nullable(),
   receiptPaper,
@@ -116,6 +123,11 @@ export const stylePreviewQuery = z.strictObject({
   type: z.enum(['invoice', 'receipt']),
   format: z.enum(['html', 'pdf']).default('html'),
   locale: z.enum(['en', 'fr']).default('en'),
+  /**
+   * The branch whose details fill the seller block; the business's when
+   * left out. A detail the branch has not set is the business's (ADR 0117).
+   */
+  branchId: z.uuid().optional(),
 });
 
 export type SetSeriesRequest = z.infer<typeof setSeriesRequest>;

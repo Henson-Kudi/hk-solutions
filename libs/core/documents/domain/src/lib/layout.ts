@@ -139,6 +139,12 @@ export interface DocumentStyle {
   accentColour: string;
   /** The logo, a stored image (core/files); null for none. */
   logoFileId: string | null;
+  /**
+   * The company stamp, a stored image (core/files) like the logo; null for
+   * none. Printed at the end of a full-page document, never on a till
+   * receipt (ADR 0117).
+   */
+  stampFileId: string | null;
   /** Printed at the foot of every document. */
   footer: string | null;
   /** Printed on invoices and quotes: bank, mobile money number. */
@@ -157,6 +163,7 @@ export const STYLE_RULES = {
 export const DEFAULT_STYLE: DocumentStyle = {
   accentColour: '#1F2937',
   logoFileId: null,
+  stampFileId: null,
   footer: null,
   paymentInstructions: null,
   receiptPaper: '80mm',
@@ -182,6 +189,11 @@ const optionalText = (
   return ok(text);
 };
 
+/** Null, or the id of a stored file. */
+const isFileId = (value: unknown): value is string | null =>
+  value === null ||
+  (typeof value === 'string' && value !== '' && value.length <= 64);
+
 export type StyleInput = Partial<
   Record<Exclude<keyof DocumentStyle, 'version'>, unknown>
 >;
@@ -198,12 +210,9 @@ export const parseDocumentStyle = (
     return err(invalid('accentColour', 'invalid'));
   }
   const logo = input.logoFileId ?? null;
-  if (
-    logo !== null &&
-    (typeof logo !== 'string' || logo === '' || logo.length > 64)
-  ) {
-    return err(invalid('logoFileId', 'invalid'));
-  }
+  if (!isFileId(logo)) return err(invalid('logoFileId', 'invalid'));
+  const stamp = input.stampFileId ?? null;
+  if (!isFileId(stamp)) return err(invalid('stampFileId', 'invalid'));
   const footer = optionalText(
     input.footer,
     'footer',
@@ -222,6 +231,7 @@ export const parseDocumentStyle = (
   return ok({
     accentColour: colour,
     logoFileId: logo,
+    stampFileId: stamp,
     footer: footer.value,
     paymentInstructions: payment.value,
     receiptPaper: input.receiptPaper as ReceiptPaper,

@@ -461,6 +461,7 @@ export const NUMBERING_PARITY_TRANSCRIPT: readonly string[] = [
 const style = (overrides: Partial<DocumentStyle> = {}): DocumentStyle => ({
   accentColour: '#1F6FEB',
   logoFileId: id(0xf11e),
+  stampFileId: id(0x57a3),
   footer: 'Merci de votre visite\nÀ bientôt',
   paymentInstructions: null,
   receiptPaper: '58mm',
@@ -490,10 +491,20 @@ export const documentStyleConformance: readonly DocumentsCase[] = [
       expectEqual(
         await inA(subject, () =>
           subject.styles.saveStyle(
-            style({ logoFileId: null, footer: null, version: 1 }),
+            style({
+              logoFileId: null,
+              stampFileId: null,
+              footer: null,
+              version: 1,
+            }),
           ),
         ),
-        style({ logoFileId: null, footer: null, version: 2 }),
+        style({
+          logoFileId: null,
+          stampFileId: null,
+          footer: null,
+          version: 2,
+        }),
         'second',
       );
     },
@@ -572,7 +583,7 @@ export const runLayoutParityScenario = async (
 ): Promise<string[]> => {
   const layouts = createLayouts({
     ...subject,
-    profiles: createFixedLayoutProfiles([], [id(0xf11e)]),
+    profiles: createFixedLayoutProfiles([], [id(0xf11e), id(0x57a3)]),
     gate: createFakeDocumentsGate(),
   });
   const on = { scope: A, actor: OWNER };
@@ -581,6 +592,7 @@ export const runLayoutParityScenario = async (
   const wanted = {
     accentColour: saved.accentColour,
     logoFileId: saved.logoFileId,
+    stampFileId: saved.stampFileId,
     footer: saved.footer,
     paymentInstructions: saved.paymentInstructions,
     receiptPaper: saved.receiptPaper,
@@ -595,14 +607,14 @@ export const runLayoutParityScenario = async (
   });
   return [
     `before: v${before.version} ${before.accentColour} ${before.receiptPaper}`,
-    `after: v${after.version} ${after.accentColour} ${after.receiptPaper} logo ${after.logoFileId === null ? 'none' : 'set'}`,
+    `after: v${after.version} ${after.accentColour} ${after.receiptPaper} logo ${after.logoFileId === null ? 'none' : 'set'} stamp ${after.stampFileId === null ? 'none' : 'set'}`,
     `rendered: ${html.includes('data-paper="58mm"') ? '58mm' : 'other'} | ${html.includes('POS-D01-000001') ? 'provisional number' : 'no number'} | ${html.includes('Merci de votre visite<br>À bientôt') ? 'footer' : 'no footer'}`,
   ];
 };
 
 export const LAYOUT_PARITY_TRANSCRIPT: readonly string[] = [
   `before: v0 ${DEFAULT_STYLE.accentColour} ${DEFAULT_STYLE.receiptPaper}`,
-  'after: v1 #1F6FEB 58mm logo set',
+  'after: v1 #1F6FEB 58mm logo set stamp set',
   'rendered: 58mm | provisional number | footer',
 ];
 

@@ -236,6 +236,8 @@ export const documentsTables = (schema: PgSchema) => {
       accentColour: text('accent_colour').notNull(),
       /** A stored image of core/files. Not a foreign key: files are core/files'. */
       logoFileId: text('logo_file_id'),
+      /** The company stamp: a stored image of core/files, like the logo. */
+      stampFileId: text('stamp_file_id'),
       footer: text('footer'),
       paymentInstructions: text('payment_instructions'),
       /** "80mm" or "58mm". */
@@ -254,6 +256,10 @@ export const documentsTables = (schema: PgSchema) => {
       check(
         'document_styles_texts',
         sql`(${table.footer} is null or char_length(${table.footer}) between 1 and 500) and (${table.paymentInstructions} is null or char_length(${table.paymentInstructions}) between 1 and 500) and (${table.logoFileId} is null or char_length(${table.logoFileId}) between 1 and 64)`,
+      ),
+      check(
+        'document_styles_stamp',
+        sql`${table.stampFileId} is null or char_length(${table.stampFileId}) between 1 and 64`,
       ),
       ...tenantIsolation('document_styles', table),
     ],

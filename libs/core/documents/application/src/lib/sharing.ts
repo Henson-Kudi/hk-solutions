@@ -232,6 +232,7 @@ export const createSharing = (options: SharingOptions): SharingService => {
           content: found.content,
           locale: found.locale,
           logoSrc: found.logoSrc,
+          stampSrc: found.stampSrc ?? null,
         });
       });
     },
