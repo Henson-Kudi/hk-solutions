@@ -10,7 +10,10 @@ import type {
 import type { AccountRole } from '@hk/core/contacts/domain';
 import type { CollectiveAccountsReader } from '@hk/core/ledger/application';
 import { COLLECTIVE_ROLES, collectiveKey } from '@hk/core/ledger/domain';
-import type { CountryPack } from '@hk/country-packs/kernel';
+import {
+  GENERIC_ADDRESS_FORMAT,
+  type CountryPack,
+} from '@hk/country-packs/kernel';
 import type { Result } from '@hk/platform/universal';
 
 /**
@@ -36,7 +39,9 @@ const roleAccount = (
 export const createPackContactProfiles = (options: {
   business: { current(): Promise<{ country: string }> };
   packs: {
-    find(code: string): Result<Pick<CountryPack, 'code' | 'contacts'>>;
+    find(
+      code: string,
+    ): Result<Pick<CountryPack, 'code' | 'contacts' | 'address'>>;
   };
 }): ContactProfiles => ({
   current: async () => {
@@ -44,10 +49,15 @@ export const createPackContactProfiles = (options: {
     const pack = options.packs.find(business.country);
     if (!pack.ok) throw pack.error;
     return {
-      phoneRegion: pack.value.code,
+      country: pack.value.code,
       documentTypes: (pack.value.contacts?.identityDocuments ?? []).map(
         (document) => document.key,
       ),
+      // A contact abroad, in a country without a pack, writes the generic way.
+      addressFormat: (country) => {
+        const its = options.packs.find(country);
+        return its.ok ? its.value.address : GENERIC_ADDRESS_FORMAT;
+      },
     };
   },
 });

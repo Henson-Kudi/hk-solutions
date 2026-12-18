@@ -6034,14 +6034,56 @@
           "primaryKey": false,
           "notNull": true
         },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "address": {
           "name": "address",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
+        "address_line2": {
+          "name": "address_line2",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "area": {
+          "name": "area",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "city": {
           "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "region": {
+          "name": "region",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "postal_code": {
+          "name": "postal_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "po_box": {
+          "name": "po_box",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attention": {
+          "name": "attention",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -6205,6 +6247,10 @@
         "contacts_status": {
           "name": "contacts_status",
           "value": "\"core\".\"contacts\".\"status\" in ('ACTIVE', 'ARCHIVED')"
+        },
+        "contacts_country": {
+          "name": "contacts_country",
+          "value": "\"core\".\"contacts\".\"country\" ~ '^[A-Z]{2}$'"
         },
         "contacts_name": {
           "name": "contacts_name",

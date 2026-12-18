@@ -143,8 +143,15 @@ const columnsOf = (contact: Contact) => ({
   phones: contact.phones,
   phoneNumbers: contact.phones.map((phone) => phone.number),
   emails: [...contact.emails],
-  address: contact.address,
-  city: contact.city,
+  country: contact.country,
+  address: contact.address?.line1 ?? null,
+  addressLine2: contact.address?.line2 ?? null,
+  area: contact.address?.area ?? null,
+  city: contact.address?.city ?? null,
+  region: contact.address?.region ?? null,
+  postalCode: contact.address?.postalCode ?? null,
+  poBox: contact.address?.poBox ?? null,
+  attention: contact.attention,
   taxIds: contact.taxIds,
   taxIdKeys: contact.taxIds.map((taxId) => `${taxId.key}:${taxId.value}`),
   notes: contact.notes,
@@ -154,6 +161,53 @@ const columnsOf = (contact: Contact) => ({
 });
 
 const ROLE_ORDER: readonly AccountRole[] = ['customer', 'supplier'];
+
+type Address = NonNullable<ContactFields['address']>;
+
+/**
+ * The address from its columns; null when none is filled. Its parts are in
+ * the order the domain keeps them (ADDRESS_PARTS), so that a contact read
+ * back is the one written, key for key.
+ */
+const addressOf = (row: ContactRow): Address | null => {
+  const columns: Record<keyof Address, string | null> = {
+    line1: row.address,
+    line2: row.addressLine2,
+    area: row.area,
+    city: row.city,
+    region: row.region,
+    postalCode: row.postalCode,
+    poBox: row.poBox,
+  };
+  const address: Address = {};
+  for (const [part, value] of Object.entries(columns)) {
+    if (value !== null) address[part as keyof Address] = value;
+  }
+  return Object.keys(address).length === 0 ? null : address;
+};
+
+/**
+ * When each field was last changed. A contact saved before its address had
+ * parts (migration 0013) kept the times of `address` and `city` apart, and
+ * none for its country and attention line: the address takes the later of
+ * the two, and the new fields the time the contact was made, the earliest
+ * time it holds.
+ */
+const fieldTimesOf = (
+  stored: Record<string, string>,
+): Record<ContactField, string> => {
+  const made = Object.values(stored).sort()[0] ?? '';
+  const later = (a?: string, b?: string): string | undefined =>
+    a === undefined ? b : b === undefined || a >= b ? a : b;
+  return Object.fromEntries(
+    CONTACT_FIELDS.map((field) => [
+      field,
+      (field === 'address'
+        ? later(stored['address'], stored['city'])
+        : stored[field]) ?? made,
+    ]),
+  ) as Record<ContactField, string>;
+};
 
 /**
  * PostgreSQL's jsonb keeps an object's keys in its own order. A contact is
@@ -203,14 +257,15 @@ export class PgContactRepository implements ContactRepository {
         kind: row.kind as ContactFields['kind'],
         name: row.name,
         roles: row.roles as ContactFields['roles'],
+        country: row.country,
         phones: (row.phones as ContactFields['phones']).map((phone) => ({
           number: phone.number,
           label: phone.label,
           whatsapp: phone.whatsapp,
         })),
         emails: row.emails,
-        address: row.address,
-        city: row.city,
+        address: addressOf(row),
+        attention: row.attention,
         taxIds: (row.taxIds as ContactFields['taxIds']).map((taxId) => ({
           key: taxId.key,
           value: taxId.value,
@@ -233,12 +288,7 @@ export class PgContactRepository implements ContactRepository {
         ...fields,
         status: row.status as Contact['status'],
         accounts,
-        fieldTimes: Object.fromEntries(
-          CONTACT_FIELDS.map((field) => [
-            field,
-            (row.fieldTimes as Record<ContactField, string>)[field],
-          ]),
-        ) as Record<ContactField, string>,
+        fieldTimes: fieldTimesOf(row.fieldTimes as Record<string, string>),
         version: row.version,
       };
     });

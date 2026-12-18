@@ -2,6 +2,7 @@ import {
   CONTACT_ERRORS,
   accountsAwaitingNumbers,
   applyContactPatch,
+  checkAddressInCountry,
   findPossibleDuplicates,
   formatAuxiliaryNumber,
   judgeRoleChange,
@@ -390,13 +391,16 @@ export const createContacts = (options: ContactsOptions): ContactsService => {
   const updateContact: ContactsService['updateContact'] = (input) =>
     within(input, CONTACT_PERMISSIONS.update, async () => {
       const occurredAt = timeOf(input.occurredAt);
+      // The contact first: its country decides how the address and the
+      // phone numbers of the edit are read.
+      const current = await found(input.contactId);
+      const rules = await profiles.current();
       const patch = valueOf(
-        parseContactPatch(input.changes, await profiles.current()),
+        parseContactPatch(input.changes, rules, current, occurredAt),
       );
       if ('kyc' in patch && !may(input.actor, CONTACT_PERMISSIONS.kyc)) {
         throw denied();
       }
-      const current = await found(input.contactId);
       if (current.status === 'ARCHIVED') {
         throw failure(
           CONTACT_ERRORS.ARCHIVED,
@@ -404,7 +408,13 @@ export const createContacts = (options: ContactsOptions): ContactsService => {
           'conflict',
         );
       }
-      const edit = applyContactPatch(current, patch, occurredAt);
+      const edit = valueOf(
+        checkAddressInCountry(
+          applyContactPatch(current, patch, occurredAt),
+          rules,
+          occurredAt,
+        ),
+      );
       if (edit.changed.includes('roles')) {
         valueOf(
           judgeRoleChange(
@@ -504,6 +514,8 @@ export const createContacts = (options: ContactsOptions): ContactsService => {
             {
               name: raw['name'],
               roles: ['customer'],
+              // Phone numbers typed the local way are the contact's country's.
+              country: raw['country'],
               phones: raw['phones'],
               emails: raw['emails'],
               taxIds: raw['taxIds'],

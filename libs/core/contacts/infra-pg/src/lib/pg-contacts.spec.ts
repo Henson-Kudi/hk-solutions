@@ -97,14 +97,16 @@ describeWithPostgres('contacts on PostgreSQL', () => {
       nameKey: 'ada',
       roles: '{customer}',
       status: 'ACTIVE',
+      country: 'US',
       ...overrides,
     };
     return sql`insert into ${table('contacts')}
         (id, tenant_id, business_id, kind, name, name_key, roles, phones,
-         phone_numbers, emails, tax_ids, tax_id_keys, status, field_times)
+         phone_numbers, emails, tax_ids, tax_id_keys, status, field_times,
+         country)
       values (${contactId}, ${scope.tenantId}, ${row.businessId}, ${row.kind},
               ${row.name}, ${row.nameKey}, ${row.roles}::text[], '[]', '{}',
-              '{}', '[]', '{}', ${row.status}, '{}')`;
+              '{}', '[]', '{}', ${row.status}, '{}', ${row.country})`;
   };
 
   beforeAll(async () => {
@@ -149,6 +151,48 @@ describeWithPostgres('contacts on PostgreSQL', () => {
     expect(await runContactsParityScenario(storage)).toEqual(
       CONTACTS_PARITY_TRANSCRIPT,
     );
+  });
+
+  it('reads a contact saved before its address had parts (migration 0013)', async () => {
+    // Saved then, it kept the times of its address and its city apart, and
+    // none for its country and attention line, which came later.
+    const made = '2026-03-01T09:00:00.000Z';
+    const cityChanged = '2026-03-02T09:00:00.000Z';
+    const times = Object.fromEntries(
+      [
+        'kind',
+        'name',
+        'roles',
+        'phones',
+        'emails',
+        'address',
+        'taxIds',
+        'notes',
+        'kyc',
+      ].map((field) => [field, made]),
+    );
+    await inBusiness(
+      SHOP,
+      insertContact(SHOP, id(0xc1)),
+      sql`update ${table('contacts')}
+          set address = 'Street 1', city = 'Example Town',
+              field_times = ${JSON.stringify({ ...times, city: cityChanged })}::jsonb`,
+    );
+    const read = await storage.unitOfWork.tenant(SHOP, () =>
+      storage.contacts.findById(id(0xc1)),
+    );
+    expect(read).toMatchObject({
+      address: { line1: 'Street 1', city: 'Example Town' },
+      attention: null,
+    });
+    // The address takes the later time; the new fields the time it was made.
+    expect(read?.fieldTimes).toMatchObject({
+      address: cityChanged,
+      country: made,
+      attention: made,
+      name: made,
+    });
+    expect(Object.keys(read?.fieldTimes ?? {})).not.toContain('city');
   });
 
   describe('the tables', () => {
@@ -199,6 +243,7 @@ describeWithPostgres('contacts on PostgreSQL', () => {
       ['no role', { roles: '{}' }, 'contacts_roles'],
       ['a role that does not exist', { roles: '{investor}' }, 'contacts_roles'],
       ['an empty name key', { nameKey: '' }, 'contacts_name'],
+      ['a country in lower case', { country: 'us' }, 'contacts_country'],
     ])(
       'refuse a contact with %s, whatever code writes it',
       async (_what, overrides, constraint) => {

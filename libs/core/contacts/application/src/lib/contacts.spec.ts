@@ -8,6 +8,7 @@ import {
 } from './conformance';
 import { CONTACT_USE_CASES, createContacts } from './contacts';
 import {
+  TEST_CONTACT_RULES,
   createFakeContactsGate,
   createFixedContactProfiles,
   createInMemoryContactsStore,
@@ -345,7 +346,7 @@ describe('editing a contact', () => {
     made.usage.set(id(0xc1), ['supplier']);
     expect(
       await errorOf(() =>
-        edited(made, { roles: ['customer'], city: 'Douala' }),
+        edited(made, { roles: ['customer'], attention: 'Accounts' }),
       ),
     ).toBe(CONTACT_ERRORS.ROLE_IN_USE);
     expect(
@@ -355,7 +356,7 @@ describe('editing a contact', () => {
           actor: owner,
           contactId: id(0xc1),
         })
-      ).city,
+      ).attention,
     ).toBeNull();
   });
 
@@ -367,7 +368,7 @@ describe('editing a contact', () => {
       actor: manager,
       contactId: id(0xc1),
     });
-    expect(await errorOf(() => edited(made, { city: 'Douala' }))).toBe(
+    expect(await errorOf(() => edited(made, { attention: 'Accounts' }))).toBe(
       CONTACT_ERRORS.ARCHIVED,
     );
     expect(
@@ -398,11 +399,21 @@ describe('editing a contact', () => {
   it('records the fields an older edit lost to a newer one, not their values', async () => {
     const made = world();
     await made.create(id(0xc1), { name: 'Ada', roles: ['customer'] });
-    await edited(made, { city: 'Douala' }, manager, '2026-03-01T11:00:00Z');
-    await edited(made, { city: 'Yaoundé', notes: 'Secret note' }, manager, T1);
+    await edited(
+      made,
+      { attention: 'Accounts' },
+      manager,
+      '2026-03-01T11:00:00Z',
+    );
+    await edited(
+      made,
+      { attention: 'Purchasing', notes: 'Secret note' },
+      manager,
+      T1,
+    );
     expect(made.audit.events.at(-1)?.details).toEqual({
       changed: ['notes'],
-      overruled: ['city'],
+      overruled: ['attention'],
       accounts: ['customer:4111-00001'],
       occurredAt: '2026-03-01T10:00:00.000Z',
     });
@@ -414,11 +425,36 @@ describe('editing a contact', () => {
     await made.create(id(0xc1), {
       name: 'Ada',
       roles: ['customer'],
-      city: 'Douala',
+      attention: 'Accounts',
     });
-    const { contact, changed } = await edited(made, { city: 'Douala' });
+    const { contact, changed } = await edited(made, { attention: 'Accounts' });
     expect([contact.version, changed]).toEqual([1, []]);
     expect(made.audit.events).toHaveLength(1);
+  });
+
+  it('moves a contact to another country only with an address that country writes, and records no address', async () => {
+    const made = world();
+    await made.create(id(0xc1), {
+      name: 'Ada',
+      roles: ['customer'],
+      country: 'US',
+      address: { line1: '1 Example Road', postalCode: '00000' },
+    });
+    const home = TEST_CONTACT_RULES.country;
+    // The business's country has no postal code, and needs a city.
+    expect(await errorOf(() => edited(made, { country: home }))).toBe(
+      `${CONTACT_ERRORS.FIELD_INVALID} not_in_country_format`,
+    );
+    const { contact, changed } = await edited(made, {
+      country: home,
+      address: { line1: 'Rue 1', city: 'Example Town' },
+    });
+    expect([contact.country, contact.address, changed]).toEqual([
+      home,
+      { line1: 'Rue 1', city: 'Example Town' },
+      ['country', 'address'],
+    ]);
+    expect(JSON.stringify(made.audit.events)).not.toContain('Rue 1');
   });
 });
 

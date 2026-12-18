@@ -1,4 +1,7 @@
-import { COUNTRY_CODES } from '@hk/country-packs/kernel';
+import {
+  COUNTRY_CODES,
+  GENERIC_ADDRESS_FORMAT,
+} from '@hk/country-packs/kernel';
 import type { Result } from '@hk/platform/universal';
 import {
   accountsAwaitingNumbers,
@@ -26,7 +29,11 @@ import { CONTACT_ERRORS } from './errors';
  * Every name and id here is invented.
  */
 
-const RULES = { phoneRegion: COUNTRY_CODES[0], documentTypes: [] };
+const RULES = {
+  country: COUNTRY_CODES[0],
+  documentTypes: [],
+  addressFormat: () => GENERIC_ADDRESS_FORMAT,
+};
 const T0 = '2026-03-01T09:00:00.000Z';
 const T1 = '2026-03-01T10:00:00.000Z';
 

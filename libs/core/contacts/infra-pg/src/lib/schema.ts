@@ -46,8 +46,21 @@ export const contactsTables = (schema: PgSchema) => {
       /** The numbers alone, E.164: for finding a contact by phone. */
       phoneNumbers: text('phone_numbers').array().notNull(),
       emails: text('emails').array().notNull(),
+      /** ISO 3166-1 alpha-2: the business's, unless the contact is abroad. */
+      country: text('country').notNull(),
+      /**
+       * The address, by part (ADR 0114). `address` is the first street line
+       * and `city` the city: the columns the address had before it had parts.
+       */
       address: text('address'),
+      addressLine2: text('address_line2'),
+      area: text('area'),
       city: text('city'),
+      region: text('region'),
+      postalCode: text('postal_code'),
+      poBox: text('po_box'),
+      /** The person a document is addressed to. */
+      attention: text('attention'),
       /** [{ key, value }]. */
       taxIds: jsonb('tax_ids').notNull(),
       /** "key:VALUE": for finding a contact by registration number. */
@@ -68,6 +81,7 @@ export const contactsTables = (schema: PgSchema) => {
       index('contacts_tax_ids_idx').using('gin', table.taxIdKeys),
       check('contacts_kind', sql`${table.kind} in ('person', 'organisation')`),
       check('contacts_status', sql`${table.status} in ('ACTIVE', 'ARCHIVED')`),
+      check('contacts_country', sql`${table.country} ~ '^[A-Z]{2}$'`),
       check(
         'contacts_name',
         sql`char_length(${table.name}) between 1 and 200 and ${table.nameKey} <> ''`,

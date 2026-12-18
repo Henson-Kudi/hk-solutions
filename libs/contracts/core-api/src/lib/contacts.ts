@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { addressInput } from './business';
 
 /**
  * The business's contacts (ADR 0033, ADR 0107), under /contacts, a prefix
@@ -10,7 +11,8 @@ import { z } from 'zod';
  * identity document, and `kycHidden` says so.
  *
  * The shapes here say what a field is. Core judges the rest: a phone
- * number of the business's country, an identity document its pack knows.
+ * number of the contact's country, an address written the way that country
+ * writes one, an identity document the business's pack knows (ADR 0116).
  */
 export const CONTACTS_PREFIX = '/contacts';
 
@@ -91,8 +93,15 @@ const fields = {
   roles: z.array(contactRole).min(1).max(3),
   phones: z.array(phone).max(5),
   emails: z.array(z.string().min(3).max(254)).max(5),
-  address: nullableText(300),
-  city: nullableText(100),
+  /** ISO 3166-1 alpha-2. A new contact without one is in the business's country. */
+  country: z.string().regex(/^[A-Z]{2}$/),
+  /**
+   * By part: line1, line2, area, city, region, postalCode, poBox. The
+   * country's format says which it shows (GET /countries).
+   */
+  address: addressInput.nullable(),
+  /** The person a document is addressed to. */
+  attention: nullableText(200),
   taxIds: z.array(taxId).max(5),
   notes: nullableText(2000),
   kyc: kyc.nullable(),
@@ -105,8 +114,9 @@ export const contactFields = z.strictObject({
   roles: fields.roles,
   phones: fields.phones.optional(),
   emails: fields.emails.optional(),
+  country: fields.country.optional(),
   address: fields.address.optional(),
-  city: fields.city.optional(),
+  attention: fields.attention.optional(),
   taxIds: fields.taxIds.optional(),
   notes: fields.notes.optional(),
   kyc: fields.kyc.optional(),
@@ -130,8 +140,9 @@ export const updateContactRequest = z.strictObject({
       roles: fields.roles.optional(),
       phones: fields.phones.optional(),
       emails: fields.emails.optional(),
+      country: fields.country.optional(),
       address: fields.address.optional(),
-      city: fields.city.optional(),
+      attention: fields.attention.optional(),
       taxIds: fields.taxIds.optional(),
       notes: fields.notes.optional(),
       kyc: fields.kyc.optional(),
@@ -152,9 +163,10 @@ export const contactField = z.enum([
   'name',
   'roles',
   'phones',
+  'country',
   'emails',
   'address',
-  'city',
+  'attention',
   'taxIds',
   'notes',
   'kyc',
@@ -168,8 +180,9 @@ export const contactView = z.strictObject({
   roles: z.array(contactRole),
   phones: z.array(phone),
   emails: z.array(z.string()),
-  address: z.string().nullable(),
-  city: z.string().nullable(),
+  country: z.string(),
+  address: z.record(z.string(), z.string()).nullable(),
+  attention: z.string().nullable(),
   taxIds: z.array(taxId),
   notes: z.string().nullable(),
   /** Null when there is none, or when `kycHidden`. */
@@ -225,6 +238,8 @@ export type ContactPage = z.infer<typeof contactPage>;
 export const findDuplicatesRequest = z.strictObject({
   fields: z.strictObject({
     name: fields.name.optional(),
+    /** The country local phone numbers are read in; the business's when left out. */
+    country: fields.country.optional(),
     phones: fields.phones.optional(),
     emails: fields.emails.optional(),
     taxIds: fields.taxIds.optional(),

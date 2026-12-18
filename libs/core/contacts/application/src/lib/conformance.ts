@@ -48,6 +48,9 @@ const A: BusinessScope = { tenantId: TENANT, businessId: id(0xb001) };
 const B: BusinessScope = { tenantId: TENANT, businessId: id(0xb002) };
 const C: BusinessScope = { tenantId: id(0xf002), businessId: id(0xb003) };
 const T0 = '2026-03-01T09:00:00.000Z';
+/** The business's country in the tests, and one abroad without a pack. */
+const HOME = TEST_CONTACT_RULES.country;
+const ABROAD = 'US';
 
 /** A contact made from fields, as the use cases make one. */
 const contact = (n: number, input: Record<string, unknown>): Contact => {
@@ -56,7 +59,10 @@ const contact = (n: number, input: Record<string, unknown>): Contact => {
   return newContact(id(0xc000 + n), fields.value, T0);
 };
 
-/** A full contact: every field filled, personal data in odd characters. */
+/**
+ * A full contact: every field filled, personal data in odd characters. It is
+ * abroad, where the generic format fills every part of the address.
+ */
 const full = (): Contact =>
   numberAccount(
     contact(1, {
@@ -68,8 +74,17 @@ const full = (): Contact =>
         { number: '+237 699 00 00 01' },
       ],
       emails: ['orders@example.test'],
-      address: 'Rue 1.234, Akwa',
-      city: 'Douala',
+      country: ABROAD,
+      address: {
+        line1: 'Rue 1.234, Ébène',
+        line2: 'Immeuble “Soleil”, 3ᵉ étage',
+        area: 'Quartier 漢',
+        city: 'Example City',
+        region: 'Region',
+        postalCode: '00000',
+        poBox: '1234',
+      },
+      attention: 'Accounts — Mme Example',
       taxIds: [{ key: 'tax_number', value: 'M0123' }],
       notes: 'Pays on Fridays.\nAsk for the manager. 😀',
       kyc: {
@@ -113,7 +128,7 @@ export const contactRepositoryConformance: readonly ContactsCase[] = [
       await inA(subject, () => subject.contacts.insert(stored));
       const changed: Contact = {
         ...stored,
-        city: 'Yaoundé',
+        address: { line1: 'Rue 2', city: 'Other City' },
         status: 'ARCHIVED',
         accounts: stored.accounts.map((account) =>
           account.role === 'supplier'
@@ -124,7 +139,10 @@ export const contactRepositoryConformance: readonly ContactsCase[] = [
               }
             : account,
         ),
-        fieldTimes: { ...stored.fieldTimes, city: '2026-03-02T00:00:00.000Z' },
+        fieldTimes: {
+          ...stored.fieldTimes,
+          address: '2026-03-02T00:00:00.000Z',
+        },
       };
       await inA(subject, async () => {
         const saved = await subject.contacts.update(changed);
@@ -308,11 +326,13 @@ export const contactRepositoryFailureConformance: readonly ContactsCase[] = [
       const stored = full();
       await inA(subject, () => subject.contacts.insert(stored));
       await inA(subject, () =>
-        subject.contacts.update({ ...stored, city: 'A' }),
+        subject.contacts.update({ ...stored, attention: 'A' }),
       );
       await expectDomainError(
         () =>
-          inA(subject, () => subject.contacts.update({ ...stored, city: 'B' })),
+          inA(subject, () =>
+            subject.contacts.update({ ...stored, attention: 'B' }),
+          ),
         CONTACT_ERRORS.CHANGED_MEANWHILE,
       );
       await expectDomainError(
@@ -325,7 +345,8 @@ export const contactRepositoryFailureConformance: readonly ContactsCase[] = [
         CONTACT_ERRORS.CHANGED_MEANWHILE,
       );
       expectEqual(
-        (await inA(subject, () => subject.contacts.findById(stored.id)))?.city,
+        (await inA(subject, () => subject.contacts.findById(stored.id)))
+          ?.attention,
         'A',
         'the first change',
       );
@@ -396,7 +417,7 @@ export const contactRepositoryFailureConformance: readonly ContactsCase[] = [
         await expectDomainError(
           () =>
             subject.unitOfWork.tenant(other, () =>
-              subject.contacts.update({ ...stored, city: 'X' }),
+              subject.contacts.update({ ...stored, attention: 'X' }),
             ),
           CONTACT_ERRORS.CHANGED_MEANWHILE,
         );
@@ -493,7 +514,8 @@ export const runContactsParityScenario = async (
       contact.roles.join('+'),
       contact.accounts.map((account) => account.number ?? 'pending').join('+'),
       contact.phones.map((phone) => phone.number).join('+'),
-      contact.city ?? '-',
+      contact.country,
+      contact.address?.city ?? '-',
       `v${contact.version}`,
     ].join(' | ');
 
@@ -523,14 +545,24 @@ export const runContactsParityScenario = async (
   await service.createContact({
     ...on,
     contactId: id(0xc102),
-    fields: { name: 'Bisi Trading', roles: ['customer', 'supplier'] },
+    // Abroad: its number, typed the local way, is its own country's.
+    fields: {
+      name: 'Bisi Trading',
+      roles: ['customer', 'supplier'],
+      country: ABROAD,
+      phones: [{ number: '(202) 555-0100' }],
+      address: { line1: '1 Example Road', postalCode: '00000' },
+    },
     occurredAt: '2026-03-01T09:05:00Z',
   });
   // Two devices edit Kemi; the later edit arrives first.
   const late = await service.updateContact({
     ...on,
     contactId: id(0xc101),
-    changes: { city: 'Douala', roles: ['customer', 'supplier'] },
+    changes: {
+      address: { line1: 'Rue 1', city: 'Douala' },
+      roles: ['customer', 'supplier'],
+    },
     occurredAt: '2026-03-01T11:00:00Z',
   });
   transcript.push(
@@ -539,7 +571,10 @@ export const runContactsParityScenario = async (
   const early = await service.updateContact({
     ...on,
     contactId: id(0xc101),
-    changes: { city: 'Yaoundé', notes: 'From the other device' },
+    changes: {
+      address: { line1: 'Rue 9', city: 'Yaoundé' },
+      notes: 'From the other device',
+    },
     occurredAt: '2026-03-01T10:00:00Z',
   });
   transcript.push(
@@ -561,14 +596,14 @@ export const runContactsParityScenario = async (
 
 /** What runContactsParityScenario answers on every storage. */
 export const CONTACTS_PARITY_TRANSCRIPT: readonly string[] = [
-  'created: Kemi Stores | customer | 4111-00001 | +237677234512 | - | v1',
+  `created: Kemi Stores | customer | 4111-00001 | +237677234512 | ${HOME} | - | v1`,
   // The same command again gives the contact it made.
-  'created again: Kemi Stores | customer | 4111-00001 | +237677234512 | - | v1',
+  `created again: Kemi Stores | customer | 4111-00001 | +237677234512 | ${HOME} | - | v1`,
   // Becoming a supplier opens a supplier account with its own number.
-  'edited at 11:00: Kemi Stores | customer+supplier | 4111-00001+4011-00002 | +237677234512 | Douala | v2 | changed roles,city',
-  // The earlier edit arrives later: its city loses to 11:00's, its notes stand.
-  'edited at 10:00: Kemi Stores | customer+supplier | 4111-00001+4011-00002 | +237677234512 | Douala | v3 | changed notes | overruled city',
+  `edited at 11:00: Kemi Stores | customer+supplier | 4111-00001+4011-00002 | +237677234512 | ${HOME} | Douala | v2 | changed roles,address`,
+  // The earlier edit arrives later: its address loses to 11:00's, its notes stand.
+  `edited at 10:00: Kemi Stores | customer+supplier | 4111-00001+4011-00002 | +237677234512 | ${HOME} | Douala | v3 | changed notes | overruled address`,
   'duplicates: c101 phone+name',
   'suppliers: Bisi Trading, Kemi Stores',
-  'got: Bisi Trading | customer+supplier | 4111-00002+4011-00001 |  | - | v1',
+  `got: Bisi Trading | customer+supplier | 4111-00002+4011-00001 | +12025550100 | ${ABROAD} | - | v1`,
 ];
