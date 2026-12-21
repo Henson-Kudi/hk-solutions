@@ -43,7 +43,7 @@
     "ipaddr.js": "^2.5.0",
     "jose": "^6.2.18",
     "libphonenumber-js": "1.13.17",
-    "next": "~16.4.1",
+    "next": "~16.5.1",
     "nodemailer": "^10.6.6",
     "otpauth": "9.6.0",
     "papaparse": "^5.7.1",
