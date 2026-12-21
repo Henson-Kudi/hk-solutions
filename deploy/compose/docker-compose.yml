@@ -326,7 +326,7 @@ services:
   # nothing, so a local stack can send to any address. Messages live in the
   # container and are gone when it is removed.
   mailpit:
-    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d # v1.34.1
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 # v1.34.1
     restart: unless-stopped
     command: ['--disable-version-check']
     ports:
