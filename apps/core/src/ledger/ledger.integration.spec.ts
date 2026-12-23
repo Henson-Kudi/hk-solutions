@@ -17,6 +17,7 @@ import {
   periodList,
   postingExceptionList,
   profitAndLossView,
+  revaluationDone,
   signedUp,
   trialBalanceView,
   type JournalView,
@@ -625,6 +626,159 @@ describeWithPostgres('the books', () => {
       }),
     ]);
     expect(JSON.stringify(rows)).not.toContain('987654');
+  });
+
+  /**
+   * Euros held at the start of the first period, at 655: 10 owed by a
+   * customer, 5 in the bank, and 10 borrowed (ADR 0119).
+   */
+  const holdEuros = async () => {
+    const contactId = randomUUID();
+    await server.parts.core.contacts.createContact({
+      ...acting(),
+      contactId,
+      fields: { kind: 'person', name: 'Dee Example', roles: ['customer'] },
+      occurredAt: new Date().toISOString(),
+    });
+    await post({
+      journalType: 'GENERAL',
+      postingDate: periods[0]?.startDate ?? '',
+      currency: 'EUR',
+      exchangeRate: '655',
+      lines: [
+        { ...line('411', '6550', '0', '10'), contactId },
+        line('521', '3275', '0', '5'),
+        line('162', '0', '6550', '-10'),
+        line('101', '0', '3275', '-5'),
+      ],
+    });
+  };
+  const revalue = (body: object, options?: Parameters<typeof send>[3]) =>
+    send('post', ROUTES.revaluations, body, options);
+  const monthEnd = () => ({
+    asOf: periods[0]?.endDate ?? '',
+    rates: { EUR: '660' },
+  });
+
+  it('revalues foreign money at a period end by the country’s rules, once for one key', async () => {
+    await holdEuros();
+    const key = randomUUID();
+    const answer = await revalue(monthEnd(), { key });
+    expect(answer.status).toBe(201);
+    const done = revaluationDone.parse(answer.body);
+    // Cameroon: the customer's 50 to a conversion difference, reversed the
+    // next day; the bank's 25 realised; the loan left out, and said so.
+    expect(
+      [...done.journals, ...done.reversals].map((journal) => [
+        journal.number,
+        journal.postingDate,
+        journal.lines.map((entry) => [entry.debit, entry.credit]),
+      ]),
+    ).toEqual([
+      [
+        'FX-000001',
+        periods[0]?.endDate,
+        [
+          ['50', '0'],
+          ['25', '0'],
+          // The other sides, by role: the gain, then the conversion difference.
+          ['0', '25'],
+          ['0', '50'],
+        ],
+      ],
+      [
+        'FX-000002',
+        periods[1]?.startDate,
+        [
+          ['0', '50'],
+          ['50', '0'],
+        ],
+      ],
+    ]);
+    expect(
+      done.journals[0]?.lines.map((entry) => entry.accountId).sort(),
+    ).toEqual(
+      [account('411'), account('521'), account('4791'), account('776')].sort(),
+    );
+    expect(done.notRevalued).toEqual([
+      {
+        accountId: account('162'),
+        currency: 'EUR',
+        reason: 'spread_over_term',
+      },
+    ]);
+    expect(done.replayed).toBe(false);
+    expect(await journals()).toBe(3);
+
+    // The same key gives the same answer, and posts nothing more.
+    expect((await revalue(monthEnd(), { key })).body).toEqual(answer.body);
+    // A new one finds nothing left to revalue at the same rate.
+    const again = revaluationDone.parse((await revalue(monthEnd())).body);
+    expect(again).toMatchObject({ journals: [], reversals: [] });
+    expect(again.notRevalued).toEqual(done.notRevalued);
+    expect(await journals()).toBe(3);
+  });
+
+  it('refuses a revaluation it cannot do, and stores nothing', async () => {
+    await holdEuros();
+    for (const [body, code] of [
+      [{ ...monthEnd(), rates: {} }, LEDGER_ERRORS.REVALUATION_INVALID],
+      [
+        { ...monthEnd(), asOf: periods[0]?.startDate ?? '' },
+        LEDGER_ERRORS.REVALUATION_INVALID,
+      ],
+      [
+        { ...monthEnd(), rates: { XAF: '1' } },
+        LEDGER_ERRORS.REVALUATION_INVALID,
+      ],
+    ] as const) {
+      const answer = await revalue(body);
+      expect(answer.status).toBe(422);
+      expect(answer.body.code).toBe(code);
+    }
+    for (const wrong of [
+      { ...monthEnd(), rates: { EUR: 660 } },
+      { ...monthEnd(), rates: { EURO: '660' } },
+      { ...monthEnd(), asOf: '31/01/2026' },
+      { ...monthEnd(), requestId: 'mine' },
+    ]) {
+      expect((await revalue(wrong)).status).toBe(400);
+    }
+    const without = await revalue(monthEnd(), {
+      permissions: ALL.filter((name) => name !== 'journals:create'),
+    });
+    expect(without.status).toBe(403);
+    // Someone limited to a branch revalues none of the business's money.
+    const limited = await revalue(monthEnd(), {
+      who: await member('accountant', [main]),
+    });
+    expect(limited.status).toBe(403);
+    expect(await journals()).toBe(1);
+  });
+
+  it('records each revaluation journal in the trail, never an amount or a rate', async () => {
+    await holdEuros();
+    const done = revaluationDone.parse(
+      (await revalue({ ...monthEnd(), rates: { EUR: '661.37' } })).body,
+    );
+    const { rows } = await server.schema.admin.query(
+      `select entity_id, details from ${server.schema.name}.audit_events
+        where business_id = $1 and entity_type = 'core.journal'
+          and details ? 'revaluation'
+        order by sequence`,
+      [scope.businessId],
+    );
+    expect(rows).toEqual([
+      {
+        entity_id: done.journals[0]?.id,
+        details: expect.not.objectContaining({ reversal: true }),
+      },
+      {
+        entity_id: done.reversals[0]?.id,
+        details: expect.objectContaining({ revaluation: true, reversal: true }),
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/661|6550|3275/);
   });
 
   /** "/route?from=..." */

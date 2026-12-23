@@ -1,6 +1,6 @@
 # ADR 0105: The books over HTTP
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0119
 - **Date:** 2026-12-12
 - **Decided by:** Henson chose a step-up for reopening a closed period and for nothing else here. The
   points marked _proposed_ are defaults put forward in this PR, for Henson to confirm or change at

@@ -14,6 +14,8 @@ import {
   postOpeningBalancesRequest,
   postingExceptionList,
   reopenPeriodRequest,
+  revaluationDone,
+  revalueRequest,
   reverseJournalRequest,
   type ExceptionRetried,
   type FiscalYearOpened,
@@ -29,6 +31,8 @@ import {
   type PostOpeningBalancesRequest,
   type PostingExceptionList,
   type ReopenPeriodRequest,
+  type RevaluationDone,
+  type RevalueRequest,
   type ReverseJournalRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
@@ -75,7 +79,7 @@ const journalOf = (journal: JournalEntry): JournalView =>
 const requestIdOf = (
   user: UserPrincipal,
   key: string,
-  step: 'manual' | 'reversal',
+  step: 'manual' | 'reversal' | 'revaluation',
 ): string => `core:journal:${user.userId}:${key}:${step}`;
 
 /**
@@ -159,6 +163,33 @@ export class LedgerController {
       postingDate: body.postingDate,
     });
     return journalOf(journal);
+  }
+
+  /**
+   * No step-up (decided by Henson): like a journal entered by hand, what
+   * it posts stays on record and can be reversed.
+   */
+  @Post(CORE_LEDGER_ROUTES.revaluations)
+  @HttpCode(201)
+  @RequirePermission('journals:create')
+  @Idempotent({ transactions: 'own' })
+  async revalue(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Headers(KEY) key: string,
+    @Body(new ZodValidationPipe(revalueRequest)) body: RevalueRequest,
+  ): Promise<RevaluationDone> {
+    const done = await this.core.ledger.revalue({
+      ...(await inBusiness(this.core, user)),
+      requestId: requestIdOf(user, key, 'revaluation'),
+      asOf: body.asOf,
+      rates: body.rates,
+    });
+    return revaluationDone.parse({
+      journals: done.journals.map(journalOf),
+      reversals: done.reversals.map(journalOf),
+      notRevalued: done.notRevalued,
+      replayed: done.replayed,
+    });
   }
 
   @Post(CORE_LEDGER_ROUTES.fiscalYears)
