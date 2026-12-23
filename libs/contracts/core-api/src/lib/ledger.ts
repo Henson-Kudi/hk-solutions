@@ -44,6 +44,12 @@ export const CORE_LEDGER_ROUTES = {
   exceptions: '/ledger/exceptions',
   /** POST: tries one again, its cause put right. `journals:create`. */
   retryException: '/ledger/exceptions/:exceptionId/retry',
+  /**
+   * POST: brings what is held in foreign money to the rates given, at the
+   * end of a period, by the country's rules (ADR 0118, ADR 0119).
+   * `journals:create`.
+   */
+  revaluations: '/ledger/revaluations',
 } as const;
 
 const id = z.uuid();
@@ -102,6 +108,17 @@ export const postJournalRequest = z.strictObject({
   lines: z.array(journalLine).min(2).max(2000),
 });
 export type PostJournalRequest = z.infer<typeof postJournalRequest>;
+
+export const revalueRequest = z.strictObject({
+  /** The last day of a period. */
+  asOf: date,
+  /**
+   * One unit of each foreign currency held, in the currency of the books:
+   * `{ "EUR": "655.957" }`. None for the books' own currency.
+   */
+  rates: z.record(currency, amount),
+});
+export type RevalueRequest = z.infer<typeof revalueRequest>;
 
 export const reverseJournalRequest = z.strictObject({
   /** On or after the date of the journal it undoes. */
@@ -309,3 +326,17 @@ export const exceptionRetried = z.object({
   reason: z.string().nullable(),
 });
 export type ExceptionRetried = z.infer<typeof exceptionRetried>;
+
+export const revaluationDone = z.object({
+  /** Dated `asOf`: one per currency that needed one. */
+  journals: z.array(journalView),
+  /** Dated the next day: what is owed put back at its historical cost. */
+  reversals: z.array(journalView),
+  /** What is held in foreign money and was deliberately left out, and why. */
+  notRevalued: z.array(
+    z.object({ accountId: id, currency: z.string(), reason: z.string() }),
+  ),
+  /** True when the same request had already posted them. */
+  replayed: z.boolean(),
+});
+export type RevaluationDone = z.infer<typeof revaluationDone>;

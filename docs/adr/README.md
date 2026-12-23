@@ -109,7 +109,7 @@ these before proposing a change to how the repo is structured.
 | [0102](./0102-paying-early-and-changes-that-meet.md)                        | Paying early, and changes to a subscription that meet                           | Accepted                           |
 | [0103](./0103-changing-a-subscription-over-http.md)                         | Changing a subscription over HTTP                                               | Accepted                           |
 | [0104](./0104-chart-of-accounts-over-http.md)                               | The chart of accounts over HTTP                                                 | Accepted                           |
-| [0105](./0105-the-books-over-http.md)                                       | The books over HTTP                                                             | Accepted                           |
+| [0105](./0105-the-books-over-http.md)                                       | The books over HTTP                                                             | Partly superseded by 0119          |
 | [0106](./0106-the-reports-over-http.md)                                     | The reports over HTTP, and a list of journals                                   | Accepted                           |
 | [0107](./0107-contacts-over-http.md)                                        | Contacts over HTTP, and their collective accounts in the books                  | Accepted                           |
 | [0108](./0108-reading-the-audit-trails.md)                                  | Reading the audit trails over HTTP                                              | Accepted                           |
@@ -123,6 +123,7 @@ these before proposing a change to how the repo is structured.
 | [0116](./0116-contact-country-address-and-attention.md)                     | A contact's country, address and attention line                                 | Accepted                           |
 | [0117](./0117-company-stamp-and-seller-block.md)                            | The company stamp, and the seller block from what is stored                     | Accepted                           |
 | [0118](./0118-revaluation-by-the-countrys-rules.md)                         | Revaluing foreign money by the country's rules, and reversing what is owed      | Accepted                           |
+| [0119](./0119-revaluing-over-http.md)                                       | Revaluing foreign money over HTTP                                               | Accepted                           |
 
 ## Adding one
 
