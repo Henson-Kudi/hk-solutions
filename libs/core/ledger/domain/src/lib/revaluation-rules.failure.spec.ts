@@ -154,26 +154,21 @@ const detailOf = (
 ): unknown => (result.ok ? 'ok' : result.error?.details?.[key]);
 
 describe('revaluing by SYSCOHADA: what is owed goes to a conversion difference', () => {
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'books a fall in a receivable as a conversion difference, with a provision of the same amount',
-    () => {
-      // 10 at 640 is 6400, booked 6500: a probable loss of 100.
-      const { journals } = planned(plan([RECEIVABLE()]));
-      expect(journals).toHaveLength(1);
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(IDS.receivables, '0', '100.00', customer),
-          line(CD.lossReceivables, '100.00', '0'),
-          line(CD.provisionCharge, '100.00', '0'),
-          line(CD.provision, '0', '100.00'),
-        ].sort(),
-      );
-    },
-  );
+  it('books a fall in a receivable as a conversion difference, with a provision of the same amount', () => {
+    // 10 at 640 is 6400, booked 6500: a probable loss of 100.
+    const { journals } = planned(plan([RECEIVABLE()]));
+    expect(journals).toHaveLength(1);
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(IDS.receivables, '0', '100.00', customer),
+        line(CD.lossReceivables, '100.00', '0'),
+        line(CD.provisionCharge, '100.00', '0'),
+        line(CD.provision, '0', '100.00'),
+      ].sort(),
+    );
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('keeps a rise in a receivable out of the result entirely', () => {
+  it('keeps a rise in a receivable out of the result entirely', () => {
     const { journals } = planned(
       plan([RECEIVABLE()], { rates: { [XXA]: '660' } }),
     );
@@ -185,27 +180,22 @@ describe('revaluing by SYSCOHADA: what is owed goes to a conversion difference',
     );
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'books a rise in a payable as a conversion difference, with a provision',
-    () => {
-      // 10 owed at 660 is 6600, booked 6500: a probable loss of 100.
-      const { journals } = planned(
-        plan([PAYABLE()], { rates: { [XXA]: '660' } }),
-      );
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(FX.payables, '0', '100.00', supplier),
-          line(CD.lossPayables, '100.00', '0'),
-          line(CD.provisionCharge, '100.00', '0'),
-          line(CD.provision, '0', '100.00'),
-        ].sort(),
-      );
-    },
-  );
+  it('books a rise in a payable as a conversion difference, with a provision', () => {
+    // 10 owed at 660 is 6600, booked 6500: a probable loss of 100.
+    const { journals } = planned(
+      plan([PAYABLE()], { rates: { [XXA]: '660' } }),
+    );
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(FX.payables, '0', '100.00', supplier),
+        line(CD.lossPayables, '100.00', '0'),
+        line(CD.provisionCharge, '100.00', '0'),
+        line(CD.provision, '0', '100.00'),
+      ].sort(),
+    );
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('keeps a fall in a payable out of the result entirely', () => {
+  it('keeps a fall in a payable out of the result entirely', () => {
     const { journals } = planned(plan([PAYABLE()]));
     expect(linesOf(journals[0])).toEqual(
       [
@@ -215,67 +205,54 @@ describe('revaluing by SYSCOHADA: what is owed goes to a conversion difference',
     );
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'never posts a difference on what is owed to an exchange gain or loss account',
-    () => {
-      for (const rate of ['640', '660']) {
-        const { journals } = planned(
-          plan([RECEIVABLE(), PAYABLE()], { rates: { [XXA]: rate } }),
-        );
-        const accounts = journals.flatMap((journal) =>
-          journal.lines.map((entry) => entry.accountId),
-        );
-        for (const fxAccount of [
-          FX.gainTrade,
-          FX.lossTrade,
-          FX.gainFinancial,
-          FX.lossFinancial,
-        ]) {
-          expect(accounts).not.toContain(fxAccount);
-        }
-      }
-    },
-  );
-
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'does not net a gain against a loss, nor a provision against a gain',
-    () => {
-      // At 660 the receivable gains 100 and the payable loses 100.
+  it('never posts a difference on what is owed to an exchange gain or loss account', () => {
+    for (const rate of ['640', '660']) {
       const { journals } = planned(
-        plan([RECEIVABLE(), PAYABLE()], { rates: { [XXA]: '660' } }),
+        plan([RECEIVABLE(), PAYABLE()], { rates: { [XXA]: rate } }),
       );
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(IDS.receivables, '100.00', '0', customer),
-          line(CD.gainReceivables, '0', '100.00'),
-          line(FX.payables, '0', '100.00', supplier),
-          line(CD.lossPayables, '100.00', '0'),
-          line(CD.provisionCharge, '100.00', '0'),
-          line(CD.provision, '0', '100.00'),
-        ].sort(),
+      const accounts = journals.flatMap((journal) =>
+        journal.lines.map((entry) => entry.accountId),
       );
-    },
-  );
+      for (const fxAccount of [
+        FX.gainTrade,
+        FX.lossTrade,
+        FX.gainFinancial,
+        FX.lossFinancial,
+      ]) {
+        expect(accounts).not.toContain(fxAccount);
+      }
+    }
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'takes a difference on cash straight to the result, as before',
-    () => {
-      // 4 at 640 is 2560, booked 2600: a loss of 40, realised.
-      const { journals } = planned(plan([BANK()]));
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(FX.foreignBank, '0', '40.00'),
-          line(FX.lossFinancial, '40.00', '0'),
-        ].sort(),
-      );
-    },
-  );
+  it('does not net a gain against a loss, nor a provision against a gain', () => {
+    // At 660 the receivable gains 100 and the payable loses 100.
+    const { journals } = planned(
+      plan([RECEIVABLE(), PAYABLE()], { rates: { [XXA]: '660' } }),
+    );
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(IDS.receivables, '100.00', '0', customer),
+        line(CD.gainReceivables, '0', '100.00'),
+        line(FX.payables, '0', '100.00', supplier),
+        line(CD.lossPayables, '100.00', '0'),
+        line(CD.provisionCharge, '100.00', '0'),
+        line(CD.provision, '0', '100.00'),
+      ].sort(),
+    );
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('keeps each branch’s provision with its branch', () => {
+  it('takes a difference on cash straight to the result, as before', () => {
+    // 4 at 640 is 2560, booked 2600: a loss of 40, realised.
+    const { journals } = planned(plan([BANK()]));
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(FX.foreignBank, '0', '40.00'),
+        line(FX.lossFinancial, '40.00', '0'),
+      ].sort(),
+    );
+  });
+
+  it('keeps each branch’s provision with its branch', () => {
     const { journals } = planned(
       plan([
         RECEIVABLE(),
@@ -299,8 +276,7 @@ describe('revaluing by SYSCOHADA: what is owed goes to a conversion difference',
     );
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing.each([
+  it.each([
     ['fx.unrealised.loss.receivables', CD.lossReceivables, '640'],
     ['fx.loss.provision', CD.provision, '640'],
     ['fx.loss.provision.charge', CD.provisionCharge, '640'],
@@ -323,117 +299,95 @@ describe('revaluing by SYSCOHADA: what is owed goes to a conversion difference',
     },
   );
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'does not miss the provision accounts when there is no loss to provide for',
-    () => {
-      const chart = createTestConversionChart().filter(
-        (account) =>
-          account.id !== CD.provision && account.id !== CD.provisionCharge,
-      );
-      expect(
-        plan([RECEIVABLE()], { rates: { [XXA]: '660' }, context: { chart } })
-          .ok,
-      ).toBe(true);
-    },
-  );
+  it('does not miss the provision accounts when there is no loss to provide for', () => {
+    const chart = createTestConversionChart().filter(
+      (account) =>
+        account.id !== CD.provision && account.id !== CD.provisionCharge,
+    );
+    expect(
+      plan([RECEIVABLE()], { rates: { [XXA]: '660' }, context: { chart } }).ok,
+    ).toBe(true);
+  });
 });
 
 describe('what is owed is reversed the next day; money never is', () => {
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'reverses what is owed line for line, dated the next day, and never the cash',
-    () => {
-      const { journals, reversals } = planned(plan([RECEIVABLE(), BANK()]));
-      expect(journals).toHaveLength(1);
-      expect(linesOf(journals[0])).toEqual(
+  it('reverses what is owed line for line, dated the next day, and never the cash', () => {
+    const { journals, reversals } = planned(plan([RECEIVABLE(), BANK()]));
+    expect(journals).toHaveLength(1);
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(IDS.receivables, '0', '100.00', customer),
+        line(CD.lossReceivables, '100.00', '0'),
+        line(CD.provisionCharge, '100.00', '0'),
+        line(CD.provision, '0', '100.00'),
+        line(FX.foreignBank, '0', '40.00'),
+        line(FX.lossFinancial, '40.00', '0'),
+      ].sort(),
+    );
+    expect(reversals).toHaveLength(1);
+    expect({ ...reversals[0], lines: [] }).toEqual({
+      journalType: 'FX',
+      postingDate: '2026-04-01',
+      documentDate: '2026-04-01',
+      periodId: testPeriodId(4),
+      source: {
+        product: 'core',
+        documentType: 'fx.revaluation.reversal',
+        documentId: '2026-03-31',
+        eventId: `reval-march:${XXA}:reversal`,
+      },
+      currency: XXA,
+      exchangeRate: '640',
+      lines: [],
+    });
+    expect(linesOf(reversals[0])).toEqual(
+      [
+        line(IDS.receivables, '100.00', '0', customer),
+        line(CD.lossReceivables, '0', '100.00'),
+        line(CD.provisionCharge, '0', '100.00'),
+        line(CD.provision, '100.00', '0'),
+      ].sort(),
+    );
+  });
+
+  it('plans no reversal for a currency in which only money is held', () => {
+    expect(planned(plan([BANK()])).reversals).toEqual([]);
+  });
+
+  it('reverses each currency’s journal in a reversal of its own', () => {
+    const { reversals } = planned(
+      plan(
         [
-          line(IDS.receivables, '0', '100.00', customer),
-          line(CD.lossReceivables, '100.00', '0'),
-          line(CD.provisionCharge, '100.00', '0'),
-          line(CD.provision, '0', '100.00'),
-          line(FX.foreignBank, '0', '40.00'),
-          line(FX.lossFinancial, '40.00', '0'),
-        ].sort(),
-      );
-      expect(reversals).toHaveLength(1);
-      expect({ ...reversals[0], lines: [] }).toEqual({
-        journalType: 'FX',
-        postingDate: '2026-04-01',
-        documentDate: '2026-04-01',
-        periodId: testPeriodId(4),
-        source: {
-          product: 'core',
-          documentType: 'fx.revaluation.reversal',
-          documentId: '2026-03-31',
-          eventId: `reval-march:${XXA}:reversal`,
+          RECEIVABLE(),
+          held(IDS.receivables, '50', { currency: 'XXB', debit: '100.00' }),
+        ],
+        {
+          rates: { [XXA]: '640', XXB: '3' },
         },
-        currency: XXA,
-        exchangeRate: '640',
-        lines: [],
-      });
-      expect(linesOf(reversals[0])).toEqual(
-        [
-          line(IDS.receivables, '100.00', '0', customer),
-          line(CD.lossReceivables, '0', '100.00'),
-          line(CD.provisionCharge, '0', '100.00'),
-          line(CD.provision, '100.00', '0'),
-        ].sort(),
-      );
-    },
-  );
+      ),
+    );
+    expect(
+      reversals.map((reversal) => [
+        reversal.currency,
+        reversal.exchangeRate,
+        reversal.source.eventId,
+      ]),
+    ).toEqual([
+      [XXA, '640', `reval-march:${XXA}:reversal`],
+      ['XXB', '3', 'reval-march:XXB:reversal'],
+    ]);
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'plans no reversal for a currency in which only money is held',
-    () => {
-      expect(planned(plan([BANK()])).reversals).toEqual([]);
-    },
-  );
+  it('plans journals and reversals that each pass the journal checks', () => {
+    const { journals, reversals } = planned(
+      plan([RECEIVABLE(), PAYABLE(), BANK()], { rates: { [XXA]: '660' } }),
+    );
+    for (const journal of [...journals, ...reversals]) {
+      expect(findJournalIssues(journal, context())).toEqual([]);
+    }
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'reverses each currency’s journal in a reversal of its own',
-    () => {
-      const { reversals } = planned(
-        plan(
-          [
-            RECEIVABLE(),
-            held(IDS.receivables, '50', { currency: 'XXB', debit: '100.00' }),
-          ],
-          {
-            rates: { [XXA]: '640', XXB: '3' },
-          },
-        ),
-      );
-      expect(
-        reversals.map((reversal) => [
-          reversal.currency,
-          reversal.exchangeRate,
-          reversal.source.eventId,
-        ]),
-      ).toEqual([
-        [XXA, '640', `reval-march:${XXA}:reversal`],
-        ['XXB', '3', 'reval-march:XXB:reversal'],
-      ]);
-    },
-  );
-
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'plans journals and reversals that each pass the journal checks',
-    () => {
-      const { journals, reversals } = planned(
-        plan([RECEIVABLE(), PAYABLE(), BANK()], { rates: { [XXA]: '660' } }),
-      );
-      for (const journal of [...journals, ...reversals]) {
-        expect(findJournalIssues(journal, context())).toEqual([]);
-      }
-    },
-  );
-
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('plans nothing the second time at the same rate', () => {
+  it('plans nothing the second time at the same rate', () => {
     // Through the period end the books already show 6400.
     expect(
       planned(
@@ -444,8 +398,7 @@ describe('what is owed is reversed the next day; money never is', () => {
     ).toEqual({ journals: [], reversals: [], notRevalued: [] });
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing.each([
+  it.each([
     ['closed', 'CLOSED' as const, LEDGER_ERRORS.PERIOD_CLOSED],
     ['being closed', 'SOFT_CLOSED' as const, LEDGER_ERRORS.PERIOD_SOFT_CLOSED],
   ])(
@@ -460,37 +413,28 @@ describe('what is owed is reversed the next day; money never is', () => {
     },
   );
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'is refused when no period holds the next day and something owed must be reversed',
-    () => {
-      // The made-up books have 2026 only: the application opens the next year first.
-      expect(codeOf(plan([RECEIVABLE()], { asOf: '2026-12-31' }))).toBe(
-        LEDGER_ERRORS.PERIOD_NOT_FOUND,
-      );
-      expect(plan([BANK()], { asOf: '2026-12-31' }).ok).toBe(true);
-    },
-  );
+  it('is refused when no period holds the next day and something owed must be reversed', () => {
+    // The made-up books have 2026 only: the application opens the next year first.
+    expect(codeOf(plan([RECEIVABLE()], { asOf: '2026-12-31' }))).toBe(
+      LEDGER_ERRORS.PERIOD_NOT_FOUND,
+    );
+    expect(plan([BANK()], { asOf: '2026-12-31' }).ok).toBe(true);
+  });
 });
 
 describe('what the pack leaves out is listed, never passed over', () => {
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'does not revalue a loan the pack leaves out, and lists it with its reason',
-    () => {
-      const { journals, notRevalued } = planned(plan([RECEIVABLE(), LOAN()]));
-      const accounts = journals.flatMap((journal) =>
-        journal.lines.map((entry) => entry.accountId),
-      );
-      expect(accounts).not.toContain(CD.loan);
-      expect(notRevalued).toEqual([
-        { accountId: CD.loan, currency: XXA, reason: 'spread_over_term' },
-      ]);
-    },
-  );
+  it('does not revalue a loan the pack leaves out, and lists it with its reason', () => {
+    const { journals, notRevalued } = planned(plan([RECEIVABLE(), LOAN()]));
+    const accounts = journals.flatMap((journal) =>
+      journal.lines.map((entry) => entry.accountId),
+    );
+    expect(accounts).not.toContain(CD.loan);
+    expect(notRevalued).toEqual([
+      { accountId: CD.loan, currency: XXA, reason: 'spread_over_term' },
+    ]);
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('asks no rate for what is only left out', () => {
+  it('asks no rate for what is only left out', () => {
     expect(planned(plan([LOAN()], { rates: {} }))).toEqual({
       journals: [],
       reversals: [],
@@ -500,8 +444,7 @@ describe('what the pack leaves out is listed, never passed over', () => {
     });
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('still refuses a missing rate for what is revalued', () => {
+  it('still refuses a missing rate for what is revalued', () => {
     const result = plan([RECEIVABLE()], { rates: {} });
     expect(codeOf(result)).toBe(LEDGER_ERRORS.REVALUATION_INVALID);
     expect(detailOf(result, 'reason')).toBe('rate_missing');
@@ -511,30 +454,25 @@ describe('what the pack leaves out is listed, never passed over', () => {
 describe('revaluing by IFRS: every difference to the result, what is owed reversed', () => {
   const ifrs = { classes: TEST_PROFIT_CLASSES };
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'takes a rise in a receivable to the gain, and reverses it the next day',
-    () => {
-      const { journals, reversals } = planned(
-        plan([RECEIVABLE()], { ...ifrs, rates: { [XXA]: '660' } }),
-      );
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(IDS.receivables, '100.00', '0', customer),
-          line(FX.gainTrade, '0', '100.00'),
-        ].sort(),
-      );
-      expect(linesOf(reversals[0])).toEqual(
-        [
-          line(IDS.receivables, '0', '100.00', customer),
-          line(FX.gainTrade, '100.00', '0'),
-        ].sort(),
-      );
-    },
-  );
+  it('takes a rise in a receivable to the gain, and reverses it the next day', () => {
+    const { journals, reversals } = planned(
+      plan([RECEIVABLE()], { ...ifrs, rates: { [XXA]: '660' } }),
+    );
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(IDS.receivables, '100.00', '0', customer),
+        line(FX.gainTrade, '0', '100.00'),
+      ].sort(),
+    );
+    expect(linesOf(reversals[0])).toEqual(
+      [
+        line(IDS.receivables, '0', '100.00', customer),
+        line(FX.gainTrade, '100.00', '0'),
+      ].sort(),
+    );
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('revalues a loan as financial, and reverses it', () => {
+  it('revalues a loan as financial, and reverses it', () => {
     // 20 owed at 660 is 13200, booked 13000: a loss of 200.
     const { journals, reversals, notRevalued } = planned(
       plan([LOAN()], { ...ifrs, rates: { [XXA]: '660' } }),
@@ -554,28 +492,24 @@ describe('revaluing by IFRS: every difference to the result, what is owed revers
     );
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'keeps a loan’s gain apart from the cash’s, so only the loan’s is reversed',
-    () => {
-      // An overdraft of 4 and a loan of 20, both falling at 640: two gains
-      // on the same account, on two lines.
-      const overdraft = held(FX.foreignBank, '-4');
-      const { journals, reversals } = planned(plan([overdraft, LOAN()], ifrs));
-      expect(linesOf(journals[0])).toEqual(
-        [
-          line(FX.foreignBank, '40.00', '0'),
-          line(CD.loan, '200.00', '0'),
-          line(FX.gainFinancial, '0', '40.00'),
-          line(FX.gainFinancial, '0', '200.00'),
-        ].sort(),
-      );
-      expect(linesOf(reversals[0])).toEqual(
-        [
-          line(CD.loan, '0', '200.00'),
-          line(FX.gainFinancial, '200.00', '0'),
-        ].sort(),
-      );
-    },
-  );
+  it('keeps a loan’s gain apart from the cash’s, so only the loan’s is reversed', () => {
+    // An overdraft of 4 and a loan of 20, both falling at 640: two gains
+    // on the same account, on two lines.
+    const overdraft = held(FX.foreignBank, '-4');
+    const { journals, reversals } = planned(plan([overdraft, LOAN()], ifrs));
+    expect(linesOf(journals[0])).toEqual(
+      [
+        line(FX.foreignBank, '40.00', '0'),
+        line(CD.loan, '200.00', '0'),
+        line(FX.gainFinancial, '0', '40.00'),
+        line(FX.gainFinancial, '0', '200.00'),
+      ].sort(),
+    );
+    expect(linesOf(reversals[0])).toEqual(
+      [
+        line(CD.loan, '0', '200.00'),
+        line(FX.gainFinancial, '200.00', '0'),
+      ].sort(),
+    );
+  });
 });

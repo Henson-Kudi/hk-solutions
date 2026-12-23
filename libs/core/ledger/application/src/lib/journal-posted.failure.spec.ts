@@ -331,11 +331,16 @@ describe('a journal is announced with core.journal.posted (ADR 0113)', () => {
         rates: { [XXA]: '660' },
         requestId: 'reval-march',
       });
-    const { journals } = await revalue();
+    const { journals, reversals } = await revalue();
     expect(journals.length).toBeGreaterThan(0);
+    // The reversal of what is owed, the next day, is announced too (ADR 0118).
+    expect(reversals.length).toBeGreaterThan(0);
     // Sent again, there is nothing left to revalue: nothing more is posted.
     await revalue();
-    expect(made.store.announced(SHOP).slice(1)).toEqual(journals);
+    expect(made.store.announced(SHOP).slice(1)).toEqual([
+      ...journals,
+      ...reversals,
+    ]);
   });
 
   it('for opening balances, and for the reversal and journal that replace them', async () => {

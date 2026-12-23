@@ -5,7 +5,7 @@ import {
   planFiscalYear,
   planPeriodStatus,
   planPosting,
-  planRevaluation,
+  planRevaluationWithReversals,
   planReversal,
   validateJournal,
   type FiscalYear,
@@ -21,6 +21,7 @@ import {
 } from '@hk/core/ledger/domain';
 import {
   DomainError,
+  addDays,
   parseLocalDate,
   type DomainErrorKind,
 } from '@hk/platform/universal';
@@ -876,6 +877,17 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
   const revalue: LedgerService['revalue'] = (input) =>
     wholeBusiness(input, LEDGER_PERMISSIONS.createJournals, async () => {
       const requestId = requestIdOf(input.requestId);
+      const asOf = typeof input.asOf === 'string' ? input.asOf : '';
+      const asOfDate = parseLocalDate(asOf);
+      if (asOfDate.ok) {
+        // What is owed is reversed the next day (ADR 0118): at a year end,
+        // that day opens the next fiscal year, as any posting into it does.
+        // Before the calendar is taken, as openMissingFiscalYears asks.
+        await openMissingFiscalYears(
+          { ledger, newId, today },
+          addDays(asOfDate.value, 1),
+        );
+      }
       // Nothing may be posted between reading what is held and revaluing it.
       await ledger.lockCalendar('write');
       const { context, profile } = await contextFor(
@@ -889,10 +901,9 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
           { reason: 'not_configured', subject: null },
         );
       }
-      const asOf = typeof input.asOf === 'string' ? input.asOf : '';
-      const plan = planRevaluation(
+      const plan = planRevaluationWithReversals(
         // Through the day asked: later periods are not part of it.
-        /^\d{4}-\d{2}-\d{2}$/.test(asOf)
+        asOfDate.ok
           ? // Each customer's and supplier's share is revalued on its own.
             await ledger.sumBalances({ through: asOf, byContact: true })
           : [],
@@ -907,34 +918,49 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
       );
       if (!plan.ok) throw plan.error;
 
-      const journals: JournalEntry[] = [];
       let replayed = false;
-      for (const draft of plan.value) {
-        // A request id posts each currency's journal once.
-        const existing = await replayOf(draft.source.eventId);
-        if (existing) {
-          journals.push(existing);
-          replayed = true;
-          continue;
+      /** Stores each draft once per request, and records it. */
+      const post = async (
+        drafts: readonly JournalDraft[],
+        reversal: boolean,
+      ): Promise<JournalEntry[]> => {
+        const posted: JournalEntry[] = [];
+        for (const draft of drafts) {
+          // A request id posts each currency's journal, and its reversal, once.
+          const existing = await replayOf(draft.source.eventId);
+          if (existing) {
+            posted.push(existing);
+            replayed = true;
+            continue;
+          }
+          const journal = await store(draft);
+          posted.push(journal);
+          await record(
+            input,
+            'create',
+            { type: 'core.journal', id: journal.id },
+            {
+              number: journal.number,
+              journalType: journal.journalType,
+              postingDate: journal.postingDate,
+              currency: journal.currency,
+              lines: journal.lines.length,
+              revaluation: true,
+              ...(reversal ? { reversal: true } : {}),
+            },
+          );
         }
-        const journal = await store(draft);
-        journals.push(journal);
-        await record(
-          input,
-          'create',
-          { type: 'core.journal', id: journal.id },
-          {
-            number: journal.number,
-            journalType: journal.journalType,
-            postingDate: journal.postingDate,
-            currency: journal.currency,
-            lines: journal.lines.length,
-            revaluation: true,
-          },
-        );
-      }
-      // ⚑ ADR 0118: reversals and what is left out come with its code PR.
-      return { journals, reversals: [], notRevalued: [], replayed };
+        return posted;
+      };
+      // The period end first, then the day after.
+      const journals = await post(plan.value.journals, false);
+      const reversals = await post(plan.value.reversals, true);
+      return {
+        journals,
+        reversals,
+        notRevalued: plan.value.notRevalued,
+        replayed,
+      };
     });
 
   return {

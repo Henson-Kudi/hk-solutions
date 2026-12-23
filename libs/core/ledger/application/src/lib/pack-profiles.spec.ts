@@ -77,23 +77,19 @@ describe('the ledger’s profile, from the country pack', () => {
     expect(profile.redirectClosedPeriods).toBe(false);
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'gives the ledger the pack’s rules for revaluing foreign money',
-    async () => {
-      const profile = await createPackLedgerProfiles({
-        business: { current: async () => ({ country: 'XX', currency: 'XTS' }) },
-        packs: {
-          find: () =>
-            ok({
-              postingRules: { rules: TEST_POSTING_RULES },
-              chart: { revaluation: TEST_CONVERSION_CLASSES },
-            }),
-        },
-      }).current();
-      expect(profile.revaluation).toEqual(TEST_CONVERSION_CLASSES);
-    },
-  );
+  it('gives the ledger the pack’s rules for revaluing foreign money', async () => {
+    const profile = await createPackLedgerProfiles({
+      business: { current: async () => ({ country: 'XX', currency: 'XTS' }) },
+      packs: {
+        find: () =>
+          ok({
+            postingRules: { rules: TEST_POSTING_RULES },
+            chart: { revaluation: TEST_CONVERSION_CLASSES },
+          }),
+      },
+    }).current();
+    expect(profile.revaluation).toEqual(TEST_CONVERSION_CLASSES);
+  });
 
   it('leaves revaluation out for a pack that does not say how', async () => {
     const profile = await profilesFor({
