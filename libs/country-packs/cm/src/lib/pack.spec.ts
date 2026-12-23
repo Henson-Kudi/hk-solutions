@@ -354,3 +354,69 @@ describe('cm posting rules', () => {
     }
   });
 });
+
+describe('cm revaluation of foreign money (ADR 0118)', () => {
+  // ⚑ ADR 0118: written before the code, merged marked it.failing.
+  it.failing(
+    'keeps differences on what is owed out of the result, takes cash to it, and leaves loans out',
+    () => {
+      expect(CM_CHART.revaluation).toMatchObject({
+        trade: ['AR', 'AP'],
+        financial: ['BANK', 'CASH', 'MOBILE_MONEY'],
+        loans: [],
+        owed: 'conversion_difference',
+        notRevalued: [{ subtype: 'BORROWINGS', reason: 'spread_over_term' }],
+      });
+      // The source note names the articles of the Uniform Act it follows.
+      expect(CM_CHART.revaluation?.source).toMatch(/Art\. 54/);
+      expect(CM_CHART.revaluation?.source).toMatch(/Art\. 58/);
+    },
+  );
+
+  // ⚑ ADR 0118: written before the code, merged marked it.failing.
+  it.failing.each([SYSCOHADA_NORMAL, SYSCOHADA_SMT])(
+    '$key holds the conversion differences and the provision for exchange losses',
+    (template) => {
+      expect(roleMap(template)).toMatchObject({
+        'fx.unrealised.loss.receivables': '4781',
+        'fx.unrealised.loss.payables': '4783',
+        'fx.unrealised.gain.receivables': '4791',
+        'fx.unrealised.gain.payables': '4793',
+        'fx.loss.provision': '4991',
+        'fx.loss.provision.charge': '6591',
+      });
+    },
+  );
+
+  // ⚑ ADR 0118: written before the code, merged marked it.failing.
+  it.failing(
+    'requires those accounts of every business, as it does the other exchange accounts',
+    () => {
+      expect(CM_CHART.requiredRoles.core).toEqual(
+        expect.arrayContaining([
+          'fx.unrealised.loss.receivables',
+          'fx.unrealised.loss.payables',
+          'fx.unrealised.gain.receivables',
+          'fx.unrealised.gain.payables',
+          'fx.loss.provision',
+          'fx.loss.provision.charge',
+        ]),
+      );
+    },
+  );
+
+  it('names only subtypes its chart uses', () => {
+    const subtypes = new Set(
+      SYSCOHADA_NORMAL.accounts.map((account) => account.subtype),
+    );
+    const revaluation = CM_CHART.revaluation;
+    for (const subtype of [
+      ...(revaluation?.trade ?? []),
+      ...(revaluation?.financial ?? []),
+      ...(revaluation?.loans ?? []),
+      ...(revaluation?.notRevalued ?? []).map((item) => item.subtype),
+    ]) {
+      expect(subtypes).toContain(subtype);
+    }
+  });
+});

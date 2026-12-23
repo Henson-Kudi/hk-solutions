@@ -193,6 +193,46 @@ export interface PackChart {
   >;
   /** A pattern every account code must match, where the framework imposes one. */
   readonly codePattern?: RegExp;
+  /**
+   * Which accounts are revalued when they hold foreign money, and how
+   * (ADR 0118). Left out, a business of this country cannot revalue.
+   */
+  readonly revaluation?: PackRevaluation;
+}
+
+/**
+ * How a country's framework revalues what is held in foreign money at the
+ * end of a period (ADR 0118). Accounts are named by subtype.
+ */
+export interface PackRevaluation {
+  /** Customer and supplier balances. Revalued, and reversed the next day. */
+  readonly trade: readonly string[];
+  /** Cash, bank and wallets. Revalued to the result: realised, never reversed. */
+  readonly financial: readonly string[];
+  /** Loans owed or lent. Revalued, and reversed the next day. */
+  readonly loans: readonly string[];
+  /**
+   * Where the differences on what is owed (`trade` and `loans`) go:
+   * `profit_or_loss` to the gain and loss accounts (IFRS, IAS 21);
+   * `conversion_difference` to the conversion difference accounts, with a
+   * provision for a probable loss (SYSCOHADA, AUDCIF Art. 54).
+   */
+  readonly owed: RevaluationMethod;
+  /**
+   * Subtypes held in foreign money that are deliberately not revalued, and
+   * why. Each is listed in the answer, never passed over in silence.
+   */
+  readonly notRevalued: readonly NotRevaluedSubtype[];
+  /** Where the rule comes from: the article or standard. */
+  readonly source: string;
+}
+
+export type RevaluationMethod = 'profit_or_loss' | 'conversion_difference';
+
+export interface NotRevaluedSubtype {
+  readonly subtype: string;
+  /** "spread_over_term": a loan over a year (AUDCIF Art. 56). */
+  readonly reason: string;
 }
 
 export interface ChartTemplate {

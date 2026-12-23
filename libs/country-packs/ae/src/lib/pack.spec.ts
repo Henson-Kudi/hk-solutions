@@ -279,3 +279,31 @@ describe('ae chart of accounts', () => {
     expect(Object.keys(EXPECTED_ROLES)).not.toContain('mobile_money.main');
   });
 });
+
+describe('ae revaluation of foreign money (ADR 0118)', () => {
+  // ⚑ ADR 0118: written before the code, merged marked it.failing.
+  it.failing('takes every difference to the result, loans included', () => {
+    expect(AE_CHART.revaluation).toMatchObject({
+      trade: ['AR', 'AP'],
+      financial: ['BANK', 'CASH'],
+      loans: ['BORROWINGS'],
+      owed: 'profit_or_loss',
+      notRevalued: [],
+    });
+    expect(AE_CHART.revaluation?.source).toMatch(/IAS 21/);
+  });
+
+  it('names only subtypes its chart uses', () => {
+    const subtypes = new Set(
+      IFRS_STANDARD.accounts.map((account) => account.subtype),
+    );
+    const revaluation = AE_CHART.revaluation;
+    for (const subtype of [
+      ...(revaluation?.trade ?? []),
+      ...(revaluation?.financial ?? []),
+      ...(revaluation?.loans ?? []),
+    ]) {
+      expect(subtypes).toContain(subtype);
+    }
+  });
+});

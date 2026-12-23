@@ -283,3 +283,112 @@ export const createTestFxChart = (): Account[] => [
     systemRole: 'fx.loss.financial',
   }),
 ];
+
+// ── Revaluing by the country's rules (ADR 0118) ─────────────────────────────
+
+export const TEST_CONVERSION_IDS = {
+  /** A loan from a bank, owed in the foreign currency. */
+  loan: id(0x16),
+  lossReceivables: id(0x4781),
+  lossPayables: id(0x4783),
+  gainReceivables: id(0x4791),
+  gainPayables: id(0x4793),
+  provision: id(0x4991),
+  provisionCharge: id(0x6591),
+} as const;
+
+/**
+ * The made-up foreign-money chart with a loan, and the accounts a framework
+ * that keeps differences on what is owed out of the result needs: the
+ * conversion differences and the provision for a probable loss.
+ */
+export const createTestConversionChart = (): Account[] => [
+  ...createTestFxChart(),
+  testAccount({
+    id: TEST_CONVERSION_IDS.loan,
+    code: '16',
+    name: localizedText('Bank loan', 'Emprunt bancaire'),
+    type: 'LIABILITY',
+    subtype: 'BORROWINGS',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.lossReceivables,
+    code: '4781',
+    name: localizedText(
+      'Conversion difference, receivables down',
+      'Écart de conversion, diminution des créances',
+    ),
+    systemRole: 'fx.unrealised.loss.receivables',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.lossPayables,
+    code: '4783',
+    name: localizedText(
+      'Conversion difference, payables up',
+      'Écart de conversion, augmentation des dettes',
+    ),
+    systemRole: 'fx.unrealised.loss.payables',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.gainReceivables,
+    code: '4791',
+    name: localizedText(
+      'Conversion difference, receivables up',
+      'Écart de conversion, augmentation des créances',
+    ),
+    type: 'LIABILITY',
+    systemRole: 'fx.unrealised.gain.receivables',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.gainPayables,
+    code: '4793',
+    name: localizedText(
+      'Conversion difference, payables down',
+      'Écart de conversion, diminution des dettes',
+    ),
+    type: 'LIABILITY',
+    systemRole: 'fx.unrealised.gain.payables',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.provision,
+    code: '4991',
+    name: localizedText(
+      'Provision for exchange losses',
+      'Provision pour pertes de change',
+    ),
+    type: 'LIABILITY',
+    systemRole: 'fx.loss.provision',
+  }),
+  testAccount({
+    id: TEST_CONVERSION_IDS.provisionCharge,
+    code: '6591',
+    name: localizedText(
+      'Charge for the provision for exchange losses',
+      'Charge pour provision pour pertes de change',
+    ),
+    type: 'EXPENSE',
+    parentId: TEST_ACCOUNT_IDS.expenses,
+    systemRole: 'fx.loss.provision.charge',
+  }),
+];
+
+/**
+ * Made-up classes of a framework that keeps differences on what is owed
+ * out of the result (as SYSCOHADA does), and leaves loans out.
+ */
+export const TEST_CONVERSION_CLASSES = {
+  trade: ['AR', 'AP'],
+  financial: ['BANK', 'CASH'],
+  loans: [],
+  owed: 'conversion_difference',
+  notRevalued: [{ subtype: 'BORROWINGS', reason: 'spread_over_term' }],
+} as const;
+
+/** Made-up classes of a framework that takes every difference to the result (as IFRS does). */
+export const TEST_PROFIT_CLASSES = {
+  trade: ['AR', 'AP'],
+  financial: ['BANK', 'CASH'],
+  loans: ['BORROWINGS'],
+  owed: 'profit_or_loss',
+  notRevalued: [],
+} as const;

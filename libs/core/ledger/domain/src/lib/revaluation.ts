@@ -34,13 +34,71 @@ import { netOf, type AccountTotal } from './totals';
  * subtypes belong to each.
  */
 
-/** The subtypes of the accounts that are revalued, by class. */
+/**
+ * The subtypes of the accounts that are revalued, by class, and how
+ * (ADR 0118). The country's pack gives them.
+ */
 export interface RevaluationClasses {
+  /** Customer and supplier balances: reversed the next day. */
   trade: readonly string[];
+  /** Cash, bank and wallets: realised, never reversed. */
   financial: readonly string[];
+  /** Loans owed or lent: their differences are financial; reversed the next day. */
+  loans?: readonly string[];
+  /**
+   * Where the differences on what is owed (trade and loans) go. Left out,
+   * `profit_or_loss`.
+   */
+  owed?: 'profit_or_loss' | 'conversion_difference';
+  /** Subtypes held in foreign money that are not revalued, and why. */
+  notRevalued?: readonly { subtype: string; reason: string }[];
 }
 
-type FxClass = keyof RevaluationClasses;
+/** An account held in foreign money that was not revalued, and why. */
+export interface NotRevalued {
+  accountId: string;
+  currency: string;
+  reason: string;
+}
+
+/** What a revaluation posts (ADR 0118). */
+export interface RevaluationPlan {
+  /** Dated the last day of the period: one per currency that needs one. */
+  journals: JournalDraft[];
+  /**
+   * Dated the next day: what is owed put back at its historical cost, one
+   * per currency that holds something owed. Money is never reversed.
+   */
+  reversals: JournalDraft[];
+  /** What is held in foreign money and was deliberately left out. */
+  notRevalued: NotRevalued[];
+}
+
+/**
+ * Plans a revaluation by the country's rules: the journals at the period
+ * end and the reversals of what is owed the next day (ADR 0118).
+ *
+ * ⚑ The contract of ADR 0118. Its failure-path tests are merged first,
+ * marked `it.failing`; the implementation follows in its own PR.
+ */
+export const planRevaluationWithReversals = (
+  totals: readonly AccountTotal[],
+  input: {
+    asOf: unknown;
+    rates: unknown;
+    requestId: string;
+    classes: RevaluationClasses;
+    rounding?: RoundingMode;
+  },
+  context: LedgerContext,
+): Result<RevaluationPlan> => {
+  void totals;
+  void input;
+  void context;
+  throw new Error('Not built yet: ADR 0118.');
+};
+
+type FxClass = 'trade' | 'financial';
 
 const ROLES: Record<FxClass, { gain: SystemRole; loss: SystemRole }> = {
   trade: { gain: 'fx.gain.trade', loss: 'fx.loss.trade' },

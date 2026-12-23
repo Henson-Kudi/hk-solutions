@@ -35,7 +35,7 @@ these before proposing a change to how the repo is structured.
 | [0028](./0028-chart-of-accounts-use-cases-and-storage.md)                   | The chart of accounts: use cases and storage                                    | Accepted                           |
 | [0029](./0029-ledger-rules.md)                                              | The rules of the ledger                                                         | Partly superseded by 0053          |
 | [0030](./0030-ledger-use-cases-and-storage.md)                              | The ledger: use cases and storage                                               | Accepted                           |
-| [0031](./0031-ledger-reclass-and-revaluation.md)                            | The ledger: moving a balance, and revaluing foreign money                       | Accepted                           |
+| [0031](./0031-ledger-reclass-and-revaluation.md)                            | The ledger: moving a balance, and revaluing foreign money                       | Partly superseded by 0118          |
 | [0032](./0032-core-reports.md)                                              | The core reports                                                                | Accepted                           |
 | [0033](./0033-contacts-and-auxiliary-accounts.md)                           | Contacts, and the auxiliary accounts of customers and suppliers                 | Partly superseded by 0035          |
 | [0034](./0034-third-party-accounts-in-the-ledger.md)                        | Customers' and suppliers' accounts in the ledger                                | Accepted                           |
@@ -122,6 +122,7 @@ these before proposing a change to how the repo is structured.
 | [0115](./0115-business-and-branch-details-over-http.md)                     | Business and branch details over HTTP                                           | Accepted                           |
 | [0116](./0116-contact-country-address-and-attention.md)                     | A contact's country, address and attention line                                 | Accepted                           |
 | [0117](./0117-company-stamp-and-seller-block.md)                            | The company stamp, and the seller block from what is stored                     | Accepted                           |
+| [0118](./0118-revaluation-by-the-countrys-rules.md)                         | Revaluing foreign money by the country's rules, and reversing what is owed      | Accepted                           |
 
 ## Adding one
 

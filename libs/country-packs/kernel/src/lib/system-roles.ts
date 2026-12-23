@@ -57,6 +57,20 @@ export const SYSTEM_ROLES = {
   'fx.loss.trade': 'Exchange losses on customer and supplier balances',
   'fx.gain.financial': 'Exchange gains on cash, bank and borrowings',
   'fx.loss.financial': 'Exchange losses on cash, bank and borrowings',
+  // Where a framework keeps the difference on what is owed out of the
+  // result until it is settled (SYSCOHADA, AUDCIF Art. 54: 478 and 479),
+  // with a provision for a probable loss (ADR 0118).
+  'fx.unrealised.loss.receivables':
+    'Probable exchange losses on customer balances, not yet settled',
+  'fx.unrealised.loss.payables':
+    'Probable exchange losses on supplier balances, not yet settled',
+  'fx.unrealised.gain.receivables':
+    'Latent exchange gains on customer balances, kept out of the result',
+  'fx.unrealised.gain.payables':
+    'Latent exchange gains on supplier balances, kept out of the result',
+  'fx.loss.provision': 'Provision for probable exchange losses',
+  'fx.loss.provision.charge':
+    'Charge for the provision for probable exchange losses',
   'rounding.difference': 'Differences left by rounding to the currency',
   'inter_branch.clearing': 'Transfers between branches of one business',
 
