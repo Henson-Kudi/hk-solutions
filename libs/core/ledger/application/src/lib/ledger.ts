@@ -11,6 +11,7 @@ import {
   type FiscalYear,
   type JournalDraft,
   type JournalEntry,
+  type NotRevalued,
   type JournalIntent,
   type JournalLine,
   type JournalType,
@@ -266,8 +267,9 @@ export interface LedgerService {
   }): Promise<{ balances: number }>;
   /**
    * Brings what the business holds in foreign money to the rates given, as
-   * of the last day of a period: one journal per currency that needs one.
-   * Safe to send twice: a request id posts each currency's journal once.
+   * of the last day of a period: one journal per currency that needs one,
+   * and the next day a reversal of what is owed (ADR 0118). Safe to send
+   * twice: a request id posts each currency's journals once.
    */
   revalue(
     input: InBusiness & {
@@ -276,7 +278,14 @@ export interface LedgerService {
       rates: unknown;
       requestId: string;
     },
-  ): Promise<{ journals: JournalEntry[]; replayed: boolean }>;
+  ): Promise<{
+    journals: JournalEntry[];
+    /** Dated the next day: what is owed put back at its historical cost. */
+    reversals: JournalEntry[];
+    /** What is held in foreign money and was deliberately left out. */
+    notRevalued: NotRevalued[];
+    replayed: boolean;
+  }>;
 }
 
 const failure = (
@@ -924,7 +933,8 @@ export const createLedger = (options: LedgerOptions): LedgerService => {
           },
         );
       }
-      return { journals, replayed };
+      // ⚑ ADR 0118: reversals and what is left out come with its code PR.
+      return { journals, reversals: [], notRevalued: [], replayed };
     });
 
   return {

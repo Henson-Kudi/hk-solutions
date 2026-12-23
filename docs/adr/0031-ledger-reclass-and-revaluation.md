@@ -1,6 +1,6 @@
 # ADR 0031: The ledger: moving a balance, and revaluing foreign money
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0118
 - **Date:** 2026-11-30
 - **Decided by:** Henson
 - **Relates to:** ADR 0027 (the chart: a first sub-account takes over an account in use),

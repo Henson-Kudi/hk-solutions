@@ -1,4 +1,4 @@
-import type { PostingRule } from '@hk/core/ledger/domain';
+import type { PostingRule, RevaluationClasses } from '@hk/core/ledger/domain';
 import type { Result } from '@hk/platform/universal';
 import type { LedgerProfile, LedgerProfiles } from './ports';
 
@@ -14,9 +14,11 @@ export interface PackLedgerProfilesOptions {
   business: { current(): Promise<{ country: string; currency: string }> };
   /** The country packs, by country: the pack registry has this shape. */
   packs: {
-    find(
-      code: string,
-    ): Result<{ postingRules: { rules: readonly PostingRule[] } }>;
+    find(code: string): Result<{
+      postingRules: { rules: readonly PostingRule[] };
+      /** How the pack revalues foreign money (ADR 0118). */
+      chart?: { revaluation?: RevaluationClasses };
+    }>;
   };
 }
 
@@ -25,6 +27,8 @@ export interface PackLedgerProfilesOptions {
  *
  * - The functional currency is the business's own.
  * - The posting rules are the pack's. A business cannot change them yet.
+ * - Which accounts are revalued, and how, is the pack's (ADR 0118: ⚑ given
+ *   to the ledger by its code PR).
  * - There is no lock date, and a posting dated in a closed period is not
  *   moved to the next open one: both are choices of the business that
  *   nothing stores yet. Closing a period still stops postings to it.

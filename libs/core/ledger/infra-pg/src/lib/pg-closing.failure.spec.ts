@@ -489,84 +489,92 @@ describeWithPostgres('the chart and the ledger together on PostgreSQL', () => {
   });
 
   describe('revaluing foreign money', () => {
-    it('posts once when two requests to revalue arrive together', async () => {
-      const made = await trading();
-      // 10 in foreign money owed by customers, booked at 650.
-      await made.ledger.postEvent({
-        scope: SHOP,
-        intent: testIntent({
-          eventId: id(0xe103),
-          currency: TEST_FOREIGN_CURRENCY,
-          exchangeRate: '650',
-          lines: [
-            {
-              kind: 'line.receivable',
-              amount: '10',
-              contactId: TEST_CONTACT_IDS.customer,
+    // ⚑ ADR 0118 changed this test: the revaluation's reversal is posted
+    // once too, the next day. Merged marked it.failing.
+    it.failing(
+      'posts once when two requests to revalue arrive together',
+      async () => {
+        const made = await trading();
+        // 10 in foreign money owed by customers, booked at 650.
+        await made.ledger.postEvent({
+          scope: SHOP,
+          intent: testIntent({
+            eventId: id(0xe103),
+            currency: TEST_FOREIGN_CURRENCY,
+            exchangeRate: '650',
+            lines: [
+              {
+                kind: 'line.receivable',
+                amount: '10',
+                contactId: TEST_CONTACT_IDS.customer,
+              },
+              { kind: 'line.revenue', amount: '10' },
+            ],
+          }),
+        });
+        // The template has no accounts for exchange differences: add them.
+        const sales = made.sales;
+        for (const [code, role] of [
+          ['71', 'fx.gain.trade'],
+          ['72', 'fx.loss.trade'],
+        ] as const) {
+          const added = await made.chart.addAccount({
+            ...made.on,
+            account: {
+              code,
+              name: NAME,
+              parentId: null,
+              type: role === 'fx.gain.trade' ? sales.type : 'EXPENSE',
+              subtype: 'GENERAL',
             },
-            { kind: 'line.revenue', amount: '10' },
-          ],
-        }),
-      });
-      // The template has no accounts for exchange differences: add them.
-      const sales = made.sales;
-      for (const [code, role] of [
-        ['71', 'fx.gain.trade'],
-        ['72', 'fx.loss.trade'],
-      ] as const) {
-        const added = await made.chart.addAccount({
-          ...made.on,
-          account: {
-            code,
-            name: NAME,
-            parentId: null,
-            type: role === 'fx.gain.trade' ? sales.type : 'EXPENSE',
-            subtype: 'GENERAL',
-          },
-        });
-        await made.chart.assignRole({
-          ...made.on,
-          role,
-          accountId: added.account.id,
-        });
-      }
-      const revalue = (requestId: string) =>
-        made.ledger.revalue({
-          ...made.on,
-          asOf: '2026-03-31',
-          rates: { [TEST_FOREIGN_CURRENCY]: '660' },
-          requestId,
-        });
-      const results = await Promise.all([
-        revalue('reval-a'),
-        revalue('reval-b'),
-        revalue('reval-a'),
-      ]);
-      // One of them posted the journal; the others found nothing left to do
-      // or were given that journal back.
-      expect(
-        new Set(
-          results.flatMap((result) =>
-            result.journals.map((journal) => journal.id),
+          });
+          await made.chart.assignRole({
+            ...made.on,
+            role,
+            accountId: added.account.id,
+          });
+        }
+        const revalue = (requestId: string) =>
+          made.ledger.revalue({
+            ...made.on,
+            asOf: '2026-03-31',
+            rates: { [TEST_FOREIGN_CURRENCY]: '660' },
+            requestId,
+          });
+        const results = await Promise.all([
+          revalue('reval-a'),
+          revalue('reval-b'),
+          revalue('reval-a'),
+        ]);
+        // One of them posted the journal and its reversal; the others found
+        // nothing left to do or were given them back.
+        for (const kind of ['journals', 'reversals'] as const) {
+          expect(
+            new Set(
+              results.flatMap((result) =>
+                result[kind].map((journal) => journal.id),
+              ),
+            ).size,
+          ).toBe(1);
+        }
+        expect(
+          await asAdmin(
+            `select count(*)::int as n from ${schema.name}.journals where journal_type = 'FX'`,
           ),
-        ).size,
-      ).toBe(1);
-      expect(
-        await asAdmin(
-          `select count(*)::int as n from ${schema.name}.journals where journal_type = 'FX'`,
-        ),
-      ).toEqual([{ n: 1 }]);
-      expect(
-        await asAdmin(
-          `select sum(debit - credit)::text as net
+        ).toEqual([{ n: 2 }]);
+        // Revalued to 6600 on 31 March, back at 6500 on 1 April: once each.
+        expect(
+          await asAdmin(
+            `select sum(debit - credit)::text as net
              from ${schema.name}.account_balances
             where account_id = '${made.receivables.id}'
               and currency = '${TEST_FOREIGN_CURRENCY}'`,
-        ),
-      ).toEqual([{ net: '6600.0000' }]);
-      expect((await made.ledger.verifyBalances({ scope: SHOP })).matches).toBe(
-        true,
-      );
-    });
+          ),
+        ).toEqual([{ net: '6500.0000' }]);
+        expect(
+          (await made.ledger.verifyBalances({ scope: SHOP })).matches,
+        ).toBe(true);
+      },
+    );
   });
 });
