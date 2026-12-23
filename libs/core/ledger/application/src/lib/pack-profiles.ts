@@ -27,8 +27,7 @@ export interface PackLedgerProfilesOptions {
  *
  * - The functional currency is the business's own.
  * - The posting rules are the pack's. A business cannot change them yet.
- * - Which accounts are revalued, and how, is the pack's (ADR 0118: ⚑ given
- *   to the ledger by its code PR).
+ * - Which accounts are revalued, and how, is the pack's (ADR 0118).
  * - There is no lock date, and a posting dated in a closed period is not
  *   moved to the next open one: both are choices of the business that
  *   nothing stores yet. Closing a period still stops postings to it.
@@ -40,11 +39,14 @@ export const createPackLedgerProfiles = (
     const business = await options.business.current();
     const pack = options.packs.find(business.country);
     if (!pack.ok) throw pack.error;
+    const revaluation = pack.value.chart?.revaluation;
     return {
       functionalCurrency: business.currency,
       rules: pack.value.postingRules.rules,
       lockDate: null,
       redirectClosedPeriods: false,
+      // Left out when the pack does not say how: the business cannot revalue.
+      ...(revaluation === undefined ? {} : { revaluation }),
     };
   },
 });

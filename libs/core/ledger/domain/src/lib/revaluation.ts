@@ -3,6 +3,7 @@ import type { SystemRole } from '@hk/country-packs/kernel';
 import {
   Decimal,
   DomainError,
+  addDays,
   err,
   minorUnitsOf,
   ok,
@@ -74,52 +75,76 @@ export interface RevaluationPlan {
   notRevalued: NotRevalued[];
 }
 
-/**
- * Plans a revaluation by the country's rules: the journals at the period
- * end and the reversals of what is owed the next day (ADR 0118).
- *
- * ⚑ The contract of ADR 0118. Its failure-path tests are merged first,
- * marked `it.failing`; the implementation follows in its own PR.
- */
-export const planRevaluationWithReversals = (
-  totals: readonly AccountTotal[],
-  input: {
-    asOf: unknown;
-    rates: unknown;
-    requestId: string;
-    classes: RevaluationClasses;
-    rounding?: RoundingMode;
-  },
-  context: LedgerContext,
-): Result<RevaluationPlan> => {
-  void totals;
-  void input;
-  void context;
-  throw new Error('Not built yet: ADR 0118.');
-};
+/** Which side of the books a difference is booked against. */
+type FxClass = 'trade' | 'financial' | 'loans';
 
-type FxClass = 'trade' | 'financial';
-
-const ROLES: Record<FxClass, { gain: SystemRole; loss: SystemRole }> = {
+/** Where the other side of a difference goes, by class, under `profit_or_loss`. */
+const RESULT_ROLES: Record<FxClass, { gain: SystemRole; loss: SystemRole }> = {
   trade: { gain: 'fx.gain.trade', loss: 'fx.loss.trade' },
   financial: { gain: 'fx.gain.financial', loss: 'fx.loss.financial' },
+  loans: { gain: 'fx.gain.financial', loss: 'fx.loss.financial' },
 };
 
 /**
- * Plans the journals that bring balances in foreign money to a rate: one
- * per currency.
- *
- * For each account, branch and currency, the balance in foreign money times
- * the rate is what the books should show; what they show now is the
- * functional balance. The difference goes on the account, and the other
- * side to the gain or the loss account of its class, per branch. Gains and
- * losses are not netted against each other.
- *
- * `totals` is what every account holds through `asOf`, from the ledger.
- * Revaluing twice at the same rate changes nothing the second time: there
- * is no difference left.
+ * Where the other side goes under `conversion_difference` (SYSCOHADA, AUDCIF
+ * Art. 54): by whether the account is owed to the business or by it.
  */
-export const planRevaluation = (
+const CONVERSION_ROLES = {
+  receivables: {
+    gain: 'fx.unrealised.gain.receivables',
+    loss: 'fx.unrealised.loss.receivables',
+  },
+  payables: {
+    gain: 'fx.unrealised.gain.payables',
+    loss: 'fx.unrealised.loss.payables',
+  },
+} as const satisfies Record<string, { gain: SystemRole; loss: SystemRole }>;
+
+/** A probable loss takes a provision of the same amount (Art. 54). */
+const PROVISION: SystemRole = 'fx.loss.provision';
+const PROVISION_CHARGE: SystemRole = 'fx.loss.provision.charge';
+
+/** A line, and whether it is reversed the next day. */
+interface PlannedLine {
+  line: JournalLine;
+  reversed: boolean;
+}
+
+/** The other side of the differences, summed by branch, role and direction. */
+interface CounterSide {
+  branchId: string;
+  role: SystemRole;
+  /** A debit on the role's account, or a credit. */
+  debit: boolean;
+  reversed: boolean;
+  amount: Decimal;
+}
+
+/**
+ * Plans a revaluation by the country's rules (ADR 0118): the journals at
+ * the period end, one per currency, and the reversals of what is owed the
+ * next day.
+ *
+ * For each account, branch, contact and currency, the balance in foreign
+ * money times the rate is what the books should show; what they show now
+ * is the functional balance. The difference goes on the account.
+ *
+ * - Cash, bank and wallets (`financial`): the other side to the exchange
+ *   gain or loss. Realised: never reversed.
+ * - What is owed (`trade`, `loans`), under `profit_or_loss`: to the gain or
+ *   loss of its class. Reversed the next day.
+ * - What is owed under `conversion_difference` (trade only): to the
+ *   conversion difference of a receivable or a payable, never to the
+ *   result; a probable loss also takes a provision of the same amount.
+ *   Reversed the next day.
+ *
+ * Gains are not netted against losses, and a reversed amount is never on
+ * the same line as one that is not. What the pack leaves out is listed,
+ * and asks for no rate. `totals` is what every account holds through
+ * `asOf`, from the ledger: revaluing twice at the same rate plans nothing
+ * the second time.
+ */
+export const planRevaluationWithReversals = (
   totals: readonly AccountTotal[],
   input: {
     /** The last day of a period. */
@@ -132,7 +157,7 @@ export const planRevaluation = (
     rounding?: RoundingMode;
   },
   context: LedgerContext,
-): Result<JournalDraft[]> => {
+): Result<RevaluationPlan> => {
   const invalid = (reason: string, subject: string | null = null) =>
     err(
       new DomainError(
@@ -159,6 +184,7 @@ export const planRevaluation = (
   }
   // A revaluation states the books at the end of a period.
   if (period.endDate !== asOf.value) return invalid('not_period_end');
+  const nextDay = addDays(asOf.value, 1);
 
   const functional = parseCurrencyCode(context.functionalCurrency);
   if (!functional.ok) return invalid('currency_invalid');
@@ -189,14 +215,23 @@ export const planRevaluation = (
     rates.set(code.value, rate.value);
   }
 
+  const { classes } = input;
+  const owed = classes.owed ?? 'profit_or_loss';
   const classOf = (subtype: string): FxClass | null =>
-    input.classes.trade.includes(subtype)
+    classes.trade.includes(subtype)
       ? 'trade'
-      : input.classes.financial.includes(subtype)
+      : classes.financial.includes(subtype)
         ? 'financial'
-        : null;
+        : (classes.loans ?? []).includes(subtype)
+          ? 'loans'
+          : null;
+  const leftOut = new Map(
+    (classes.notRevalued ?? []).map((item) => [item.subtype, item.reason]),
+  );
 
-  const drafts: JournalDraft[] = [];
+  const notRevalued = new Map<string, NotRevalued>();
+  const journals: JournalDraft[] = [];
+  const reversals: JournalDraft[] = [];
   const currencies = [
     ...new Set(
       totals
@@ -206,12 +241,16 @@ export const planRevaluation = (
   ].sort();
 
   for (const currency of currencies) {
-    const lines: JournalLine[] = [];
-    // The other side, by branch, class and direction.
-    const counter = new Map<
-      string,
-      { branchId: string; role: SystemRole; gain: boolean; amount: Decimal }
-    >();
+    const planned: PlannedLine[] = [];
+    const counter = new Map<string, CounterSide>();
+    const addCounter = (side: Omit<CounterSide, 'amount'>, amount: Decimal) => {
+      const key = `${side.branchId}|${side.role}|${side.debit ? 'D' : 'C'}|${side.reversed ? 1 : 0}`;
+      const sum = counter.get(key);
+      counter.set(key, {
+        ...side,
+        amount: (sum?.amount ?? Decimal.ZERO).plus(amount),
+      });
+    };
     const ofCurrency = totals
       .filter((total) => total.currency === currency)
       .sort((a, b) =>
@@ -222,11 +261,23 @@ export const planRevaluation = (
       );
     for (const total of ofCurrency) {
       const account = accountById(context.chart, total.accountId);
-      const fxClass = account ? classOf(account.subtype) : null;
-      if (!account || !fxClass) continue;
+      if (!account) continue;
       const held = Decimal.from(total.amountTxn);
       const booked = netOf(total);
       if (held.isZero() && booked.isZero()) continue;
+
+      const reason = leftOut.get(account.subtype);
+      if (reason !== undefined) {
+        // Listed, never passed over in silence; no rate is asked for it.
+        notRevalued.set(`${account.id}|${currency}`, {
+          accountId: account.id,
+          currency,
+          reason,
+        });
+        continue;
+      }
+      const fxClass = classOf(account.subtype);
+      if (!fxClass) continue;
 
       const rate = rates.get(currency);
       if (!rate) return invalid('rate_missing', currency);
@@ -236,62 +287,169 @@ export const planRevaluation = (
       // Worth more than booked: a debit on the account, and a gain.
       const gain = difference.isPositive();
       const amount = difference.abs();
-      lines.push({
-        accountId: account.id,
-        debit: gain ? amount.toFixed(scale) : '0',
-        credit: gain ? '0' : amount.toFixed(scale),
-        // Nothing changes in the foreign money itself.
-        amountTxn: '0',
-        branchId: total.branchId,
-        // Each customer's or supplier's difference under their own name.
-        ...(total.contactId === undefined
-          ? {}
-          : { contactId: total.contactId }),
+      // Money is realised; what is owed is put back the next day.
+      const reversed = fxClass !== 'financial';
+      planned.push({
+        reversed,
+        line: {
+          accountId: account.id,
+          debit: gain ? amount.toFixed(scale) : '0',
+          credit: gain ? '0' : amount.toFixed(scale),
+          // Nothing changes in the foreign money itself.
+          amountTxn: '0',
+          branchId: total.branchId,
+          // Each customer's or supplier's difference under their own name.
+          ...(total.contactId === undefined
+            ? {}
+            : { contactId: total.contactId }),
+        },
       });
-      const role = gain ? ROLES[fxClass].gain : ROLES[fxClass].loss;
-      const key = `${total.branchId}|${role}`;
-      const sum = counter.get(key);
-      counter.set(key, {
-        branchId: total.branchId,
-        role,
-        gain,
-        amount: (sum?.amount ?? Decimal.ZERO).plus(amount),
-      });
+
+      const branchId = total.branchId;
+      if (fxClass === 'financial' || owed === 'profit_or_loss') {
+        const roles = RESULT_ROLES[fxClass];
+        addCounter(
+          {
+            branchId,
+            role: gain ? roles.gain : roles.loss,
+            debit: !gain,
+            reversed,
+          },
+          amount,
+        );
+        continue;
+      }
+      // A conversion difference is kept for customer and supplier
+      // balances; the pack has no accounts for loans this way.
+      if (fxClass === 'loans')
+        return invalid('loans_unsupported', account.subtype);
+      const roles =
+        account.type === 'ASSET'
+          ? CONVERSION_ROLES.receivables
+          : CONVERSION_ROLES.payables;
+      addCounter(
+        {
+          branchId,
+          role: gain ? roles.gain : roles.loss,
+          debit: !gain,
+          reversed,
+        },
+        amount,
+      );
+      if (!gain) {
+        addCounter(
+          { branchId, role: PROVISION_CHARGE, debit: true, reversed },
+          amount,
+        );
+        addCounter(
+          { branchId, role: PROVISION, debit: false, reversed },
+          amount,
+        );
+      }
     }
-    if (lines.length === 0) continue;
+    if (planned.length === 0) continue;
 
     for (const key of [...counter.keys()].sort()) {
       const side = counter.get(key);
       if (!side) continue;
       const account = accountWithRole(context.chart, side.role);
       if (!account) return invalid('role_unheld', side.role);
-      lines.push({
-        accountId: account.id,
-        debit: side.gain ? '0' : side.amount.toFixed(scale),
-        credit: side.gain ? side.amount.toFixed(scale) : '0',
-        amountTxn: '0',
-        branchId: side.branchId,
+      planned.push({
+        reversed: side.reversed,
+        line: {
+          accountId: account.id,
+          debit: side.debit ? side.amount.toFixed(scale) : '0',
+          credit: side.debit ? '0' : side.amount.toFixed(scale),
+          amountTxn: '0',
+          branchId: side.branchId,
+        },
       });
     }
 
-    const draft: JournalDraft = {
-      journalType: 'FX',
-      postingDate: asOf.value,
-      documentDate: asOf.value,
-      periodId: period.id,
-      source: {
-        product: 'core',
-        documentType: 'fx.revaluation',
-        documentId: asOf.value,
-        eventId: `${input.requestId}:${currency}`,
+    const rate = (rates.get(currency) as Decimal).toString();
+    const journal = validateJournal(
+      {
+        journalType: 'FX',
+        postingDate: asOf.value,
+        documentDate: asOf.value,
+        periodId: period.id,
+        source: {
+          product: 'core',
+          documentType: 'fx.revaluation',
+          documentId: asOf.value,
+          eventId: `${input.requestId}:${currency}`,
+        },
+        currency,
+        exchangeRate: rate,
+        lines: planned.map((entry) => entry.line),
       },
-      currency,
-      exchangeRate: (rates.get(currency) as Decimal).toString(),
-      lines,
-    };
-    const checked = validateJournal(draft, context);
-    if (!checked.ok) return checked;
-    drafts.push(checked.value);
+      context,
+    );
+    if (!journal.ok) return journal;
+    journals.push(journal.value);
+
+    const toReverse = planned.filter((entry) => entry.reversed);
+    if (toReverse.length === 0) continue;
+    const nextPeriod = judgePostingDate(nextDay, context).period;
+    if (!nextPeriod) {
+      // The application opens the next fiscal year before planning.
+      return err(
+        new DomainError(
+          LEDGER_ERRORS.PERIOD_NOT_FOUND,
+          'No period holds the day after the revaluation.',
+        ),
+      );
+    }
+    const reversal = validateJournal(
+      {
+        journalType: 'FX',
+        postingDate: nextDay,
+        documentDate: nextDay,
+        periodId: nextPeriod.id,
+        source: {
+          product: 'core',
+          documentType: 'fx.revaluation.reversal',
+          documentId: asOf.value,
+          eventId: `${input.requestId}:${currency}:reversal`,
+        },
+        currency,
+        exchangeRate: rate,
+        // Line for line, each side swapped.
+        lines: toReverse.map(({ line }) => ({
+          ...line,
+          debit: line.credit,
+          credit: line.debit,
+        })),
+      },
+      context,
+    );
+    if (!reversal.ok) return reversal;
+    reversals.push(reversal.value);
   }
-  return ok(drafts);
+  return ok({
+    journals,
+    reversals,
+    notRevalued: [...notRevalued.values()].sort((a, b) =>
+      `${a.accountId}|${a.currency}` < `${b.accountId}|${b.currency}` ? -1 : 1,
+    ),
+  });
+};
+
+/**
+ * The journals at the period end of `planRevaluationWithReversals`,
+ * without the reversals. Kept for what only needs those.
+ */
+export const planRevaluation = (
+  totals: readonly AccountTotal[],
+  input: {
+    asOf: unknown;
+    rates: unknown;
+    requestId: string;
+    classes: RevaluationClasses;
+    rounding?: RoundingMode;
+  },
+  context: LedgerContext,
+): Result<JournalDraft[]> => {
+  const plan = planRevaluationWithReversals(totals, input, context);
+  return plan.ok ? ok(plan.value.journals) : plan;
 };

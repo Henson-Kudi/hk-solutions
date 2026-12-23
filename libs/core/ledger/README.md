@@ -214,7 +214,7 @@ The last part of plan row 3.6. Its failure-path tests: `domain/src/lib/closing.f
 
 | What                                                                       | Where                     |
 | -------------------------------------------------------------------------- | ------------------------- |
-| `isZeroBalance`, `planReclass`, `planRevaluation`                          | `domain`                  |
+| `isZeroBalance`, `planReclass`, `planRevaluationWithReversals`             | `domain`                  |
 | `sumBalances` on the storage port: what accounts hold, summed over periods | `application`, `infra-pg` |
 | `createAccountLedger`: the ledger as `core/accounts` asks for it           | `application`             |
 | the `revalue` use case                                                     | `application`             |
@@ -266,8 +266,8 @@ await ledger.revalue({ scope, actor, asOf: '2026-03-31', rates: { EUR: '655.957'
 8. **The difference** is what is held times the rate, rounded, less what the books show. It
    goes on the account, and the other side to the gain or the loss account of its class, per
    branch. A gain is not netted against a loss. The foreign amount itself does not move.
-9. **Revaluing again changes only what is still different.** Nothing is reversed the next day:
-   each revaluation starts from where the books are.
+9. **Revaluing again changes only what is still different.** Superseded in part by ADR 0118:
+   what is owed is now reversed the next day (below).
 10. **Rates come with the request**, as decimal text, and none for the books' own currency. A
     missing rate for a currency that is held, or a missing gain or loss account when one is
     needed, refuses the whole revaluation.
@@ -276,6 +276,42 @@ await ledger.revalue({ scope, actor, asOf: '2026-03-31', rates: { EUR: '655.957'
 12. **A request id posts each currency's journal once**, for a reclass and for a revaluation.
 13. **Three requests to take over the same account at once** give one sub-account, one journal,
     and the role on one account.
+
+## Revaluing by the country's rules (ADR 0118)
+
+The country's pack says how foreign money is revalued (`PackChart.revaluation`), and
+`createPackLedgerProfiles` gives it to the ledger. Its failure-path tests:
+`domain/src/lib/revaluation-rules.failure.spec.ts` and
+`application/src/lib/revaluation-rules.failure.spec.ts`.
+
+```ts
+const { journals, reversals, notRevalued, replayed } = await ledger.revalue({
+  scope,
+  actor,
+  asOf: '2026-03-31',
+  rates: { EUR: '655.957' },
+  requestId,
+});
+```
+
+1. **Money is realised.** Cash, bank and wallets (`financial`) go to the exchange gain or loss,
+   and are never reversed.
+2. **What is owed is reversed the next day.** Receivables, payables and, where the pack says
+   so, loans are put back at their historical cost, line for line, in a second journal dated
+   the day after (`fx.revaluation.reversal`). Settlement is then measured against that cost.
+3. **Where the differences on what is owed go is the pack's.** Under `profit_or_loss` (IFRS,
+   the UAE) they go to the gain or loss of their class. Under `conversion_difference`
+   (SYSCOHADA, Cameroon) they go to the conversion difference of a receivable or a payable
+   (478/479), never to the result, and a probable loss also takes a provision of the same
+   amount (6591 / 4991).
+4. **Reversed and not reversed amounts never share a line**, and gains are never netted
+   against losses.
+5. **What the pack leaves out is listed**, in `notRevalued`, and asks for no rate: in Cameroon,
+   loans over a year, spread over their term (AUDCIF Art. 56), are not revalued yet.
+6. **Any period end.** The day after must be open; a year-end revaluation opens the next fiscal
+   year for its reversal, as any posting does (ADR 0053).
+7. **A request id posts each journal and each reversal once**, and each is recorded in the
+   audit trail; a reversal's record says `reversal: true`.
 
 ## Reports
 

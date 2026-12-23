@@ -65,6 +65,9 @@ const shop = async (options: { loan?: boolean } = {}) => {
     audit,
     gate: createFakeLedgerGate(),
     newId: sequentialIds(0x7),
+    // The business's date today: a year-end revaluation opens the next
+    // fiscal year for its reversal, as any posting does (ADR 0053).
+    today: () => '2026-12-31',
   });
   await ledger.openFiscalYear({
     scope: SHOP,
@@ -174,77 +177,63 @@ const nextFxNumber = (made: Shop) =>
   made.inShop(() => made.store.ledger.nextJournalNumber('FX'));
 
 describe('revaluing by the country’s rules, through the use case', () => {
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'posts the period end, then the next day puts what is owed back at its historical cost',
-    async () => {
-      const made = await shop();
-      const result = await revalue(made);
-      expect(
-        [...result.journals, ...result.reversals].map((journal) => [
-          journal.number,
-          journal.journalType,
-          journal.postingDate,
-        ]),
-      ).toEqual([
-        ['FX-000001', 'FX', '2026-03-31'],
-        ['FX-000002', 'FX', '2026-04-01'],
-      ]);
-      expect(result.replayed).toBe(false);
-      // At the period end: 10 at 640, and a provision of 100.
-      expect(await netOf(made, ACCOUNTS.receivables, '2026-03-31')).toBe(
-        '6400',
-      );
-      expect(await netOf(made, CD.lossReceivables, '2026-03-31')).toBe('100');
-      expect(await netOf(made, CD.provision, '2026-03-31')).toBe('-100');
-      expect(await netOf(made, CD.provisionCharge, '2026-03-31')).toBe('100');
-      // The next day: the receivable at its historical cost, nothing left on
-      // the conversion difference or the provision.
-      expect(await netOf(made, ACCOUNTS.receivables, '2026-04-01')).toBe(
-        '6500',
-      );
-      expect(await netOf(made, CD.lossReceivables, '2026-04-01')).toBe('0');
-      expect(await netOf(made, CD.provision, '2026-04-01')).toBe('0');
-      // Cash is realised: 4 at 640 on both days, the loss stays.
-      expect(await netOf(made, FX.foreignBank, '2026-03-31')).toBe('2560');
-      expect(await netOf(made, FX.foreignBank, '2026-04-01')).toBe('2560');
-      expect(await netOf(made, FX.lossFinancial, '2026-04-01')).toBe('40');
-      expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
-        matches: true,
-        differences: [],
-      });
-    },
-  );
+  it('posts the period end, then the next day puts what is owed back at its historical cost', async () => {
+    const made = await shop();
+    const result = await revalue(made);
+    expect(
+      [...result.journals, ...result.reversals].map((journal) => [
+        journal.number,
+        journal.journalType,
+        journal.postingDate,
+      ]),
+    ).toEqual([
+      ['FX-000001', 'FX', '2026-03-31'],
+      ['FX-000002', 'FX', '2026-04-01'],
+    ]);
+    expect(result.replayed).toBe(false);
+    // At the period end: 10 at 640, and a provision of 100.
+    expect(await netOf(made, ACCOUNTS.receivables, '2026-03-31')).toBe('6400');
+    expect(await netOf(made, CD.lossReceivables, '2026-03-31')).toBe('100');
+    expect(await netOf(made, CD.provision, '2026-03-31')).toBe('-100');
+    expect(await netOf(made, CD.provisionCharge, '2026-03-31')).toBe('100');
+    // The next day: the receivable at its historical cost, nothing left on
+    // the conversion difference or the provision. Balances are summed by
+    // whole period, so the day after is read through April's end.
+    expect(await netOf(made, ACCOUNTS.receivables, '2026-04-30')).toBe('6500');
+    expect(await netOf(made, CD.lossReceivables, '2026-04-30')).toBe('0');
+    expect(await netOf(made, CD.provision, '2026-04-30')).toBe('0');
+    // Cash is realised: 4 at 640 on both days, the loss stays.
+    expect(await netOf(made, FX.foreignBank, '2026-03-31')).toBe('2560');
+    expect(await netOf(made, FX.foreignBank, '2026-04-30')).toBe('2560');
+    expect(await netOf(made, FX.lossFinancial, '2026-04-30')).toBe('40');
+    expect(await made.ledger.verifyBalances({ scope: SHOP })).toEqual({
+      matches: true,
+      differences: [],
+    });
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'starts the next period again from the historical cost',
-    async () => {
-      const made = await shop();
-      await revalue(made);
-      // At the end of April, 10 at 630: 200 below the historical 6500, not
-      // 100 below March's 6400.
-      const april = await revalue(made, {
-        asOf: '2026-04-30',
-        rates: { [XXA]: '630' },
-        requestId: 'reval-april',
-      });
-      const receivableLine = april.journals[0]?.lines.find(
-        (entry) => entry.accountId === ACCOUNTS.receivables,
-      );
-      expect([receivableLine?.debit, receivableLine?.credit]).toEqual([
-        '0',
-        '200',
-      ]);
-      expect(await netOf(made, ACCOUNTS.receivables, '2026-04-30')).toBe(
-        '6300',
-      );
-      expect(await netOf(made, CD.provision, '2026-04-30')).toBe('-200');
-    },
-  );
+  it('starts the next period again from the historical cost', async () => {
+    const made = await shop();
+    await revalue(made);
+    // At the end of April, 10 at 630: 200 below the historical 6500, not
+    // 100 below March's 6400.
+    const april = await revalue(made, {
+      asOf: '2026-04-30',
+      rates: { [XXA]: '630' },
+      requestId: 'reval-april',
+    });
+    const receivableLine = april.journals[0]?.lines.find(
+      (entry) => entry.accountId === ACCOUNTS.receivables,
+    );
+    expect([receivableLine?.debit, receivableLine?.credit]).toEqual([
+      '0',
+      '200',
+    ]);
+    expect(await netOf(made, ACCOUNTS.receivables, '2026-04-30')).toBe('6300');
+    expect(await netOf(made, CD.provision, '2026-04-30')).toBe('-200');
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('asked again at the same date, posts nothing more', async () => {
+  it('asked again at the same date, posts nothing more', async () => {
     const made = await shop();
     await revalue(made);
     const before = await snapshot(made);
@@ -258,123 +247,103 @@ describe('revaluing by the country’s rules, through the use case', () => {
     expect(await nextFxNumber(made)).toBe('FX-000003');
   });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'given the same request again, gives back both journals and posts nothing',
-    async () => {
-      const made = await shop();
-      const first = await revalue(made);
-      const before = await snapshot(made);
-      const again = await revalue(made, { rates: { [XXA]: '600' } });
-      expect(again).toEqual({
-        journals: first.journals,
-        reversals: first.reversals,
-        notRevalued: [],
-        replayed: true,
-      });
-      expect(first.reversals).toHaveLength(1);
-      expect(await snapshot(made)).toEqual(before);
-    },
-  );
+  it('given the same request again, gives back both journals and posts nothing', async () => {
+    const made = await shop();
+    const first = await revalue(made);
+    const before = await snapshot(made);
+    const again = await revalue(made, { rates: { [XXA]: '600' } });
+    expect(again).toEqual({
+      journals: first.journals,
+      reversals: first.reversals,
+      notRevalued: [],
+      replayed: true,
+    });
+    expect(first.reversals).toHaveLength(1);
+    expect(await snapshot(made)).toEqual(before);
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'lists the loan the pack leaves out, and does not touch it',
-    async () => {
-      const made = await shop({ loan: true });
-      const { notRevalued } = await revalue(made);
-      expect(notRevalued).toEqual([
-        { accountId: CD.loan, currency: XXA, reason: 'spread_over_term' },
-      ]);
-      expect(await netOf(made, CD.loan, '2026-03-31')).toBe('-13000');
-    },
-  );
+  it('lists the loan the pack leaves out, and does not touch it', async () => {
+    const made = await shop({ loan: true });
+    const { notRevalued } = await revalue(made);
+    expect(notRevalued).toEqual([
+      { accountId: CD.loan, currency: XXA, reason: 'spread_over_term' },
+    ]);
+    expect(await netOf(made, CD.loan, '2026-03-31')).toBe('-13000');
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'opens the next fiscal year to hold the reversal of a year-end revaluation',
-    async () => {
-      const made = await shop();
-      const { reversals } = await revalue(made, {
-        asOf: '2026-12-31',
-        requestId: 'reval-year-end',
-      });
-      expect(reversals.map((reversal) => reversal.postingDate)).toEqual([
-        '2027-01-01',
-      ]);
-      expect(
-        await made.inShop(async () =>
-          (await made.store.ledger.listFiscalYears())
-            .map((year) => year.startDate)
-            .sort(),
-        ),
-      ).toEqual(['2026-01-01', '2027-01-01']);
-    },
-  );
+  it('opens the next fiscal year to hold the reversal of a year-end revaluation', async () => {
+    const made = await shop();
+    const { reversals } = await revalue(made, {
+      asOf: '2026-12-31',
+      requestId: 'reval-year-end',
+    });
+    expect(reversals.map((reversal) => reversal.postingDate)).toEqual([
+      '2027-01-01',
+    ]);
+    expect(
+      await made.inShop(async () =>
+        (await made.store.ledger.listFiscalYears())
+          .map((year) => year.startDate)
+          .sort(),
+      ),
+    ).toEqual(['2026-01-01', '2027-01-01']);
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'records the reversal like the journal, never an amount or a rate',
-    async () => {
-      const made = await shop();
-      const { journals, reversals } = await revalue(made, {
-        rates: { [XXA]: '641.37' },
-      });
-      expect(made.audit.events).toEqual([
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.journal',
-          entityId: journals[0]?.id,
-          details: {
-            number: 'FX-000001',
-            journalType: 'FX',
-            postingDate: '2026-03-31',
-            currency: XXA,
-            lines: 6,
-            revaluation: true,
-          },
+  it('records the reversal like the journal, never an amount or a rate', async () => {
+    const made = await shop();
+    const { journals, reversals } = await revalue(made, {
+      rates: { [XXA]: '641.37' },
+    });
+    expect(made.audit.events).toEqual([
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.journal',
+        entityId: journals[0]?.id,
+        details: {
+          number: 'FX-000001',
+          journalType: 'FX',
+          postingDate: '2026-03-31',
+          currency: XXA,
+          lines: 6,
+          revaluation: true,
         },
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.journal',
-          entityId: reversals[0]?.id,
-          details: {
-            number: 'FX-000002',
-            journalType: 'FX',
-            postingDate: '2026-04-01',
-            currency: XXA,
-            lines: 4,
-            revaluation: true,
-            reversal: true,
-          },
+      },
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.journal',
+        entityId: reversals[0]?.id,
+        details: {
+          number: 'FX-000002',
+          journalType: 'FX',
+          postingDate: '2026-04-01',
+          currency: XXA,
+          lines: 4,
+          revaluation: true,
+          reversal: true,
         },
-      ]);
-      expect(JSON.stringify(made.audit.events)).not.toContain('641');
-    },
-  );
+      },
+    ]);
+    expect(JSON.stringify(made.audit.events)).not.toContain('641');
+  });
 
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing(
-    'leaves nothing behind when the reversal cannot be recorded',
-    async () => {
-      const made = await shop();
-      const before = await snapshot(made);
-      let recorded = 0;
-      const record = made.audit.record;
-      made.audit.record = async (scope, event) => {
-        recorded += 1;
-        // The period-end journal is recorded; the reversal's record fails.
-        if (recorded === 2) throw new Error('the audit log is down');
-        return record(scope, event);
-      };
-      await expect(revalue(made)).rejects.toThrow('the audit log is down');
-      expect(recorded).toBe(2);
-      expect(await snapshot(made)).toEqual(before);
-      expect(await nextFxNumber(made)).toBe('FX-000001');
-    },
-  );
+  it('leaves nothing behind when the reversal cannot be recorded', async () => {
+    const made = await shop();
+    const before = await snapshot(made);
+    let recorded = 0;
+    const record = made.audit.record;
+    made.audit.record = async (scope, event) => {
+      recorded += 1;
+      // The period-end journal is recorded; the reversal's record fails.
+      if (recorded === 2) throw new Error('the audit log is down');
+      return record(scope, event);
+    };
+    await expect(revalue(made)).rejects.toThrow('the audit log is down');
+    expect(recorded).toBe(2);
+    expect(await snapshot(made)).toEqual(before);
+    expect(await nextFxNumber(made)).toBe('FX-000001');
+  });
 });

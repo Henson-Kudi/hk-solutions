@@ -133,6 +133,16 @@ const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('447', 'État, impôts retenus à la source', 'Taxes withheld at source', 'LIABILITY', 'TAX', { branchPolicy: HIDDEN }),
   account('476', "Charges constatées d'avance", 'Prepaid expenses', 'ASSET', 'PREPAYMENTS'),
   account('477', "Produits constatés d'avance", 'Deferred income', 'LIABILITY', 'DEFERRED_INCOME'),
+  // Differences on receivables and payables in foreign money at a period
+  // end, kept out of the result (AUDCIF Art. 54; ADR 0118).
+  account('478', 'Écarts de conversion – actif', 'Conversion differences, assets', 'ASSET', 'FX_CONVERSION'),
+  account('4781', "Diminution des créances d'exploitation", 'Decrease in operating receivables', 'ASSET', 'FX_CONVERSION', { parent: '478', role: 'fx.unrealised.loss.receivables' }),
+  account('4783', "Augmentation des dettes d'exploitation", 'Increase in operating payables', 'ASSET', 'FX_CONVERSION', { parent: '478', role: 'fx.unrealised.loss.payables' }),
+  account('479', 'Écarts de conversion – passif', 'Conversion differences, liabilities', 'LIABILITY', 'FX_CONVERSION'),
+  account('4791', "Augmentation des créances d'exploitation", 'Increase in operating receivables', 'LIABILITY', 'FX_CONVERSION', { parent: '479', role: 'fx.unrealised.gain.receivables' }),
+  account('4793', "Diminution des dettes d'exploitation", 'Decrease in operating payables', 'LIABILITY', 'FX_CONVERSION', { parent: '479', role: 'fx.unrealised.gain.payables' }),
+  account('499', 'Provisions pour risques à court terme', 'Short-term risk provisions', 'LIABILITY', 'PROVISIONS'),
+  account('4991', "Provisions pour risques à court terme sur opérations d'exploitation", 'Short-term risk provisions on operations', 'LIABILITY', 'PROVISIONS', { parent: '499', role: 'fx.loss.provision' }),
 
   // Class 5: cash and bank
   account('52', 'Banques', 'Banks', 'ASSET', 'BANK', { branchPolicy: EXTENDABLE }),
@@ -167,6 +177,8 @@ const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('656', 'Perte de change sur créances et dettes commerciales', 'Exchange losses on trade receivables and payables', 'EXPENSE', 'OPERATING', { parent: '65', role: 'fx.loss.trade' }),
   account('658', 'Charges diverses', 'Sundry expenses', 'EXPENSE', 'OPERATING', { parent: '65' }),
   account('6588', 'Autres charges diverses', 'Other sundry expenses', 'EXPENSE', 'OPERATING', { parent: '658', role: 'rounding.difference' }),
+  account('659', "Charges pour dépréciations et provisions pour risques à court terme d'exploitation", 'Charges for short-term impairments and risk provisions on operations', 'EXPENSE', 'OPERATING', { parent: '65' }),
+  account('6591', 'Charges pour provisions sur risques à court terme', 'Charges for short-term risk provisions', 'EXPENSE', 'OPERATING', { parent: '659', role: 'fx.loss.provision.charge' }),
   account('66', 'Charges de personnel', 'Staff costs', 'EXPENSE', 'PAYROLL'),
   account('661', 'Rémunérations directes versées au personnel national', 'Salaries paid to national staff', 'EXPENSE', 'PAYROLL', { parent: '66' }),
   account('664', 'Charges sociales', 'Social charges', 'EXPENSE', 'PAYROLL', { parent: '66' }),
@@ -259,6 +271,17 @@ export const CM_CHART: PackChart = {
   templates: [SYSCOHADA_NORMAL, SYSCOHADA_SMT],
   // A SYSCOHADA code starts with its class digit and has at least two digits.
   codePattern: /^[1-9]\d+$/,
+  revaluation: {
+    trade: ['AR', 'AP'],
+    financial: ['BANK', 'CASH', 'MOBILE_MONEY'],
+    loans: [],
+    owed: 'conversion_difference',
+    notRevalued: [{ subtype: 'BORROWINGS', reason: 'spread_over_term' }],
+    source:
+      'AUDCIF 2017 Art. 54 (receivables and payables to 478/479, a provision for a probable loss), ' +
+      'Art. 58 (cash to 676/776), Art. 56 (loans over a year spread over their term: not revalued yet); ' +
+      "OHADA guide d'application, Ch. 22 and Applications 84 and 86 (ADR 0118)",
+  },
   requiredRoles: {
     core: [
       'cash.main',
@@ -270,6 +293,12 @@ export const CM_CHART: PackChart = {
       'fx.loss.trade',
       'fx.gain.financial',
       'fx.loss.financial',
+      'fx.unrealised.loss.receivables',
+      'fx.unrealised.loss.payables',
+      'fx.unrealised.gain.receivables',
+      'fx.unrealised.gain.payables',
+      'fx.loss.provision',
+      'fx.loss.provision.charge',
       'rounding.difference',
       'inter_branch.clearing',
     ],

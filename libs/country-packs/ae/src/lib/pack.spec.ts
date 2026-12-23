@@ -281,8 +281,7 @@ describe('ae chart of accounts', () => {
 });
 
 describe('ae revaluation of foreign money (ADR 0118)', () => {
-  // ⚑ ADR 0118: written before the code, merged marked it.failing.
-  it.failing('takes every difference to the result, loans included', () => {
+  it('takes every difference to the result, loans included', () => {
     expect(AE_CHART.revaluation).toMatchObject({
       trade: ['AR', 'AP'],
       financial: ['BANK', 'CASH'],

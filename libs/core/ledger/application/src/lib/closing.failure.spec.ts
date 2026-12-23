@@ -706,31 +706,27 @@ describe('revaluing foreign money', () => {
 
   // ⚑ ADR 0118 changed this test: the answer names reversals and what was
   // left out, and the first revaluation posts its reversal too (FX-000002).
-  // Merged marked it.failing.
-  it.failing(
-    'asked again, posts nothing more: whether the request is the same or a new one',
-    async () => {
-      const made = await holding();
-      await revalue(made);
-      const before = await snapshot(made);
-      // The same request: there is no difference left to post.
-      expect(await revalue(made)).toEqual({
-        journals: [],
-        reversals: [],
-        notRevalued: [],
-        replayed: false,
-      });
-      // A new request at the same rate: the same.
-      expect(await revalue(made, { requestId: 'reval-march-again' })).toEqual({
-        journals: [],
-        reversals: [],
-        notRevalued: [],
-        replayed: false,
-      });
-      expect(await snapshot(made)).toEqual(before);
-      expect(await nextFxNumber(made)).toBe('FX-000003');
-    },
-  );
+  it('asked again, posts nothing more: whether the request is the same or a new one', async () => {
+    const made = await holding();
+    await revalue(made);
+    const before = await snapshot(made);
+    // The same request: there is no difference left to post.
+    expect(await revalue(made)).toEqual({
+      journals: [],
+      reversals: [],
+      notRevalued: [],
+      replayed: false,
+    });
+    // A new request at the same rate: the same.
+    expect(await revalue(made, { requestId: 'reval-march-again' })).toEqual({
+      journals: [],
+      reversals: [],
+      notRevalued: [],
+      replayed: false,
+    });
+    expect(await snapshot(made)).toEqual(before);
+    expect(await nextFxNumber(made)).toBe('FX-000003');
+  });
 
   it('never posts a second journal for one request and one currency, even at another rate', async () => {
     const made = await holding();
@@ -791,51 +787,48 @@ describe('revaluing foreign money', () => {
   });
 
   // ⚑ ADR 0118 changed this test: the reversal of what is owed is recorded
-  // too. Merged marked it.failing.
-  it.failing(
-    'records who revalued and what, never an amount or a rate',
-    async () => {
-      const made = await holding();
-      const { journals, reversals } = await revalue(made, {
-        rates: { [XXA]: '661.37' },
-      });
-      expect(made.audit.events).toEqual([
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.journal',
-          entityId: journals[0]?.id,
-          details: {
-            number: 'FX-000001',
-            journalType: 'FX',
-            postingDate: '2026-03-31',
-            currency: XXA,
-            lines: 4,
-            revaluation: true,
-          },
+  // too.
+  it('records who revalued and what, never an amount or a rate', async () => {
+    const made = await holding();
+    const { journals, reversals } = await revalue(made, {
+      rates: { [XXA]: '661.37' },
+    });
+    expect(made.audit.events).toEqual([
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.journal',
+        entityId: journals[0]?.id,
+        details: {
+          number: 'FX-000001',
+          journalType: 'FX',
+          postingDate: '2026-03-31',
+          currency: XXA,
+          lines: 4,
+          revaluation: true,
         },
-        {
-          scope: SHOP,
-          actorUserId: accountant.userId,
-          action: 'create',
-          entityType: 'core.journal',
-          entityId: reversals[0]?.id,
-          details: {
-            number: 'FX-000002',
-            journalType: 'FX',
-            postingDate: '2026-04-01',
-            currency: XXA,
-            // The receivable and its gain; the bank's is realised.
-            lines: 2,
-            revaluation: true,
-            reversal: true,
-          },
+      },
+      {
+        scope: SHOP,
+        actorUserId: accountant.userId,
+        action: 'create',
+        entityType: 'core.journal',
+        entityId: reversals[0]?.id,
+        details: {
+          number: 'FX-000002',
+          journalType: 'FX',
+          postingDate: '2026-04-01',
+          currency: XXA,
+          // The receivable and its gain; the bank's is realised.
+          lines: 2,
+          revaluation: true,
+          reversal: true,
         },
-      ]);
-      expect(JSON.stringify(made.audit.events)).not.toContain('661');
-    },
-  );
+      },
+    ]);
+    expect(JSON.stringify(made.audit.events)).not.toContain('661');
+  });
 
   it('revalues one business’s money, never another’s', async () => {
     const made = await holding();

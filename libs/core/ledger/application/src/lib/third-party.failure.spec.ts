@@ -141,16 +141,20 @@ const world = async (
   const post = (intent: Partial<JournalIntent>) =>
     ledger.postEvent({ scope: SHOP, intent: testIntent(intent) });
   /** What an account holds, contact by contact. */
-  const shares = (accountId: string) =>
+  const shares = (accountId: string, through?: string) =>
     inShop(async () =>
-      (await store.ledger.sumBalances({ accountId, byContact: true })).map(
-        (total) => [
-          total.contactId ?? null,
-          total.currency,
-          total.debit,
-          total.credit,
-        ],
-      ),
+      (
+        await store.ledger.sumBalances({
+          accountId,
+          byContact: true,
+          ...(through === undefined ? {} : { through }),
+        })
+      ).map((total) => [
+        total.contactId ?? null,
+        total.currency,
+        total.debit,
+        total.credit,
+      ]),
     );
   return { store, chart, ledger, forChart, inShop, post, shares };
 };
@@ -306,8 +310,9 @@ describe('revaluing what customers owe in foreign money', () => {
       rates: { [XXA]: '660' },
       requestId: 'reval-march',
     });
-    // 10 at 660 is 6600, booked 6500; 5 at 660 is 3300, booked 3250.
-    expect(await made.shares(ACCOUNTS.receivables)).toEqual([
+    // 10 at 660 is 6600, booked 6500; 5 at 660 is 3300, booked 3250. At
+    // the period end: the next day puts them back at cost (ADR 0118).
+    expect(await made.shares(ACCOUNTS.receivables, '2026-03-31')).toEqual([
       [CUSTOMER, XXA, '6600', '0'],
       [OTHER, XXA, '3300', '0'],
     ]);

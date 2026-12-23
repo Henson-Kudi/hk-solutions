@@ -153,6 +153,15 @@ export const AE_CHART: PackChart = {
   templates: [IFRS_STANDARD],
   // Four digits, the first being the class: 1 assets to 5 expenses.
   codePattern: /^[1-5]\d{3}$/,
+  revaluation: {
+    trade: ['AR', 'AP'],
+    financial: ['BANK', 'CASH'],
+    loans: ['BORROWINGS'],
+    owed: 'profit_or_loss',
+    notRevalued: [],
+    source:
+      'IAS 21 paragraphs 23 and 28: monetary items at the closing rate, the differences in profit or loss (ADR 0118)',
+  },
   requiredRoles: {
     core: [
       'cash.main',
