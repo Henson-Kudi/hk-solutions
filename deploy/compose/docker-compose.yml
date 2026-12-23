@@ -301,7 +301,7 @@ services:
   # as in tests (GOTENBERG_COMMAND in libs/platform/testing): no JavaScript,
   # no address outside the page, no downloads, no webhooks, no LibreOffice.
   gotenberg:
-    image: gotenberg/gotenberg@sha256:656d0a5d892ae228756cbbcddb7d17065ced9d2de7d030c91f72bcb77bb73fcf
+    image: gotenberg/gotenberg@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d
     restart: unless-stopped
     command:
       [
@@ -326,7 +326,7 @@ services:
   # nothing, so a local stack can send to any address. Messages live in the
   # container and are gone when it is removed.
   mailpit:
-    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d # v1.34.1
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 # v1.35.1
     restart: unless-stopped
     command: ['--disable-version-check']
     ports:
