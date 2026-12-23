@@ -40,4 +40,5 @@ packs now do.
 
 - The Postman collection, kept locally and never committed, gains the request.
 - Accounting is still the product the route comes with; a business without it is refused.
-- `core/ledger` needs Henson's line-by-line review.
+- The route only calls `core/ledger`'s `revalue`, as merged with ADR 0118; `core/ledger` itself
+  does not change here.
