@@ -191,10 +191,11 @@ describeWithPostgres('PgAccountAuditStore', () => {
   });
 
   describe('the table', () => {
-    it('is one of the two audit tables outside the tenancy rules, with the list of chains, and they are listed as such', () => {
+    it('is one of the audit tables outside the tenancy rules, with the list of chains and the platform trail, and they are listed as such', () => {
       expect(AUDIT_GLOBAL_TABLES).toEqual([
         'account_audit_events',
         'audit_chains',
+        'platform_audit_events',
       ]);
       const flagged = new Set(
         findTenantSchemaViolations(tablesOf(schema.tables)).map(

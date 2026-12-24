@@ -94,4 +94,5 @@ export type AccountAuditEventsTable = ReturnType<
 export const AUDIT_GLOBAL_TABLES = [
   'account_audit_events',
   'audit_chains',
+  'platform_audit_events',
 ] as const;

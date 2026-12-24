@@ -7,6 +7,8 @@ import {
   auditChainsWriteOnceStatements,
   auditEventsTable,
   auditWriteOnceStatements,
+  platformAuditEventsTable,
+  platformAuditWriteOnceStatements,
 } from '@hk/core/audit/infra-pg';
 import {
   BILLING_GLOBAL_TABLES,
@@ -102,6 +104,7 @@ export const coreTables = (schema: PgSchema) =>
       auditEvents: auditEventsTable(schema),
       accountAuditEvents: accountAuditEventsTable(schema),
       auditChains: auditChainsTable(schema),
+      platformAuditEvents: platformAuditEventsTable(schema),
       files: filesTable(schema),
       fileCleanups: fileCleanupsTable(schema),
     },
@@ -170,7 +173,8 @@ const migrationHistoryStatements = (roles: CoreRoles): string[] => {
 };
 
 /**
- * What core's tables need beyond their definitions: the audit trails, the
+ * What core's tables need beyond their definitions: the audit trails (the
+ * platform's too), the
  * list of audit chains and the journals are written once, a journal
  * balances, and the history of migrations is read-only for a service. Each
  * statement is explained in the lib it comes from. Each goes into the
@@ -180,6 +184,7 @@ export const coreIntegrityStatements = (roles: CoreRoles): string[] => [
   ...auditWriteOnceStatements(roles),
   ...accountAuditWriteOnceStatements(roles),
   ...auditChainsWriteOnceStatements(roles),
+  ...platformAuditWriteOnceStatements(roles),
   ...ledgerIntegrityStatements(roles),
   ...migrationHistoryStatements(roles),
 ];

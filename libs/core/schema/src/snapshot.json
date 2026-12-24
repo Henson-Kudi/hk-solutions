@@ -361,6 +361,127 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "core.platform_audit_events": {
+      "name": "platform_audit_events",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_type": {
+          "name": "actor_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_hash": {
+          "name": "previous_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "platform_audit_events_sequence_uq": {
+          "name": "platform_audit_events_sequence_uq",
+          "columns": [
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "platform_audit_events_sequence_positive": {
+          "name": "platform_audit_events_sequence_positive",
+          "value": "\"core\".\"platform_audit_events\".\"sequence\" > 0"
+        },
+        "platform_audit_events_hash_format": {
+          "name": "platform_audit_events_hash_format",
+          "value": "\"core\".\"platform_audit_events\".\"hash\" ~ '^[0-9a-f]{64}$' and \"core\".\"platform_audit_events\".\"previous_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "platform_audit_events_actor": {
+          "name": "platform_audit_events_actor",
+          "value": "(\"core\".\"platform_audit_events\".\"actor_type\" = 'staff' and \"core\".\"platform_audit_events\".\"actor_id\" is not null) or (\"core\".\"platform_audit_events\".\"actor_type\" = 'system' and \"core\".\"platform_audit_events\".\"actor_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "core.files": {
       "name": "files",
       "schema": "core",

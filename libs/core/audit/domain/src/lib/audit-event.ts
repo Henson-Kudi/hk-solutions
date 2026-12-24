@@ -29,14 +29,24 @@ export const AUDIT_ACTIONS = [
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ACTOR_TYPES = ['user', 'service', 'system'] as const;
+/**
+ * `staff` is a member of HK's staff (ADR 0120), by staff id. For now only the
+ * platform trail holds staff events: the business and account tables refuse
+ * them until a staff action on a business is built (ADR 0120, PR 3).
+ */
+export const AUDIT_ACTOR_TYPES = [
+  'user',
+  'service',
+  'system',
+  'staff',
+] as const;
 
 export type AuditActorType = (typeof AUDIT_ACTOR_TYPES)[number];
 
-/** Who acted. A user by id, a service by name, or the system itself. */
+/** Who acted. A user or staff member by id, a service by name, or the system itself. */
 export interface AuditActor {
   readonly type: AuditActorType;
-  /** The user's id, or the service's name. Null for the system. */
+  /** The user's or staff member's id, or the service's name. Null for the system. */
   readonly id: string | null;
 }
 
@@ -123,8 +133,11 @@ export const findAuditEventIssues = (event: NewAuditEvent): string[] => {
     if (actor.id !== null) issues.push('the system actor has no id');
   } else if (!isShortText(actor.id)) {
     issues.push(`a ${actor.type} actor needs an id`);
-  } else if (actor.type === 'user' && !isUuid(actor.id)) {
-    issues.push('a user actor id is not a UUID');
+  } else if (
+    (actor.type === 'user' || actor.type === 'staff') &&
+    !isUuid(actor.id)
+  ) {
+    issues.push(`a ${actor.type} actor id is not a UUID`);
   }
   return issues;
 };
