@@ -124,6 +124,7 @@ these before proposing a change to how the repo is structured.
 | [0117](./0117-company-stamp-and-seller-block.md)                            | The company stamp, and the seller block from what is stored                     | Accepted                           |
 | [0118](./0118-revaluation-by-the-countrys-rules.md)                         | Revaluing foreign money by the country's rules, and reversing what is owed      | Accepted                           |
 | [0119](./0119-revaluing-over-http.md)                                       | Revaluing foreign money over HTTP                                               | Accepted                           |
+| [0120](./0120-hk-staff-accounts.md)                                         | HK's staff accounts                                                             | Accepted                           |
 
 ## Adding one
 
