@@ -36,7 +36,7 @@ await withTenantTransaction(database, async () => {
 - No audit use case runs offline. A device's work reaches the server as sync commands, and the
   server records the events when it applies them.
 
-## Two kinds of trail
+## Three kinds of trail
 
 A **business** has one chain, in `audit_events`, behind row-level security. That is what the
 example above writes to.
@@ -65,8 +65,18 @@ await withSystemTransaction(database, () =>
 ```
 
 `core/identity` does this for you (`createAccountAudit`). Always build an account's scope with
-`accountAuditScope(userId)`. Each store refuses the other's scopes, so passing the wrong log
-fails loudly.
+`accountAuditScope(userId)`.
+
+The **platform** has one chain, in `platform_audit_events`, for what HK's staff do: signing in,
+invitations, roles, suspensions (ADR 0120). Same `AuditLog`, over `PgPlatformAuditStore`, in a
+system transaction, with `PLATFORM_AUDIT_SCOPE` and a `staff` actor (or the system, for the first
+administrator's invitation). Its table takes no other kind of actor.
+
+Each store refuses the others' scopes, so passing the wrong log fails loudly. The daily chain check
+reads the platform's chain first, then the accounts', then the businesses'.
+
+Staff events go only in the platform trail for now: `audit_events` and `account_audit_events`
+still refuse a `staff` actor, until a staff action on a business is built (ADR 0120, PR 3).
 
 ## How tampering shows
 
@@ -95,10 +105,11 @@ if (!result.ok) {
 ## What stops a change, and what only shows it
 
 - The application has no update or delete: `AuditStore` only adds and reads.
-- The database refuses the service's role UPDATE, DELETE and TRUNCATE on both tables
-  (`auditWriteOnceStatements`, `accountAuditWriteOnceStatements`).
-- Row-level security keeps each business to its own events. The account trail is a global
-  table; its store reads one account at a time, and only in a system transaction.
+- The database refuses the service's role UPDATE, DELETE and TRUNCATE on the three trails
+  (`auditWriteOnceStatements`, `accountAuditWriteOnceStatements`,
+  `platformAuditWriteOnceStatements`).
+- Row-level security keeps each business to its own events. The account and platform trails
+  are global tables; their stores read only in a system transaction, an account one at a time.
 - The table's owner and a superuser can still change rows. Nothing stops that; the chain shows
   it.
 
@@ -109,5 +120,6 @@ store the event as one step: two appends at once must not be given the same head
 
 ## Review
 
-`infra-pg/src/lib/schema.ts`, `account-schema.ts` and `write-once.ts` become a migration. They
+`infra-pg/src/lib/schema.ts`, `account-schema.ts`, `platform-schema.ts` and `write-once.ts` become
+a migration. They
 need Henson's line-by-line review.

@@ -70,3 +70,17 @@ export const auditChainsWriteOnceStatements = (
     `revoke update, delete, truncate on table ${schema}.audit_chains from ${role}`,
   ];
 };
+
+/**
+ * The same, for the platform trail (`platform_audit_events`, ADR 0120).
+ * Belongs in the migration that creates that table.
+ */
+export const platformAuditWriteOnceStatements = (
+  options: WriteOnceOptions,
+): string[] => {
+  const schema = identifier(options.schema, 'Schema name');
+  const role = identifier(options.appRole, 'Role name');
+  return [
+    `revoke update, delete, truncate on table ${schema}.platform_audit_events from ${role}`,
+  ];
+};

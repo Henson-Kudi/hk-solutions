@@ -4,6 +4,8 @@ export * from './lib/pg-account-audit-store';
 export * from './lib/pg-audit-store';
 export * from './lib/pg-chain-directory';
 export * from './lib/pg-chain-reader';
+export * from './lib/pg-platform-audit-store';
+export * from './lib/platform-schema';
 export * from './lib/schema';
 export * from './lib/write-once';
 export * from './lib/pg-audit-trails-unit-of-work';

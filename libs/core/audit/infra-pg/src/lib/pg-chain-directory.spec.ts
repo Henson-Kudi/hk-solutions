@@ -5,7 +5,11 @@ import {
   createAuditLog,
   type AuditLog,
 } from '@hk/core/audit/application';
-import { accountAuditScope, type AuditScope } from '@hk/core/audit/domain';
+import {
+  PLATFORM_AUDIT_SCOPE,
+  accountAuditScope,
+  type AuditScope,
+} from '@hk/core/audit/domain';
 import {
   createDatabase,
   runWithTenantContext,
@@ -33,6 +37,11 @@ import { PgAccountAuditStore } from './pg-account-audit-store';
 import { PgAuditStore } from './pg-audit-store';
 import { PgChainDirectory } from './pg-chain-directory';
 import { PgChainReader } from './pg-chain-reader';
+import { PgPlatformAuditStore } from './pg-platform-audit-store';
+import {
+  platformAuditEventsTable,
+  type PlatformAuditEventsTable,
+} from './platform-schema';
 import {
   auditChainsTable,
   auditEventsTable,
@@ -82,10 +91,12 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
     auditEvents: AuditEventsTable;
     auditChains: AuditChainsTable;
     accountAuditEvents: AccountAuditEventsTable;
+    platformAuditEvents: PlatformAuditEventsTable;
   }>;
   let database: Database;
   let businessLog: AuditLog;
   let accountLog: AuditLog;
+  let platformLog: AuditLog;
   let directory: PgChainDirectory;
   let reader: PgChainReader;
 
@@ -109,6 +120,17 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
         action: 'login',
         entityType: 'core.user',
         entityId: userId,
+      }),
+    );
+
+  const staffA = '019400c0-0000-7000-8000-0000000000a1';
+  const recordForPlatform = (n = 1) =>
+    withSystemTransaction(database, () =>
+      platformLog.record(PLATFORM_AUDIT_SCOPE, {
+        actor: { type: 'staff', id: staffA },
+        action: 'update',
+        entityType: 'platform.staff_role',
+        entityId: `role-${n}`,
       }),
     );
 
@@ -141,6 +163,7 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
         auditEvents: auditEventsTable(pgSchema),
         auditChains: auditChainsTable(pgSchema),
         accountAuditEvents: accountAuditEventsTable(pgSchema),
+        platformAuditEvents: platformAuditEventsTable(pgSchema),
       }),
     });
     for (const statement of auditChainsWriteOnceStatements({
@@ -166,6 +189,10 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
       ...common,
       store: new PgAccountAuditStore(schema.tables.accountAuditEvents),
     });
+    platformLog = createAuditLog({
+      ...common,
+      store: new PgPlatformAuditStore(schema.tables.platformAuditEvents),
+    });
     directory = new PgChainDirectory(schema.tables, database);
     reader = new PgChainReader(schema.tables, database);
   });
@@ -180,6 +207,7 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
       'audit_events',
       'audit_chains',
       'account_audit_events',
+      'platform_audit_events',
     );
   });
 
@@ -247,6 +275,76 @@ describeWithPostgres('the audit chains, for core’s worker', () => {
     await recordForAccount(userA);
 
     expect(await directory.list(null, 10)).toEqual([accountAuditScope(userA)]);
+  });
+
+  describe('the platform trail (ADR 0120)', () => {
+    it('is not listed before its first event, then is listed first, once', async () => {
+      await recordFor(scopeA);
+      await recordForAccount(userA);
+      expect(await directory.list(null, 10)).toEqual([
+        accountAuditScope(userA),
+        scopeA,
+      ]);
+      await recordForPlatform(1);
+      await recordForPlatform(2);
+      expect(await directory.list(null, 10)).toEqual([
+        PLATFORM_AUDIT_SCOPE,
+        accountAuditScope(userA),
+        scopeA,
+      ]);
+    });
+
+    it('pages on to the accounts and the businesses after it', async () => {
+      await recordForPlatform();
+      await recordForAccount(userA);
+      await recordFor(scopeA);
+      const first = await directory.list(null, 1);
+      expect(first).toEqual([PLATFORM_AUDIT_SCOPE]);
+      const second = await directory.list(PLATFORM_AUDIT_SCOPE, 1);
+      expect(second).toEqual([accountAuditScope(userA)]);
+      expect(await directory.list(accountAuditScope(userA), 1)).toEqual([
+        scopeA,
+      ]);
+      // Two at a time: the platform and the account, no more.
+      expect(await directory.list(null, 2)).toEqual([
+        PLATFORM_AUDIT_SCOPE,
+        accountAuditScope(userA),
+      ]);
+    });
+
+    it('is read by the reader, a page at a time', async () => {
+      for (let n = 1; n <= 3; n += 1) {
+        await recordForPlatform(n);
+      }
+      const page = await reader.read(PLATFORM_AUDIT_SCOPE, {
+        afterSequence: 1,
+        limit: 1,
+      });
+      expect(page.map((event) => [event.sequence, event.entityId])).toEqual([
+        [2, 'role-2'],
+      ]);
+    });
+
+    it('is checked by the daily check, which finds an edited event', async () => {
+      for (let n = 1; n <= 3; n += 1) {
+        await recordForPlatform(n);
+      }
+      const check = () =>
+        createAuditChainCheck({
+          directory,
+          vault: new InMemoryHeadVault(),
+          reader,
+          sha256: nodeSha256,
+          clock: systemClock,
+        }).run();
+      expect(await check()).toMatchObject({ chains: 1, problems: [] });
+      await schema.admin.query(
+        `update ${schema.name}.platform_audit_events set entity_id = 'role-forged' where sequence = 2`,
+      );
+      expect((await check()).problems).toEqual([
+        { scope: PLATFORM_AUDIT_SCOPE, reason: 'hash', brokenAt: 2 },
+      ]);
+    });
   });
 
   describe('PgChainReader', () => {
