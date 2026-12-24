@@ -152,10 +152,10 @@ export const objectStoreAvailable = (): boolean =>
 
 /**
  * Gotenberg: Chromium behind an HTTP API, turning HTML into PDF. Pinned by
- * digest (9.12.0) so every run uses the same browser.
+ * digest (9.16.0) so every run uses the same browser.
  */
 export const GOTENBERG_IMAGE =
-  'gotenberg/gotenberg@sha256:656d0a5d892ae228756cbbcddb7d17065ced9d2de7d030c91f72bcb77bb73fcf';
+  'gotenberg/gotenberg@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d';
 const GOTENBERG_PORT = 3000;
 
 /**
@@ -221,10 +221,10 @@ export const gotenbergAvailable = (): boolean =>
 /**
  * Mailpit: a mail catcher. It takes email over SMTP, keeps it, and shows it
  * in a web page and an API, and delivers none (ADR 0083). Pinned by digest
- * (v1.34.1).
+ * (v1.35.1).
  */
 export const MAILPIT_IMAGE =
-  'axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d';
+  'axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721';
 const MAILPIT_SMTP_PORT = 1025;
 const MAILPIT_HTTP_PORT = 8025;
 
