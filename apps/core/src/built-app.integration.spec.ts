@@ -62,8 +62,12 @@ interface Running {
   ended: Promise<number | null>;
 }
 
-const startBuiltApp = (environment: Record<string, string>): Running => {
-  const child = spawn(process.execPath, [join(BUILT, 'main.js')], {
+const startBuiltApp = (
+  environment: Record<string, string>,
+  script = 'main.js',
+  args: readonly string[] = [],
+): Running => {
+  const child = spawn(process.execPath, [join(BUILT, script), ...args], {
     // Nothing of the test's own environment.
     env: { PATH: process.env['PATH'] ?? '', ...environment },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -200,6 +204,7 @@ describeWithPostgres('the built server on PostgreSQL', () => {
       INVITE_LINK_BASE: 'https://app.example.com/invite',
       RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
       IDENTIFIER_CHANGE_LINK_BASE: 'https://app.example.com/identifier-change',
+      STAFF_INVITE_LINK_BASE: 'https://admin.example.com/join',
     };
   }, 120_000);
 
@@ -333,4 +338,45 @@ describeWithPostgres('the built server on PostgreSQL', () => {
     },
     60_000,
   );
+  it('makes the first administrator’s invitation with the built command, once there is no staff (ADR 0120)', async () => {
+    // The schema was migrated by the test above.
+    const command = ['--email', 'ada@example.test', '--name', 'Ada Example'];
+    const first = startBuiltApp(environment, 'start-platform.js', command);
+    expect(await first.ended).toBe(0);
+    const link = /https:\/\/admin\.example\.com\/join#(\S+)/;
+    const token = link.exec(first.output())?.[1];
+    expect(token).toBeDefined();
+    // The log has a line for it, without the token or the email.
+    const logged = first.lines();
+    expect(logged).toEqual([
+      expect.objectContaining({ message: 'first administrator invited' }),
+    ]);
+    expect(JSON.stringify(logged)).not.toContain(token);
+    expect(JSON.stringify(logged)).not.toContain('ada@example.test');
+
+    // Again before anyone joined: a new link, and the first stops working.
+    const second = startBuiltApp(environment, 'start-platform.js', command);
+    expect(await second.ended).toBe(0);
+    const invites = await scratch.client.query(
+      'select revoked_at is not null as revoked from core.staff_invites order by created_at',
+    );
+    expect(invites.rows).toEqual([{ revoked: true }, { revoked: false }]);
+    const trail = await scratch.client.query(
+      'select actor_type, entity_type from core.platform_audit_events order by sequence',
+    );
+    expect(trail.rows).toEqual([
+      { actor_type: 'system', entity_type: 'platform.staff_invite' },
+      { actor_type: 'system', entity_type: 'platform.staff_invite' },
+    ]);
+
+    // Once there is staff, it refuses.
+    await scratch.client.query(
+      `insert into core.staff_members (id, email, name, role_id, status, password_hash, created_at)
+       select '019400e0-0000-7000-8000-0000000000a1', 'bea@example.test', 'Bea Example', id, 'active', 'test-hash', now()
+         from core.staff_roles where key = 'hk_admin'`,
+    );
+    const refused = startBuiltApp(environment, 'start-platform.js', command);
+    expect(await refused.ended).toBe(1);
+    expect(refused.output()).toContain('STAFF_ALREADY_STARTED');
+  }, 120_000);
 });

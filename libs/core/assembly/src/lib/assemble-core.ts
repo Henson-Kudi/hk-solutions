@@ -38,6 +38,7 @@ import {
 } from '@hk/core/audit/application';
 import {
   PgAccountAuditStore,
+  PgPlatformAuditStore,
   PgAuditStore,
   createPgAuditTrailsUnitOfWork,
   nodeSha256,
@@ -103,6 +104,12 @@ import {
   createTotpEngine,
   secureBackupCodeMaker,
 } from '@hk/core/identity/infra-totp';
+import {
+  auditPlatformTrail,
+  createStaff,
+  type StaffService,
+} from '@hk/core/staff/application';
+import { createPgStaffStore } from '@hk/core/staff/infra-pg';
 import {
   createAccountLedger,
   createLedger,
@@ -359,6 +366,8 @@ export interface Core {
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   onboarding: OnboardingService;
+  /** HK's own staff: joining, signing in, roles (ADR 0120). Platform-wide. */
+  staff: StaffService;
   /**
    * What some services were made from, for a test that needs one of them
    * again with a single piece replaced: a store that fails, a server that
@@ -908,6 +917,29 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     inviteLink: options.identity.inviteLink,
   });
 
+  // HK's staff (ADR 0120): identity's pieces, staff's own tables, and the
+  // platform trail. Authenticator secrets are sealed with identity's key.
+  const staff = createStaff({
+    ...createPgStaffStore(tables, database),
+    trail: auditPlatformTrail(
+      createAuditLog({
+        store: new PgPlatformAuditStore(tables.platformAuditEvents),
+        sha256: nodeSha256,
+        clock,
+        newId,
+      }),
+    ),
+    passwordHasher: identityParts.passwordHasher,
+    totp: createTotpEngine(),
+    secretBox: options.identity.authenticatorSecrets,
+    tokens: tokenCodec,
+    otpCodec: identityParts.otpCodec,
+    makeBackupCode: secureBackupCodeMaker,
+    clock,
+    newId,
+    issuer: `${options.identity.appName} staff`,
+  });
+
   const onboarding = createOnboarding({
     security: strongFactors,
     access,
@@ -947,6 +979,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     subscriptionChanges: changes,
     usage,
     onboarding,
+    staff,
     parts,
   };
 };

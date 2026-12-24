@@ -48,7 +48,7 @@ const world = () => {
     tokens,
     otpCodec: createTestOtpCodec(),
     makeBackupCode: backupCodes,
-    clock: () => now,
+    clock: { now: () => new Date(now.getTime()) },
     newId: () =>
       `019400b0-0000-7000-8000-${(ids += 1).toString(16).padStart(12, '0')}`,
     issuer: 'HK staff',

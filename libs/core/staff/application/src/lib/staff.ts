@@ -39,7 +39,7 @@ import {
   type StaffRole,
 } from '@hk/core/staff/domain';
 import type { PlatformPermission } from '@hk/contracts/permissions';
-import type { DomainError, Result } from '@hk/platform/universal';
+import type { Clock, DomainError, Result } from '@hk/platform/universal';
 import type {
   PlatformTrail,
   StaffActor,
@@ -96,7 +96,7 @@ export interface StaffOptions {
   /** Keys backup codes, as identity's are. */
   otpCodec: OtpCodec;
   makeBackupCode: BackupCodeMaker;
-  clock: () => Date;
+  clock: Clock;
   newId: () => string;
   /** What the authenticator app shows above the code: "HK staff". */
   issuer: string;
@@ -278,7 +278,7 @@ const NO_ONE = 'no-one';
 export const createStaff = (options: StaffOptions): StaffService => {
   const { staff, roles, invites, secrets, sessions, unitOfWork, trail } =
     options;
-  const now = () => options.clock();
+  const now = () => options.clock.now();
   let decoyHash: Promise<string> | null = null;
   const decoy = (): Promise<string> =>
     (decoyHash ??= options.passwordHasher.hash(`${NO_ONE}-Decoy-0`));
@@ -986,7 +986,7 @@ export const createStaff = (options: StaffOptions): StaffService => {
       if ((await roles.countUses(role.id, now().toISOString())) > 0) {
         throw staffFailure(
           STAFF_ERRORS.ROLE_IN_USE,
-          'Someone holds this role, or is invited with it.',
+          'Someone holds this role, or held it, or is invited with it.',
           'conflict',
         );
       }

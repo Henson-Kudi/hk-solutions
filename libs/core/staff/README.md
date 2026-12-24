@@ -2,12 +2,15 @@
 
 HK's own staff: who runs the platform, apart from every business. ADR 0120 has the decisions.
 
-| Lib                          | Runs on  | Holds                                                                   |
-| ---------------------------- | -------- | ----------------------------------------------------------------------- |
-| `@hk/core/staff/domain`      | anywhere | Staff, roles, invitations, the lockout and session rules, change checks |
-| `@hk/core/staff/application` | anywhere | `createStaff`, ports, the in-memory store, the conformance suite        |
+| Lib                          | Runs on    | Holds                                                                   |
+| ---------------------------- | ---------- | ----------------------------------------------------------------------- |
+| `@hk/core/staff/domain`      | anywhere   | Staff, roles, invitations, the lockout and session rules, change checks |
+| `@hk/core/staff/application` | anywhere   | `createStaff`, ports, the in-memory store, the conformance suite        |
+| `@hk/core/staff/infra-pg`    | the server | The eight staff tables, `createPgStaffStore`                            |
 
-PostgreSQL storage, the first-administrator command and core's wiring come in the next PR.
+Core puts it together (`core.staff`), with identity's password hashing, codes and authenticator, and the platform trail
+(`auditPlatformTrail`, over audit's `PgPlatformAuditStore`). The first administrator's invitation is made with
+core's `start-platform.js` command: see apps/core's README. The routes come with the admin gateway.
 
 ## Joining
 
@@ -53,9 +56,23 @@ const who = await staff.authenticate({ accessToken: tokens.accessToken }); // ev
   never suspended, removed or given another role.
 - **Suspending, removing or changing someone's role ends their sessions.** Removed is for good;
   the email may be invited again.
+- **A role anyone holds or held is kept**, removed staff included: it is part of their record. Only
+  a role nobody ever held, and no open invitation gives, can be deleted.
 - **A permission is checked twice**: in the token the admin gateway passes, and in storage.
 
 ## The platform trail
 
 Every change, sign-in and sign-out is recorded through `PlatformTrail`: who, what, which. Never a
 password, a code, a token or a secret.
+
+## On PostgreSQL
+
+The tables belong to no business: no tenant columns, no row-level security, listed in
+`STAFF_GLOBAL_TABLES`, read only in a system transaction. What a race could break is locked:
+
+- **the directory**: every change that could leave the platform without an administrator takes
+  one advisory lock first, so two cannot both pass the check;
+- **a pending sign-in, an authenticator, a session found by its refresh token, an invitation found
+  by its token**: read `for update`, so two requests with one token are judged one after the other.
+
+`schema.ts` becomes a migration, and needs Henson's line-by-line review.

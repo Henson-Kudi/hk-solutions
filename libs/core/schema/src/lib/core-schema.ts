@@ -39,6 +39,7 @@ import {
   ledgerIntegrityStatements,
   ledgerTables,
 } from '@hk/core/ledger/infra-pg';
+import { STAFF_GLOBAL_TABLES, staffTables } from '@hk/core/staff/infra-pg';
 import {
   TENANCY_GLOBAL_TABLES,
   tenancyTables,
@@ -118,6 +119,7 @@ export const coreTables = (schema: PgSchema) =>
     documentsTables(schema),
     entitlementsTables(schema),
     billingTables(schema),
+    staffTables(schema),
     // The platform's tables, which every service has in its own schema.
     {
       outbox: outboxTable(schema),
@@ -141,6 +143,7 @@ export const CORE_GLOBAL_TABLES: readonly string[] = [
   ...ENTITLEMENTS_GLOBAL_TABLES,
   ...BILLING_GLOBAL_TABLES,
   ...FILES_GLOBAL_TABLES,
+  ...STAFF_GLOBAL_TABLES,
   'outbox',
   'inbox',
   'idempotency_keys',

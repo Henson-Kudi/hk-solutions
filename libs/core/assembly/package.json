@@ -44,6 +44,8 @@
     "@hk/country-packs/kernel": "0.0.1",
     "@hk/platform/db": "0.0.1",
     "@hk/platform/outbox": "0.0.1",
-    "@hk/platform/universal": "0.0.1"
+    "@hk/platform/universal": "0.0.1",
+    "@hk/core/staff/application": "0.0.1",
+    "@hk/core/staff/infra-pg": "0.0.1"
   }
 }
