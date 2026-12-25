@@ -210,6 +210,17 @@ const schema = z
         'must not have a "#" or a "?" in it: the token goes after "#"',
       ),
     /**
+     * The page a member of HK's staff opens to join (ADR 0120), on the admin
+     * website, such as "https://admin.example.com/join". The invitation's
+     * secret token follows after "#". No default, for the same reason.
+     */
+    STAFF_INVITE_LINK_BASE: env
+      .url(['https:', 'http:'])
+      .refine(
+        (text) => !text.includes('#') && !text.includes('?'),
+        'must not have a "#" or a "?" in it: the token goes after "#"',
+      ),
+    /**
      * The domain passkeys are bound to (ADR 0018, ADR 0085), such as
      * "hk.example": bare, lower case, the registrable domain so that every
      * subdomain shares the passkeys. ONE-WAY: changing it later means every

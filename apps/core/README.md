@@ -45,6 +45,7 @@ BILLING_EXPIRY_MARGIN_HOURS=48 \
 SMTP_URL=smtp://127.0.0.1:11025 SMTP_REQUIRE_TLS=false EMAIL_FROM='HK <no-reply@hk.localhost>' \
 INVITE_LINK_BASE=http://hk.localhost/invite RECOVERY_LINK_BASE=http://hk.localhost/recovery \
 IDENTIFIER_CHANGE_LINK_BASE=http://hk.localhost/identifier-change \
+STAFF_INVITE_LINK_BASE=http://admin.hk.localhost/join \
   pnpm nx run core:serve
 ```
 
@@ -71,11 +72,27 @@ The email it sends, codes among them, shows in Mailpit at http://127.0.0.1:18025
 | `INVITE_LINK_BASE`               | The page an invite link opens, such as `https://app.example.com/invite`; the token follows after `#` (ADR 0084). No default.                                                                                                                                                                                                             |
 | `RECOVERY_LINK_BASE`             | The page a recovery notice's cancel link opens, such as `https://app.example.com/recovery`; the token follows after `#` (ADR 0090). No default.                                                                                                                                                                                          |
 | `IDENTIFIER_CHANGE_LINK_BASE`    | The page the cancel link of a phone number or email change opens, such as `https://app.example.com/identifier-change`; the token follows after `#` (ADR 0092). No default.                                                                                                                                                               |
+| `STAFF_INVITE_LINK_BASE`         | The page of the admin website a member of HK's staff opens to join, such as `https://admin.example.com/join`; the token follows after `#` (ADR 0120). No default.                                                                                                                                                                        |
 | `PASSKEY_RP_ID`                  | The domain passkeys belong to, such as `example.com`: the registrable domain, so its subdomains share them. **One-way**: changing it means every passkey is registered again. Unset: passkeys are off, and their routes answer 404 `IDENTITY_PASSKEYS_OFF` (ADR 0085).                                                                   |
 | `PASSKEY_ORIGINS`                | Where a passkey answer may come from, comma-separated: `https://app.example.com`, `android:apk-key-hash:...`. Each the domain or under it. Needed with `PASSKEY_RP_ID`.                                                                                                                                                                  |
 | `PORT`, `LOG_LEVEL`, `NODE_ENV`  | As every service (`@hk/platform/config`).                                                                                                                                                                                                                                                                                                |
 
 A missing or bad variable stops the start, with one log line that names it and never its value.
+
+## The first administrator
+
+HK's staff join by invitation only (ADR 0120). The first invitation has no one to send it, so an
+operator makes it on the server, once, while there is no staff at all, with core's configuration
+and after the migrations:
+
+```sh
+docker compose run --rm core node start-platform.js --email ada@example.com --name "Ada Example"
+```
+
+It writes the link to the terminal and nowhere else; the log only learns the invitation's id and
+when it stops working. The link works once, for 72 hours. Run again before anyone joined, the
+command replaces it. Once there is staff, it refuses: everyone else is invited from the admin
+website. ADR 0087 asks that two operators run it together.
 
 ## What every request goes through
 

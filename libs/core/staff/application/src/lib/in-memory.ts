@@ -128,9 +128,7 @@ export const createInMemoryStaffStore = (): InMemoryStaffStore => {
       roleRows.delete(id);
     },
     countUses: async (id, now) =>
-      [...members.values()].filter(
-        (member) => member.roleId === id && member.status !== 'removed',
-      ).length +
+      [...members.values()].filter((member) => member.roleId === id).length +
       [...inviteRows.values()].filter(
         (invite) => invite.roleId === id && isInviteOpen(invite, new Date(now)),
       ).length,

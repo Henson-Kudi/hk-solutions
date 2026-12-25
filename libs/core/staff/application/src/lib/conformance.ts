@@ -226,7 +226,7 @@ export const staffConformance: readonly StaffCase[] = [
     },
   },
   {
-    name: 'counts a role’s uses: staff not removed, and open invitations',
+    name: 'counts a role’s uses: its staff, removed ones too, and open invitations',
     run: async ({ staff, roles, invites, within }) => {
       const role = roleOf(1);
       await within(async () => {
@@ -241,7 +241,7 @@ export const staffConformance: readonly StaffCase[] = [
           inviteOf(3, role.id, { expiresAt: '2026-12-24T09:00:00.000Z' }),
         );
       });
-      expectEqual(await within(() => roles.countUses(role.id, T0)), 2, 'uses');
+      expectEqual(await within(() => roles.countUses(role.id, T0)), 3, 'uses');
     },
   },
   {

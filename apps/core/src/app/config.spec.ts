@@ -43,6 +43,7 @@ const complete = {
   INVITE_LINK_BASE: 'https://app.example.com/invite',
   RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
   IDENTIFIER_CHANGE_LINK_BASE: 'https://app.example.com/identifier-change',
+  STAFF_INVITE_LINK_BASE: 'https://admin.example.com/join',
 };
 
 const issuesOf = (
@@ -177,6 +178,7 @@ describe("core's configuration", () => {
       'INVITE_LINK_BASE',
       'RECOVERY_LINK_BASE',
       'REQUEST_FINGERPRINT_KEY',
+      'STAFF_INVITE_LINK_BASE',
     ]);
   });
 
@@ -279,6 +281,21 @@ describe("core's configuration", () => {
       expect(
         keysOf({ ...complete, IDENTIFIER_CHANGE_LINK_BASE: value }),
       ).toEqual(['IDENTIFIER_CHANGE_LINK_BASE']);
+    }
+  });
+
+  it('takes the page a member of HK’s staff opens to join, to put the token after "#" (ADR 0120)', () => {
+    expect(readCoreConfig(complete).STAFF_INVITE_LINK_BASE).toBe(
+      'https://admin.example.com/join',
+    );
+    for (const value of [
+      'https://admin.example.com/join#',
+      'https://admin.example.com/join?from=mail',
+      'not a link',
+    ]) {
+      expect(keysOf({ ...complete, STAFF_INVITE_LINK_BASE: value })).toEqual([
+        'STAFF_INVITE_LINK_BASE',
+      ]);
     }
   });
 

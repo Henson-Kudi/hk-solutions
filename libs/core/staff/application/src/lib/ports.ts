@@ -52,7 +52,10 @@ export interface StaffRoleRepository {
   insert(role: StaffRole): Promise<void>;
   save(role: StaffRole): Promise<void>;
   delete(id: string): Promise<void>;
-  /** Staff not removed who hold it, and open invitations that give it. */
+  /**
+   * Staff who hold it, removed ones too (it is part of their record), and
+   * open invitations that give it.
+   */
   countUses(id: string, now: string): Promise<number>;
 }
 

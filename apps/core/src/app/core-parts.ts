@@ -70,6 +70,8 @@ export interface CoreSettings {
   recoveryLink: (token: string) => string;
   /** The cancel link of a phone number or email change, around its token (ADR 0092). */
   identifierChangeLink: (token: string) => string;
+  /** The address a member of HK's staff opens to join, around the token (ADR 0120). */
+  staffInviteLink: (token: string) => string;
   /** Checks passkey ceremonies, or null when passkeys are off (ADR 0085). */
   passkeyVerifier: PasskeyVerifier | null;
   /** The key core signs step-up tokens with (ADR 0086). A secret. */
@@ -136,6 +138,7 @@ export const settingsFrom = (
   recoveryLink: (token) => `${config.RECOVERY_LINK_BASE}#${token}`,
   identifierChangeLink: (token) =>
     `${config.IDENTIFIER_CHANGE_LINK_BASE}#${token}`,
+  staffInviteLink: (token) => `${config.STAFF_INVITE_LINK_BASE}#${token}`,
   // Off until the domain is set. The verifier refuses, at start, a domain
   // or origin that could not work or would be unsafe.
   passkeyVerifier:

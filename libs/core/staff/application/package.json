@@ -12,6 +12,8 @@
     "@hk/core/identity/domain": "0.0.1",
     "@hk/core/staff/domain": "0.0.1",
     "@hk/platform/test-kit": "0.0.1",
-    "@hk/platform/universal": "0.0.1"
+    "@hk/platform/universal": "0.0.1",
+    "@hk/core/audit/application": "0.0.1",
+    "@hk/core/audit/domain": "0.0.1"
   }
 }

@@ -10,8 +10,8 @@
       "outputs": ["{options.outputPath}"],
       "options": {
         "main": "apps/core/src/main.ts",
+        "additionalEntryPoints": ["apps/core/src/start-platform.ts"],
         "outputPath": "dist/apps/core",
-        "outputFileName": "main.js",
         "tsConfig": "apps/core/tsconfig.app.json",
         "platform": "node",
         "target": "node24",

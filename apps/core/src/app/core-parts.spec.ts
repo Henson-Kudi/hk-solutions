@@ -46,6 +46,7 @@ describe('what a deployment decides, handed to the parts', () => {
     INVITE_LINK_BASE: 'https://app.example.com/invite',
     RECOVERY_LINK_BASE: 'https://app.example.com/recovery',
     IDENTIFIER_CHANGE_LINK_BASE: 'https://app.example.com/identifier-change',
+    STAFF_INVITE_LINK_BASE: 'https://admin.example.com/join',
   };
   const config = readCoreConfig(environment);
 
