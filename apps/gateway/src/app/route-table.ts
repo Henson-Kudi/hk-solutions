@@ -9,6 +9,12 @@ import {
   PRODUCT_KEYS,
   type ProductManifest,
 } from '@hk/contracts/product-manifest';
+import {
+  API_PREFIX,
+  createPrefixTable,
+  type PrefixMatch,
+  type PrefixTable,
+} from '@hk/platform/edge';
 
 /**
  * Which public URL goes to which service (plan section 13.1, ADR 0069).
@@ -20,8 +26,7 @@ import {
  * The version is the gateway's. A service never sees it.
  */
 
-/** Every public URL starts with this. Phones in the field keep calling it for years. */
-export const API_PREFIX = '/v1';
+export { API_PREFIX };
 
 export interface Route {
   /** What the service owns, as its manifest says it: "/sales". */
@@ -38,23 +43,15 @@ export interface Route {
   kind: RouteKind;
 }
 
-export interface RouteMatch {
-  route: Route;
-  /** The path the service is asked for: the public one without the version. */
-  upstreamPath: string;
-}
+/** A route the path matched, and what the service is asked for. */
+export type RouteMatch = PrefixMatch<Route>;
 
-export interface RouteTable {
-  readonly routes: readonly Route[];
-  /**
-   * The route of a request's path (without its query), or undefined when no
-   * service owns it. A path the gateway will not read the same way as the
-   * service behind it would is no route either.
-   */
-  match(path: string): RouteMatch | undefined;
-}
-
-const PREFIX = /^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/;
+/**
+ * Which route a path is (ADR 0069): the longest prefix, by whole segments.
+ * A path the gateway will not read the same way as the service behind it
+ * would is no route (`@hk/platform/edge`).
+ */
+export type RouteTable = PrefixTable<Route>;
 
 /**
  * The prefix of a product that has no manifest yet: its key, as a URL
@@ -98,41 +95,5 @@ export const coreRoutes = (
     kind,
   }));
 
-/**
- * Anything in a path that two programs could read differently: a segment
- * that climbs ("..") or stands still ("."), an empty segment ("//"), a
- * backslash, or a percent-encoded slash, backslash or dot.
- */
-const AMBIGUOUS = /(^|\/)\.{1,2}(\/|$)|\/\/|\\|%2f|%5c|%2e/i;
-
-export const createRouteTable = (routes: readonly Route[]): RouteTable => {
-  const seen = new Set<string>();
-  for (const { prefix } of routes) {
-    if (!PREFIX.test(prefix)) {
-      throw new Error(`Route prefix "${prefix}" is not of the form /path.`);
-    }
-    if (seen.has(prefix)) {
-      throw new Error(`Two routes claim the prefix "${prefix}".`);
-    }
-    seen.add(prefix);
-  }
-  // Longest first: "/sales/reports" before "/sales".
-  const ordered = [...routes].sort((a, b) => b.prefix.length - a.prefix.length);
-
-  return {
-    routes: ordered,
-    match: (path) => {
-      // The slash is said for the reader: without it nothing would match
-      // anyway, since what is left would not start with a prefix's slash.
-      if (!path.startsWith(`${API_PREFIX}/`) || AMBIGUOUS.test(path)) {
-        return undefined;
-      }
-      const upstreamPath = path.slice(API_PREFIX.length);
-      const route = ordered.find(
-        ({ prefix }) =>
-          upstreamPath === prefix || upstreamPath.startsWith(`${prefix}/`),
-      );
-      return route ? { route, upstreamPath } : undefined;
-    },
-  };
-};
+export const createRouteTable = (routes: readonly Route[]): RouteTable =>
+  createPrefixTable(routes);

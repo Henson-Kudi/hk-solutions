@@ -60,7 +60,7 @@ Over a limit: **429**, code `RATE_LIMITED`, with `Retry-After`.
 - A service is told the address the gateway found, in `X-Forwarded-For`.
 
 `src/forward/forward.controller.ts` is the order above. `src/forward/forwarder.ts` lists the
-headers a service is not given.
+headers a service is not given; most are every gateway's, in `@hk/platform/edge` (ADR 0121).
 
 ## Which URL goes where
 
@@ -77,7 +77,7 @@ headers a service is not given.
 - A path that could be read two ways (`..`, `//`, a backslash, an encoded slash or dot) has no
   route.
 
-`src/app/route-table.ts` is all of it.
+`src/app/route-table.ts` is which routes there are; matching a path is `@hk/platform/edge`'s.
 
 ## Running it
 
@@ -117,7 +117,8 @@ same port and are not for the outside.
 
 ## What it may import
 
-Contracts and platform libs. Never core, never a product: the lint rules refuse, and a test of
+Contracts and platform libs; what every gateway does is in `@hk/platform/edge`. Never core,
+never a product: the lint rules refuse, and a test of
 the built app fails if code of either is inside it.
 
 ## Tests

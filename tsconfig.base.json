@@ -21,6 +21,7 @@
       "@hk/platform/universal": ["./libs/platform/universal/src/index.ts"],
       "@hk/platform/config": ["./libs/platform/config/src/index.ts"],
       "@hk/platform/logger": ["./libs/platform/logger/src/index.ts"],
+      "@hk/platform/edge": ["./libs/platform/edge/src/index.ts"],
       "@hk/platform/errors": ["./libs/platform/errors/src/index.ts"],
       "@hk/platform/observability": [
         "./libs/platform/observability/src/index.ts"

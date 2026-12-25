@@ -14,7 +14,7 @@ import {
   SIGNER,
   TRUSTED_PROXY_HOPS,
 } from '../app/tokens';
-import { clientAddressOf } from '../limits/client-address';
+import { clientAddressOf } from '@hk/platform/edge';
 import type { RateLimits } from '../limits/rate-limits';
 import type { Admissions } from './admissions';
 import type { Forwarder } from './forwarder';
