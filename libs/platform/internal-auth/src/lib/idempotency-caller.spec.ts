@@ -17,8 +17,8 @@ import {
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4, ADR 0123).
  *
- * Written before the implementation, and merged while it did not exist:
- * each test that needs it is marked it.failing. They are the contract. If
+ * Written before the implementation, and merged while it did not exist
+ * (each that needed it was marked it.failing, PR 211). They are the contract. If
  * one looks wrong, stop and raise it. Do not edit it to make the code pass.
  *
  * The middleware tells idempotency who is asking when the request is in no
@@ -92,7 +92,7 @@ describe('the caller the middleware sets for idempotency (ADR 0123)', () => {
     await app?.close();
   });
 
-  it.failing('is the person, for a person token', async () => {
+  it('is the person, for a person token', async () => {
     expect(
       await callerWith(
         gateway.personToken({
@@ -106,7 +106,7 @@ describe('the caller the middleware sets for idempotency (ADR 0123)', () => {
     ).toEqual({ kind: 'person', id: USER });
   });
 
-  it.failing('is the staff member, for a staff token', async () => {
+  it('is the staff member, for a staff token', async () => {
     expect(
       await callerWith(
         adminGateway.staffToken({

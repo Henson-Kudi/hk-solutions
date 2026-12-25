@@ -13,6 +13,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import {
   IDEMPOTENCY_KEY_HEADER,
+  runWithIdempotencyCaller,
   type RequestFingerprint,
 } from '@hk/platform/idempotency';
 import type { PersonPrincipal, Principal } from './principal';
@@ -140,10 +141,18 @@ export const internalAuth = (options: InternalAuthOptions) => {
         } else if (principal.kind === 'person') {
           // A person in no business: no tenant context, so the database's
           // row-level security shows them no business's rows.
-          runWithLogContext({ userId: principal.userId }, () => next());
+          // Its Idempotency-Keys are the person's own (ADR 0123).
+          runWithIdempotencyCaller(
+            { kind: 'person', id: principal.userId },
+            () => runWithLogContext({ userId: principal.userId }, () => next()),
+          );
         } else if (principal.kind === 'staff') {
           // HK's staff, in no business: no tenant context either.
-          runWithLogContext({ staffId: principal.staffId }, () => next());
+          runWithIdempotencyCaller(
+            { kind: 'staff', id: principal.staffId },
+            () =>
+              runWithLogContext({ staffId: principal.staffId }, () => next()),
+          );
         } else {
           runWithLogContext({ callerService: principal.service }, () => next());
         }
