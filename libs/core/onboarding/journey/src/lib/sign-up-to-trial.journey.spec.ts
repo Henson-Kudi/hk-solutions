@@ -296,6 +296,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        staffInviteLink: (token) => `https://admin.example.com/join#${token}`,
         recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
         identifierChangeLink: (token) =>
           `https://app.example.com/identifier-change#${token}`,

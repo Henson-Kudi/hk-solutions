@@ -3,8 +3,8 @@
 What HK's own staff reach (ADR 0121). It is the merchant gateway's twin, built on the same
 `@hk/platform/edge`, but it sends everything to core, under `/v1/staff`, and nowhere else.
 
-**Not yet:** core's staff routes themselves (signing in, the people, the roles) come in PR 3 of
-ADR 0120. Until then core answers 404 to everything the admin gateway lets through.
+Core's staff routes behind it (signing in, joining, staff, invitations, roles) are listed in
+`CORE_STAFF_ROUTES` and ADR 0122.
 
 ## Two kinds of route (ADR 0121)
 

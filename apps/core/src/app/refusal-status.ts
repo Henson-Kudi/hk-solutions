@@ -27,6 +27,8 @@ import { catchError, throwError, type Observable } from 'rxjs';
  * - 503 and 502 "the PDF service could not make it": unreachable or slow
  *   (retry later), or it refused the page (ADR 0111). Their kind is
  *   invariant, which would answer 500 and hide the reason.
+ * - 503 "the invitation email could not go": a staff invitation is
+ *   withdrawn when its email certainly was not sent (ADR 0122).
  * - 503 "files cannot be stored or read now": core has no object store
  *   (ADR 0112).
  * - 413 and 415 "too large", "not a type taken here": an upload refused
@@ -42,6 +44,12 @@ export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
   [IDENTITY_ERRORS.CREDENTIALS_INVALID]: 401,
   // A staff session, or a staff invitation link, that is not live (ADR 0121).
   [STAFF_ERRORS.TOKEN_INVALID]: 401,
+  // A wrong staff email or password, said the same for both (ADR 0122).
+  [STAFF_ERRORS.CREDENTIALS_INVALID]: 401,
+  // Too many wrong staff passwords or codes: wait (ADR 0120).
+  [STAFF_ERRORS.LOCKED]: 429,
+  // A staff invitation whose email could not go, so it was withdrawn.
+  [STAFF_ERRORS.INVITE_NOT_SENT]: 503,
   [ENTITLEMENT_ERRORS.PRODUCT_NOT_ENABLED]: 402,
   [ENTITLEMENT_ERRORS.PRODUCT_READ_ONLY]: 402,
   [IDENTITY_ERRORS.OTP_RESEND_TOO_SOON]: 429,

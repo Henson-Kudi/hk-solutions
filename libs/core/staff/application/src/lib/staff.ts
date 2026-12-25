@@ -1,3 +1,5 @@
+import type { Messenger } from '@hk/core/comms/application';
+import { retryAdviceOf } from '@hk/core/comms/domain';
 import type {
   BackupCodeMaker,
   OtpCodec,
@@ -39,7 +41,12 @@ import {
   type StaffRole,
 } from '@hk/core/staff/domain';
 import type { PlatformPermission } from '@hk/contracts/permissions';
-import type { Clock, DomainError, Result } from '@hk/platform/universal';
+import type {
+  Clock,
+  DomainError,
+  Locale,
+  Result,
+} from '@hk/platform/universal';
 import type {
   PlatformTrail,
   StaffActor,
@@ -53,6 +60,7 @@ import type {
   StaffUnitOfWork,
   StoredStaffInvite,
 } from './ports';
+import { staffInviteMessage } from './staff-invite-message';
 
 /** The use cases of HK's staff accounts (ADR 0120). None runs offline. */
 export const STAFF_USE_CASES = {
@@ -100,7 +108,20 @@ export interface StaffOptions {
   newId: () => string;
   /** What the authenticator app shows above the code: "HK staff". */
   issuer: string;
+  /** Sends the email that carries an invitation (ADR 0122). */
+  messenger: Pick<Messenger, 'send'>;
+  /** The link an invitation's email carries, with its token. */
+  inviteLink: (token: string) => string;
+  /** The platform's name, as staff know it: "HK". */
+  appName: string;
 }
+
+/**
+ * What became of an invitation's email: `sent`, a provider took it;
+ * `unknown`, it timed out and may have gone out. Revoke the invitation and
+ * invite again if it does not arrive.
+ */
+export type StaffInviteDelivery = 'sent' | 'unknown';
 
 export interface StaffView {
   id: string;
@@ -147,13 +168,24 @@ export interface StaffService {
     token: string;
     expiresAt: string;
   }>;
-  /** Needs `platform:staff.manage`, and every permission of the role. */
+  /**
+   * Needs `platform:staff.manage`, and every permission of the role. The
+   * link goes by email to the person invited, and only there: the answer
+   * never holds it (ADR 0122). When the email certainly could not be sent,
+   * the invitation is revoked and STAFF_INVITE_NOT_SENT refuses.
+   */
   invite(input: {
     actor: StaffActor;
     email: unknown;
     name: unknown;
     roleId: string;
-  }): Promise<{ inviteId: string; token: string; expiresAt: string }>;
+    /** The email's language. English when left out. */
+    locale?: Locale;
+  }): Promise<{
+    inviteId: string;
+    expiresAt: string;
+    delivery: StaffInviteDelivery;
+  }>;
   revokeInvite(input: { actor: StaffActor; inviteId: string }): Promise<void>;
   listInvites(input: { actor: StaffActor }): Promise<StaffInviteView[]>;
   /**
@@ -409,7 +441,7 @@ export const createStaff = (options: StaffOptions): StaffService => {
     const email = unwrap(parseStaffEmail(input.email));
     const name = unwrap(parseStaffName(input.name));
     const at = now();
-    return unitOfWork.run(async () => {
+    const made = await unitOfWork.run(async () => {
       const { permissions } = await allowed(
         input.actor,
         STAFF_PERMISSIONS.manage,
@@ -438,12 +470,63 @@ export const createStaff = (options: StaffOptions): StaffService => {
         entityId: made.invite.id,
         details: { roleId: role.id },
       });
-      return {
-        inviteId: made.invite.id,
-        token: made.token,
-        expiresAt: made.invite.expiresAt,
-      };
+      return made;
     });
+    // After the invitation is stored, never inside its transaction: a slow
+    // provider holds no lock, and an email never goes out for an
+    // invitation that was not kept.
+    const delivery = await sendInvite(made.invite, made.token, input.locale);
+    if (delivery === 'not_sent') {
+      await unitOfWork.run(async () => {
+        const current = await invites.findById(made.invite.id);
+        if (
+          current &&
+          current.revokedAt === null &&
+          current.acceptedAt === null
+        ) {
+          await invites.save({ ...current, revokedAt: now().toISOString() });
+        }
+        await trail.record({
+          actorStaffId: input.actor.staffId,
+          action: 'update',
+          entityType: 'platform.staff_invite',
+          entityId: made.invite.id,
+          details: { revoked: 'not_sent' },
+        });
+      });
+      throw staffFailure(
+        STAFF_ERRORS.INVITE_NOT_SENT,
+        'The invitation email could not be sent, so the invitation was withdrawn. Try again later.',
+        'invariant',
+      );
+    }
+    return {
+      inviteId: made.invite.id,
+      expiresAt: made.invite.expiresAt,
+      delivery,
+    };
+  };
+
+  /** Sends an invitation's link to its email. Never throws. */
+  const sendInvite = async (
+    stored: StoredStaffInvite,
+    token: string,
+    locale: Locale | undefined,
+  ): Promise<StaffInviteDelivery | 'not_sent'> => {
+    try {
+      await options.messenger.send(
+        staffInviteMessage({
+          to: stored.email,
+          link: options.inviteLink(token),
+          locale: locale ?? 'en',
+          appName: options.appName,
+          hours: STAFF_RULES.inviteTtlHours,
+        }),
+      );
+      return 'sent';
+    } catch (error) {
+      return retryAdviceOf(error) === 'unknown' ? 'unknown' : 'not_sent';
+    }
   };
 
   const revokeInvite: StaffService['revokeInvite'] = (input) =>

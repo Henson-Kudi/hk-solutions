@@ -42,6 +42,11 @@ export const STAFF_ERRORS = {
   STAFF_NOT_FOUND: 'STAFF_NOT_FOUND',
   INVITE_NOT_FOUND: 'STAFF_INVITE_NOT_FOUND',
   /**
+   * The invitation's email could not be sent, for certain. The invitation
+   * is revoked, so the same email can be invited again at once.
+   */
+  INVITE_NOT_SENT: 'STAFF_INVITE_NOT_SENT',
+  /**
    * The change cannot be made: on oneself, on the last administrator, or
    * nothing would change. Details give the reason.
    */

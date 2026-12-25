@@ -1,4 +1,8 @@
 import {
+  createFakeEmailSender,
+  createMessenger,
+} from '@hk/core/comms/application';
+import {
   createTestBackupCodeMaker,
   createTestOtpCodec,
   createTestTokenCodec,
@@ -28,6 +32,8 @@ import {
 } from '@hk/platform/testing';
 import { isDomainError } from '@hk/platform/universal';
 import { pgSchema } from 'drizzle-orm/pg-core';
+
+const LINK = 'https://admin.example.test/join#';
 import { createPgStaffStore } from './pg-staff';
 import { STAFF_GLOBAL_TABLES, staffTables, type StaffTables } from './schema';
 
@@ -110,8 +116,10 @@ describeWithPostgres('HK staff on PostgreSQL', () => {
     let totp: ReturnType<typeof createTestTotpEngine>;
     let backupCodes: ReturnType<typeof createTestBackupCodeMaker>;
     let ids: number;
+    let email: ReturnType<typeof createFakeEmailSender>;
 
     beforeEach(() => {
+      email = createFakeEmailSender();
       now = new Date('2026-12-25T10:00:00.000Z');
       ids = 0;
       totp = createTestTotpEngine();
@@ -129,8 +137,21 @@ describeWithPostgres('HK staff on PostgreSQL', () => {
         newId: () =>
           `019400d0-0000-7000-8000-${(ids += 1).toString(16).padStart(12, '0')}`,
         issuer: 'HK staff',
+        messenger: createMessenger({ email }),
+        inviteLink: (token) => `${LINK}${token}`,
+        appName: 'HK',
       });
     });
+
+    /** The token of the last invitation emailed to `to`. */
+    const emailedToken = (to: string): string => {
+      const message = [...email.sent].reverse().find((sent) => sent.to === to);
+      const line = message?.text
+        .split('\n')
+        .find((text) => text.startsWith(LINK));
+      if (!line) throw new Error('No invitation emailed.');
+      return line.slice(LINK.length);
+    };
 
     const later = (seconds: number) => {
       now = new Date(now.getTime() + seconds * 1000);
@@ -174,15 +195,15 @@ describeWithPostgres('HK staff on PostgreSQL', () => {
       return { staffId, tokens, actor };
     };
     const invited = async (actor: StaffActor, roleId: string, n: number) => {
-      const email = `staff${n}@example.test`;
-      const { token } = await service.invite({
+      const address = `staff${n}@example.test`;
+      await service.invite({
         actor,
-        email,
+        email: address,
         name: `Staff Example ${n}`,
         roleId,
       });
-      const { staffId } = await join(token);
-      return { staffId, email };
+      const { staffId } = await join(emailedToken(address));
+      return { staffId, email: address };
     };
 
     it('starts the platform, signs in, refreshes and signs out', async () => {

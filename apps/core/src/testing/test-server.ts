@@ -60,6 +60,8 @@ export interface TestServer {
   impostor: TokenSigner;
   /** Where text messages end up: nothing leaves the machine. */
   sms: ReturnType<typeof createFakeSmsSender>;
+  /** Where emails end up: nothing leaves the machine. */
+  email: ReturnType<typeof createFakeEmailSender>;
   /** Stops the app and drops the schema. */
   stop(): Promise<void>;
 }
@@ -159,6 +161,7 @@ export const startTestServer = async (
 
   const memory = createMemoryLogger();
   const sms = createFakeSmsSender();
+  const email = createFakeEmailSender();
   const settings: CoreSettings = {
     databaseUrl: schema.appUrl,
     schema: schema.name,
@@ -194,7 +197,7 @@ export const startTestServer = async (
         ADMIN_GATEWAY_FORWARD_SCOPE,
       ],
     },
-    senders: { sms, email: createFakeEmailSender() },
+    senders: { sms, email },
     billingSettings: {
       priceMoveNoticeDays: 30,
       renewalLeadDays: 7,
@@ -245,6 +248,7 @@ export const startTestServer = async (
       privateJwk: impostorKeys.privateJwk,
     }),
     sms,
+    email,
     stop: async () => {
       await app.close();
       await schema.drop();

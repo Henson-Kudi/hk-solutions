@@ -1,5 +1,9 @@
 import { PLATFORM_PERMISSIONS } from '@hk/contracts/permissions';
 import {
+  createFakeEmailSender,
+  createMessenger,
+} from '@hk/core/comms/application';
+import {
   createTestBackupCodeMaker,
   createTestOtpCodec,
   createTestTokenCodec,
@@ -23,6 +27,7 @@ import { createStaff } from './staff';
  */
 const PASSWORD = 'Lantern42-quiet'; // gitleaks:allow (made up for the tests)
 const OTHER_PASSWORD = 'Copper58-window'; // gitleaks:allow (made up for the tests)
+const INVITE_LINK_BASE = 'https://admin.example.test/join';
 
 /** The value, or a failed test when there is none. */
 const present = <T>(value: T | null | undefined): T => {
@@ -39,6 +44,7 @@ const world = () => {
   const backupCodes = createTestBackupCodeMaker();
   let now = new Date('2026-12-24T10:00:00.000Z');
   let ids = 0;
+  const email = createFakeEmailSender();
   const service = createStaff({
     ...store,
     trail,
@@ -52,7 +58,21 @@ const world = () => {
     newId: () =>
       `019400b0-0000-7000-8000-${(ids += 1).toString(16).padStart(12, '0')}`,
     issuer: 'HK staff',
+    messenger: createMessenger({ email }),
+    inviteLink: (token) => `${INVITE_LINK_BASE}#${token}`,
+    appName: 'HK',
   });
+  /** The token of the last invitation emailed to `to`. */
+  const emailedToken = (to: string): string => {
+    const message = present(
+      [...email.sent].reverse().find((sent) => sent.to === to),
+    );
+    const prefix = `${INVITE_LINK_BASE}#`;
+    const link = present(
+      message.text.split('\n').find((line) => line.startsWith(prefix)),
+    );
+    return link.slice(prefix.length);
+  };
   const later = (seconds: number) => {
     now = new Date(now.getTime() + seconds * 1000);
   };
@@ -103,13 +123,13 @@ const world = () => {
     n: number,
   ): Promise<{ staffId: string; email: string }> => {
     const email = `staff${n}@example.test`;
-    const { token } = await service.invite({
+    await service.invite({
       actor,
       email,
       name: `Staff Example ${n}`,
       roleId,
     });
-    const { staffId } = await join(token);
+    const { staffId } = await join(emailedToken(email));
     return { staffId, email };
   };
   const actorOf = async (email: string, staffId: string) =>
@@ -119,6 +139,8 @@ const world = () => {
   return {
     store,
     trail,
+    email,
+    emailedToken,
     totp,
     tokens,
     backupCodes,
@@ -283,22 +305,132 @@ describe('taking an invitation', () => {
       inviteId: sent.inviteId,
     });
     expect(
-      await refusal(() => made.service.openInvite({ token: sent.token })),
+      await refusal(() =>
+        made.service.openInvite({
+          token: made.emailedToken('bea@example.test'),
+        }),
+      ),
     ).toMatchObject({
       code: STAFF_ERRORS.TOKEN_INVALID,
     });
-    const again = await made.service.invite({
+    await made.service.invite({
       actor: admin.actor,
       email: 'bea@example.test',
       name: 'Bea Example',
       roleId: present(role).id,
     });
+    const againToken = made.emailedToken('bea@example.test');
     made.later(72 * 60 * 60);
     expect(
-      await refusal(() => made.service.openInvite({ token: again.token })),
+      await refusal(() => made.service.openInvite({ token: againToken })),
     ).toMatchObject({
       code: STAFF_ERRORS.TOKEN_INVALID,
     });
+  });
+});
+
+describe('the email of an invitation (ADR 0122)', () => {
+  it('carries the link to the person invited, and the answer never does', async () => {
+    const made = world();
+    const admin = await made.firstAdmin();
+    const [role] = await made.service.listRoles({ actor: admin.actor });
+    const sent = await made.service.invite({
+      actor: admin.actor,
+      email: 'Bea@Example.test',
+      name: 'Bea Example',
+      roleId: present(role).id,
+    });
+    expect(Object.keys(sent).sort()).toEqual([
+      'delivery',
+      'expiresAt',
+      'inviteId',
+    ]);
+    expect(sent.delivery).toBe('sent');
+    expect(made.email.last()).toMatchObject({
+      to: 'bea@example.test',
+      subject: 'You are invited to join the HK team',
+      sensitive: true,
+    });
+    expect(present(made.email.last()).text).toContain('72 hours');
+    expect(
+      await made.service.openInvite({
+        token: made.emailedToken('bea@example.test'),
+      }),
+    ).toMatchObject({ email: 'bea@example.test' });
+  });
+
+  it('is written in French when asked', async () => {
+    const made = world();
+    const admin = await made.firstAdmin();
+    const [role] = await made.service.listRoles({ actor: admin.actor });
+    await made.service.invite({
+      actor: admin.actor,
+      email: 'bea@example.test',
+      name: 'Bea Example',
+      roleId: present(role).id,
+      locale: 'fr',
+    });
+    expect(present(made.email.last()).subject).toBe(
+      "Vous êtes invité à rejoindre l'équipe HK",
+    );
+  });
+
+  it('withdraws the invitation when the email certainly could not go, so it can be made again', async () => {
+    const made = world();
+    const admin = await made.firstAdmin();
+    const [role] = await made.service.listRoles({ actor: admin.actor });
+    const invite = () =>
+      made.service.invite({
+        actor: admin.actor,
+        email: 'bea@example.test',
+        name: 'Bea Example',
+        roleId: present(role).id,
+      });
+    made.email.failNext('rejected');
+    expect(await refusal(invite)).toMatchObject({
+      code: STAFF_ERRORS.INVITE_NOT_SENT,
+    });
+    expect(await made.service.listInvites({ actor: admin.actor })).toEqual([]);
+    expect(made.trail.events.at(-1)).toMatchObject({
+      actorStaffId: admin.staffId,
+      action: 'update',
+      entityType: 'platform.staff_invite',
+      details: { revoked: 'not_sent' },
+    });
+    expect((await invite()).delivery).toBe('sent');
+  });
+
+  it('keeps the invitation when the email may have gone', async () => {
+    const made = world();
+    const admin = await made.firstAdmin();
+    const [role] = await made.service.listRoles({ actor: admin.actor });
+    made.email.failNext('timeout');
+    const sent = await made.service.invite({
+      actor: admin.actor,
+      email: 'bea@example.test',
+      name: 'Bea Example',
+      roleId: present(role).id,
+    });
+    expect(sent.delivery).toBe('unknown');
+    expect(
+      (await made.service.listInvites({ actor: admin.actor })).map(
+        (open) => open.id,
+      ),
+    ).toEqual([sent.inviteId]);
+  });
+
+  it('is not sent for an invitation that was refused', async () => {
+    const made = world();
+    const admin = await made.firstAdmin();
+    await refusal(() =>
+      made.service.invite({
+        actor: admin.actor,
+        email: 'bea@example.test',
+        name: 'Bea Example',
+        roleId: '019400b0-0000-7000-8000-00000000ffff',
+      }),
+    );
+    expect(made.email.sent).toEqual([]);
   });
 });
 
