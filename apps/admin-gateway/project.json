@@ -1,0 +1,60 @@
+{
+  "name": "admin-gateway",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/admin-gateway/src",
+  "projectType": "application",
+  "tags": ["type:app", "app:admin-gateway"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "apps/admin-gateway/src/main.ts",
+        "outputPath": "dist/apps/admin-gateway",
+        "outputFileName": "main.js",
+        "tsConfig": "apps/admin-gateway/tsconfig.app.json",
+        "platform": "node",
+        "target": "node24",
+        "format": ["cjs"],
+        "bundle": true,
+        "thirdParty": false,
+        "generatePackageJson": true,
+        "skipTypeCheck": true,
+        "sourcemap": true,
+        "metafile": true,
+        "assets": [],
+        "esbuildOptions": {
+          "outExtension": {
+            ".js": ".js"
+          }
+        }
+      },
+      "inputs": ["production", "^production"],
+      "cache": true
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "node --enable-source-maps dist/apps/admin-gateway/main.js"
+      }
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "options": {
+        "env": {
+          "...": true,
+          "NODE_OPTIONS": "--experimental-vm-modules"
+        }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/jest.preset.js",
+        {
+          "externalDependencies": ["jest", "@nx/jest", "ts-jest"]
+        }
+      ]
+    }
+  }
+}

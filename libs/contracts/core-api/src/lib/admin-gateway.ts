@@ -57,3 +57,37 @@ export const authenticatedStaff = z.object({
   permissions: z.array(z.string()),
 });
 export type AuthenticatedStaff = z.infer<typeof authenticatedStaff>;
+
+/** Every route of HK's staff is under this, on core. */
+export const STAFF_PREFIX = '/staff';
+
+/**
+ * What a route of the admin gateway needs of whoever calls it (ADR 0121):
+ *
+ * - staff-public: no staff session: signing in, its second step,
+ *                 refreshing, joining. Forwarded with the admin gateway's
+ *                 own service token (ADMIN_GATEWAY_FORWARD_SCOPE), and the
+ *                 address counted against a stricter limit.
+ * - staff:        a staff session. The admin gateway asks core whose it is,
+ *                 and forwards a staff token.
+ */
+export const adminRouteKind = z.enum(['staff-public', 'staff']);
+export type AdminRouteKind = z.infer<typeof adminRouteKind>;
+
+/** A prefix of the admin gateway's routes, all to core, and what its routes need. */
+export interface AdminRoute {
+  prefix: string;
+  kind: AdminRouteKind;
+}
+
+/**
+ * The admin gateway's routes. The longest prefix wins, by whole segments:
+ * everything under /staff needs a staff session, except these.
+ */
+export const ADMIN_ROUTES: readonly AdminRoute[] = [
+  // Signing in, its second step, refreshing a session.
+  { prefix: `${STAFF_PREFIX}/auth`, kind: 'staff-public' },
+  // Opening an invitation, and joining with it.
+  { prefix: `${STAFF_PREFIX}/join`, kind: 'staff-public' },
+  { prefix: STAFF_PREFIX, kind: 'staff' },
+];

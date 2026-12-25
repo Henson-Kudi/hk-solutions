@@ -245,6 +245,11 @@ const appRules = [
     onlyDependOnLibsWithTags: ['scope:contracts', 'scope:platform'],
   },
   {
+    // HK's staff's own gateway (ADR 0121): as the gateway, never core.
+    sourceTag: 'app:admin-gateway',
+    onlyDependOnLibsWithTags: ['scope:contracts', 'scope:platform'],
+  },
+  {
     // The migrator only loads each service's migrations.
     sourceTag: 'app:migrator',
     onlyDependOnLibsWithTags: ['layer:infra-pg', 'scope:platform'],

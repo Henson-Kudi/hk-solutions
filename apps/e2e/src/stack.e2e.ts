@@ -224,6 +224,7 @@ describe('the Compose stack (plan row 3.11)', () => {
     ['core', PORTS.core],
     ['core-worker', PORTS.worker],
     ['gateway', PORTS.gateway],
+    ['admin-gateway', PORTS.adminGateway],
   ])('has %s ready', async (_name, port) => {
     const ready = await fetch(local(port, '/health/ready'));
     expect(ready.status).toBe(200);
@@ -1058,5 +1059,62 @@ describe('the Compose stack (plan row 3.11)', () => {
       'x-business-id': businessId,
     });
     expect(unknown.status).toBe(401);
+  });
+
+  it('lets HK’s first administrator through the admin gateway to core, and nobody else (ADR 0121)', async () => {
+    // The first administrator joins and signs in, as start-platform.js and
+    // the staff console will have them do. Made up for the tests.
+    const email = 'first-admin@example.test';
+    const password = 'Quarry41-violet'; // gitleaks:allow (made up for the tests)
+    const { token } = await core.staff.startPlatform({
+      email,
+      name: 'Ada Example',
+    });
+    const opened = await core.staff.openInvite({ token });
+    const joined = await core.staff.acceptInvite({
+      token,
+      password,
+      code: new TOTP({ secret: Secret.fromBase32(opened.secret) }).generate(),
+    });
+    const { signInToken } = await core.staff.signIn({ email, password });
+    const staffSession = await core.staff.completeSignIn({
+      signInToken,
+      code: joined.backupCodes[0] ?? '',
+    });
+
+    const toAdmin = (path: string, token?: string) =>
+      fetch(local(PORTS.adminGateway, path), {
+        headers:
+          token === undefined ? {} : { authorization: `Bearer ${token}` },
+      });
+
+    // Core has no staff route yet (ADR 0121, part 3): core's own 404 says
+    // that the stack's core took the admin gateway's question, signed with
+    // its key, and the staff token it was then sent.
+    const admitted = await toAdmin('/v1/staff/roles', staffSession.accessToken);
+    expect(admitted.status).toBe(404);
+    expect(await admitted.json()).not.toHaveProperty(
+      'code',
+      'ADMIN_GATEWAY_CORE_UNAVAILABLE',
+    );
+
+    // A merchant's session is no staff session, and a made-up token none.
+    for (const notStaff of [accessToken, 'hks_not-a-session']) {
+      const refused = await toAdmin('/v1/staff/roles', notStaff);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toMatchObject({
+        code: 'STAFF_TOKEN_INVALID',
+      });
+    }
+    expect((await toAdmin('/v1/staff/roles')).status).toBe(401);
+
+    // Each gateway has its own routes: neither answers for the other.
+    expect(
+      (await toAdmin('/v1/sales/invoices', staffSession.accessToken)).status,
+    ).toBe(404);
+    const viaMerchant = await through('/v1/staff/roles', {
+      authorization: `Bearer ${staffSession.accessToken}`,
+    });
+    expect(viaMerchant.status).toBe(404);
   });
 });
