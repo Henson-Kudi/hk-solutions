@@ -1,4 +1,7 @@
-import { AppError, unauthenticated } from '@hk/platform/errors';
+import { FORWARDING_ERRORS } from '@hk/platform/edge';
+import { AppError } from '@hk/platform/errors';
+
+export { accessTokenOf } from '@hk/platform/edge';
 
 /**
  * What a client says about its request, in headers (plan section 13.1):
@@ -21,35 +24,13 @@ export const GATEWAY_ERRORS = {
   CORE_UNAVAILABLE: 'GATEWAY_CORE_UNAVAILABLE',
   /** 503. The service the address belongs to is not deployed here. */
   SERVICE_NOT_DEPLOYED: 'GATEWAY_SERVICE_NOT_DEPLOYED',
-  /** 502. The service could not be reached, or broke off. */
-  UPSTREAM_UNREACHABLE: 'GATEWAY_UPSTREAM_UNREACHABLE',
-  /** 504. The service did not answer in time. */
-  UPSTREAM_TIMEOUT: 'GATEWAY_UPSTREAM_TIMEOUT',
+  /** 502 and 504: the service could not be reached, or did not answer in time. */
+  ...FORWARDING_ERRORS,
 } as const;
 
 type Headers = Readonly<Record<string, string | string[] | undefined>>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * The scheme in any case, as HTTP has it. The token is at most as long as
- * the contract with core allows, and has nothing in it but printable
- * characters: anything else is no session token, and is not sent to core.
- */
-const BEARER = /^Bearer ([\x21-\x7e]{1,512})$/i;
-
-/**
- * The access token of the request. Without one the answer is 401, and core
- * is not asked: there is nobody to ask about.
- */
-export const accessTokenOf = (headers: Headers): string => {
-  const sent = headers['authorization'];
-  const token = BEARER.exec(typeof sent === 'string' ? sent : '')?.[1];
-  if (token === undefined) {
-    throw unauthenticated();
-  }
-  return token;
-};
 
 const idIn = (headers: Headers, name: string): string | undefined => {
   if (headers[name] === undefined) {
