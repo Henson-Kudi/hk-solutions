@@ -1,20 +1,24 @@
 # @hk/platform/internal-auth
 
-How a service knows who is calling it: short-lived signed tokens, from the gateway for users and
-from one service to another.
+How a service knows who is calling it: short-lived signed tokens, from the gateway for users, from
+the admin gateway for HK's staff, and from one service to another.
 
 Changes here need Henson's line-by-line review.
 
-## The two tokens
+## The tokens
 
-|           | User token                                          | Service token                               |
-| --------- | --------------------------------------------------- | ------------------------------------------- |
-| Minted by | the gateway, after it checked the session           | the calling service                         |
-| Says      | this user, in this business, with these permissions | this service is calling, to do these things |
-| `aud`     | the one service it is for                           | the service being called                    |
-| Lives     | 60 seconds                                          | 60 seconds                                  |
+|           | User token                                          | Staff token (ADR 0121)                        | Service token                               |
+| --------- | --------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
+| Minted by | the gateway, after it checked the session           | the admin gateway, after it checked a session | the calling service                         |
+| Says      | this user, in this business, with these permissions | this member of HK's staff, with these rights  | this service is calling, to do these things |
+| `aud`     | the one service it is for                           | core                                          | the service being called                    |
+| Lives     | 60 seconds                                          | 60 seconds                                    | 60 seconds                                  |
 
-Both are signed with **ES256 only**. Each service has its own key pair; others hold its public key.
+A person token is the gateway's user token for a person in no business (ADR 0079). The gateway and
+the admin gateway are kept apart: neither may mint the other's tokens, and a verifier refuses to be
+set up so that one service could mint both.
+
+All are signed with **ES256 only**. Each service has its own key pair; others hold its public key.
 
 ## Receiving calls
 
@@ -53,6 +57,10 @@ sessions(@CurrentPrincipal() person: PersonPrincipal) {}
 @RequirePerson()
 @AllowSetupOnly() // also while they must set up a strong factor first (ADR 0095)
 signOut() {}
+
+@Post('staff/price-books')
+@RequireStaff('platform:billing.price_books') // HK's staff who hold it (ADR 0121)
+publish(@CurrentPrincipal() staff: StaffPrincipal) {}
 ```
 
 - **Deny by default.** A route that is not `@Public()` needs a valid token: 401 without one.
@@ -63,6 +71,9 @@ signOut() {}
   the request was confirmed with, for the action's own audit record (ADR 0096).
 - **A setup-only person reaches only `@AllowSetupOnly()` routes**: 403
   `IDENTITY_STRONG_FACTOR_REQUIRED` anywhere else. A new route is closed to them until it is marked.
+- **A staff token reaches only `@RequireStaff()` routes, and they take nothing else**: 403 either
+  way, even for a user holding a permission of the same name. HK's staff have no step-up yet: a
+  `@RequireStepUp(...)` route refuses them.
 - **403** when the token is valid but the caller is the wrong kind, or lacks a permission or scope.
 
 ## Making calls
@@ -90,6 +101,8 @@ A fresh token is signed for every call.
 | `aud` is another service                                   | A token for sales cannot be replayed against core.                         |
 | Expired, issued in the future, or valid for over 5 minutes | Short life is what replaces a revocation list.                             |
 | A user token not minted by the gateway                     | A service cannot make itself a user.                                       |
+| A staff token not minted by the admin gateway              | Neither the gateway nor a service can make itself HK's staff.              |
+| A staff token that names a business, a person or scopes    | It is one kind of token, never read as another.                            |
 | A scope the caller's manifest does not declare             | A service cannot widen its own access by writing a scope into its token.   |
 
 **The caller is always told the same thing: 401.** Which check failed is in the log

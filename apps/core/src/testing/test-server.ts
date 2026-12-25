@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { GATEWAY_FORWARD_SCOPE, GATEWAY_SCOPES } from '@hk/contracts/core-api';
+import {
+  ADMIN_GATEWAY_FORWARD_SCOPE,
+  ADMIN_GATEWAY_SCOPES,
+  GATEWAY_FORWARD_SCOPE,
+  GATEWAY_SCOPES,
+} from '@hk/contracts/core-api';
 import {
   createFakeEmailSender,
   createFakeSmsSender,
@@ -49,6 +54,8 @@ export interface TestServer {
   gateway: TokenSigner;
   /** Signs as another service core trusts, allowed the scope "probe:read". */
   sales: TokenSigner;
+  /** Signs as HK's staff's gateway (ADR 0121), whose key core trusts. */
+  adminGateway: TokenSigner;
   /** Signs as the gateway with a key core was never given. */
   impostor: TokenSigner;
   /** Where text messages end up: nothing leaves the machine. */
@@ -141,12 +148,14 @@ export const startTestServer = async (
     `grant select on ${schema.name}.__migrations to ${schema.name}_app`,
   );
 
-  const [gatewayKeys, salesKeys, impostorKeys, stepUpKeys] = await Promise.all([
-    generateEs256KeyPair('gateway-spec'),
-    generateEs256KeyPair('sales-spec'),
-    generateEs256KeyPair('gateway-spec'),
-    generateEs256KeyPair('step-up-spec'),
-  ]);
+  const [gatewayKeys, salesKeys, impostorKeys, stepUpKeys, adminKeys] =
+    await Promise.all([
+      generateEs256KeyPair('gateway-spec'),
+      generateEs256KeyPair('sales-spec'),
+      generateEs256KeyPair('gateway-spec'),
+      generateEs256KeyPair('step-up-spec'),
+      generateEs256KeyPair('admin-gateway-spec'),
+    ]);
 
   const memory = createMemoryLogger();
   const sms = createFakeSmsSender();
@@ -173,11 +182,17 @@ export const startTestServer = async (
     trustedIssuers: {
       gateway: [gatewayKeys.publicJwk],
       sales: [salesKeys.publicJwk],
+      'admin-gateway': [adminKeys.publicJwk],
     },
     serviceScopes: {
       // As core-parts lists them for the gateway.
       gateway: [...Object.values(GATEWAY_SCOPES), GATEWAY_FORWARD_SCOPE],
       sales: [PROBE_SCOPE],
+      // As core-parts lists them for the admin gateway (ADR 0121).
+      'admin-gateway': [
+        ...Object.values(ADMIN_GATEWAY_SCOPES),
+        ADMIN_GATEWAY_FORWARD_SCOPE,
+      ],
     },
     senders: { sms, email: createFakeEmailSender() },
     billingSettings: {
@@ -220,6 +235,10 @@ export const startTestServer = async (
     sales: createTokenSigner({
       issuer: 'sales',
       privateJwk: salesKeys.privateJwk,
+    }),
+    adminGateway: createTokenSigner({
+      issuer: 'admin-gateway',
+      privateJwk: adminKeys.privateJwk,
     }),
     impostor: createTokenSigner({
       issuer: 'gateway',

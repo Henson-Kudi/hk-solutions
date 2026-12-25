@@ -118,6 +118,16 @@ export interface PersonTokenInput {
   setupOnly: boolean;
 }
 
+/** A member of HK's staff, signed in to the admin gateway (ADR 0120, ADR 0121). */
+export interface StaffTokenInput {
+  /** The service the token is for: core. */
+  audience: string;
+  staffId: string;
+  sessionId: string;
+  /** What the staff member may do, as of now: "platform:prices:publish". */
+  permissions: readonly string[];
+}
+
 export interface ServiceTokenInput {
   /** The service being called. */
   audience: string;
@@ -138,6 +148,8 @@ export interface TokenSigner {
   userToken(input: UserTokenInput): Promise<string>;
   /** A token that says "this person, signed in with this session, in no business". Only the gateway mints these. */
   personToken(input: PersonTokenInput): Promise<string>;
+  /** A token that says "this member of HK's staff, in this session". Only the admin gateway mints these. */
+  staffToken(input: StaffTokenInput): Promise<string>;
   /** A token that says "this service is calling, to do these things". */
   serviceToken(input: ServiceTokenInput): Promise<string>;
 }
@@ -193,6 +205,12 @@ export const createTokenSigner = (options: TokenSignerOptions): TokenSigner => {
         sat: input.signedInAt,
         suo: input.setupOnly,
       }),
+    staffToken: (input) =>
+      sign(input.audience, input.staffId, {
+        token_use: 'staff',
+        sid: input.sessionId,
+        perms: [...input.permissions],
+      }),
     serviceToken: (input) =>
       sign(input.audience, issuer, {
         token_use: 'service',
@@ -210,8 +228,10 @@ export interface TokenVerifierOptions {
    * claims, and no others: the sales key cannot sign as the gateway.
    */
   trustedIssuers: Readonly<Record<string, readonly PublicJwk[]>>;
-  /** Services allowed to mint user tokens. Defaults to ["gateway"]. */
+  /** Services allowed to mint user and person tokens. Defaults to ["gateway"]. */
   userTokenIssuers?: readonly string[];
+  /** Services allowed to mint staff tokens (ADR 0121). Defaults to ["admin-gateway"]. */
+  staffTokenIssuers?: readonly string[];
   /** Which scopes each service may claim. Without it, a service token with any scope is refused. */
   scopes?: ServiceScopeRegistry;
   clock?: Clock;
@@ -242,6 +262,15 @@ export const createTokenVerifier = (
   const tolerance = options.clockToleranceSeconds ?? 5;
   const maxLifetime = options.maxLifetimeSeconds ?? 300;
   const userTokenIssuers = options.userTokenIssuers ?? ['gateway'];
+  const staffTokenIssuers = options.staffTokenIssuers ?? ['admin-gateway'];
+  // One service may not mint both: a gateway for businesses and the one
+  // for HK's staff are kept apart, so that one key gives nothing of the
+  // other (ADR 0121).
+  for (const issuer of staffTokenIssuers) {
+    if (userTokenIssuers.includes(issuer)) {
+      throw new Error(`"${issuer}" may not mint both user and staff tokens.`);
+    }
+  }
 
   // Import each key once. Keyed by issuer, then kid.
   const keys = new Map<string, Map<string, ReturnType<typeof importJWK>>>();
@@ -404,6 +433,37 @@ export const createTokenVerifier = (
         sessionId,
         signedInAt,
         setupOnly,
+        issuer,
+        tokenId,
+      });
+    }
+
+    if (payload['token_use'] === 'staff') {
+      if (!staffTokenIssuers.includes(issuer)) {
+        throw new TokenError('issuer-not-allowed');
+      }
+      const sessionId = payload['sid'];
+      const permissions = payload['perms'];
+      // A member of HK's staff is in no business, and is not a person of
+      // one: a token that names a business or a person's claims is refused.
+      if (
+        !isUuid(subject) ||
+        !isUuid(sessionId) ||
+        !isStringArray(permissions) ||
+        'tid' in payload ||
+        'bid' in payload ||
+        'brid' in payload ||
+        'sat' in payload ||
+        'suo' in payload ||
+        'scopes' in payload
+      ) {
+        throw new TokenError('claims');
+      }
+      return Object.freeze({
+        kind: 'staff',
+        staffId: subject,
+        sessionId,
+        permissions: Object.freeze([...permissions]),
         issuer,
         tokenId,
       });

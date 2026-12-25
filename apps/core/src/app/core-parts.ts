@@ -1,4 +1,7 @@
 import {
+  ADMIN_GATEWAY_FORWARD_SCOPE,
+  ADMIN_GATEWAY_SCOPES,
+  ADMIN_GATEWAY_SERVICE,
   GATEWAY_FORWARD_SCOPE,
   GATEWAY_SCOPES,
   GATEWAY_SERVICE,
@@ -163,6 +166,13 @@ export const settingsFrom = (
       ...Object.values(GATEWAY_SCOPES),
       // On the requests it forwards with no session (ADR 0079).
       GATEWAY_FORWARD_SCOPE,
+    ],
+    // HK's staff's own gateway (ADR 0121): its one question, and the
+    // requests it forwards with no staff session. Nothing of the merchant
+    // gateway's, and the merchant gateway nothing of these.
+    [ADMIN_GATEWAY_SERVICE]: [
+      ...Object.values(ADMIN_GATEWAY_SCOPES),
+      ADMIN_GATEWAY_FORWARD_SCOPE,
     ],
   },
   // Email over SMTP when it is set up (ADR 0083). SMS and WhatsApp wait

@@ -8,11 +8,13 @@ import { STATUS_OF_REFUSAL, withStatusOfRefusal } from './refusal-status';
  * answers 401 and 402 over HTTP is in gateway.integration.spec.ts.
  */
 describe('the status of a refusal over HTTP', () => {
-  it('is 401 for a session that is not live and for a wrong password, 402 for a product the business lacks, 429 for "wait", 503 and 502 for a PDF not made, 503 without files, 413 and 415 for an upload refused', () => {
+  it('is 401 for a session that is not live, a wrong password and a staff token that is not live, 402 for a product the business lacks, 429 for "wait", 503 and 502 for a PDF not made, 503 without files, 413 and 415 for an upload refused', () => {
     // Written out, so that a change to this table is a change to this test.
     expect(STATUS_OF_REFUSAL).toEqual({
       IDENTITY_SESSION_INVALID: 401,
       IDENTITY_CREDENTIALS_INVALID: 401,
+      // ADR 0121: a staff session or invitation link that is not live.
+      STAFF_TOKEN_INVALID: 401,
       PRODUCT_NOT_ENABLED: 402,
       PRODUCT_READ_ONLY: 402,
       IDENTITY_OTP_RESEND_TOO_SOON: 429,
