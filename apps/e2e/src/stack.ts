@@ -41,6 +41,7 @@ export const PORTS = {
   core: portOf('CORE', 3110),
   worker: portOf('WORKER', 3210),
   gateway: portOf('GATEWAY', 3310),
+  adminGateway: portOf('ADMIN_GATEWAY', 3410),
 } as const;
 
 const environment = (): NodeJS.ProcessEnv => ({
@@ -54,6 +55,7 @@ const environment = (): NodeJS.ProcessEnv => ({
   HK_CORE_PORT: String(PORTS.core),
   HK_WORKER_PORT: String(PORTS.worker),
   HK_GATEWAY_PORT: String(PORTS.gateway),
+  HK_ADMIN_GATEWAY_PORT: String(PORTS.adminGateway),
 });
 
 export interface Stack {

@@ -11,7 +11,7 @@
 # lines above. Each is built first, outside Docker (docs/adr/0063):
 #
 #   pnpm db:migrate        # creates the roles, then builds and runs apps/migrator
-#   pnpm stack:up          # all of it: the migrator, core, its worker and the gateway
+#   pnpm stack:up          # all of it: the migrator, core, its worker, the gateway and the admin gateway
 #   pnpm stack:down        # stops the apps and the rest; keeps the data
 #
 # Defaults work as they are. To change a port or password, copy .env.example to
@@ -239,9 +239,35 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
 
+  # HK's staff's own gateway (ADR 0121): /v1/staff and nothing else, to
+  # core only, signing with a key of its own that core trusts beside the
+  # gateway's. ADMIN_ALLOWED_NETWORKS is left unset here: every address.
+  admin-gateway:
+    profiles: [apps]
+    image: hk/admin-gateway:local
+    build:
+      context: ../../dist/apps/admin-gateway
+      dockerfile: ../../../deploy/docker/node-app.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      apps-redis:
+        condition: service_healthy
+    environment:
+      CORE_URL: http://core:3000
+      INTERNAL_AUTH_SIGNING_KEY: ${HK_ADMIN_GATEWAY_SIGNING_KEY:-}
+      REDIS_URL: redis://apps-redis:6379
+      TRUSTED_PROXY_HOPS: 0
+    ports:
+      - '127.0.0.1:${HK_ADMIN_GATEWAY_PORT:-3400}:3000'
+    healthcheck: *ready
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
   # The Redis of the apps above, and of nothing else. The tests use the one
   # below: a Redis client's name is the same in a test as in the stack
-  # (core-worker-outbox, gateway-limits), and a test that counts the
+  # (core-worker-outbox, gateway-limits, admin-gateway-limits), and a test that counts the
   # connections of its worker must not count the stack's. No port: only the
   # apps reach it.
   apps-redis:

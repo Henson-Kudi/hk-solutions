@@ -17,7 +17,7 @@ behind the architecture, and the reasons for them, are in [docs/adr](./docs/adr/
 pnpm install
 pnpm infra:up                          # Postgres on 127.0.0.1:54320, Redis on 127.0.0.1:63790
 pnpm db:migrate                        # create the roles and core's tables in that Postgres
-pnpm stack:up                          # the whole stack in Docker: core on :3100, worker :3200, gateway :3300
+pnpm stack:up                          # the whole stack in Docker: core on :3100, worker :3200, gateway :3300, admin gateway :3400
 pnpm stack:seed                        # the test price books (invented prices), so onboarding can choose products
 pnpm stack:down                        # stop the apps; --all stops everything, --volumes deletes the data
 pnpm nx run e2e:e2e                    # the end-to-end test, on a stack of its own

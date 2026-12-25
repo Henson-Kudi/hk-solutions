@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The whole local stack, in Docker (plan row 3.11): PostgreSQL, Redis, the
- * object store and Gotenberg, the migrator, then core, its worker and the
- * gateway.
+ * object store and Gotenberg, the migrator, then core, its worker, the
+ * gateway and the admin gateway.
  *
  *   pnpm stack:up                 builds the apps, then starts everything
  *   pnpm stack:down               stops the apps; PostgreSQL, Redis, the
@@ -14,8 +14,8 @@
  * the tests can run at once.
  *
  * The apps' secrets are written once to deploy/compose/.env.local, which is
- * gitignored: the gateway's signing key, its public half for core, and the
- * key of the one-time codes. They are kept, so that a restart signs nobody
+ * gitignored: the signing keys of the gateway and of the admin gateway,
+ * their public halves for core, and the key of the one-time codes. They are kept, so that a restart signs nobody
  * out. Delete the file to have new ones made.
  *
  * Options, for the end-to-end test: --project <name> runs a separate stack;
@@ -34,13 +34,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const COMPOSE = join(ROOT, 'deploy/compose/docker-compose.yml');
 const OVERRIDES = join(ROOT, 'deploy/compose/.env');
-const APPS = ['migrator', 'core', 'core-worker', 'gateway'];
+const APPS = ['migrator', 'core', 'core-worker', 'gateway', 'admin-gateway'];
 const INFRA = ['postgres', 'redis', 'objectstore', 'gotenberg', 'mailpit'];
 /** What stack:down stops by default: the apps, and their own Redis. */
 const STACK_APPS = [
   'core',
   'core-worker',
   'gateway',
+  'admin-gateway',
   'migrator',
   'bootstrap',
   'apps-redis',
@@ -109,6 +110,54 @@ const totpKeyLine = () =>
 const fingerprintKeyLine = () =>
   `HK_REQUEST_FINGERPRINT_KEY=${literal(randomBytes(32).toString('base64'))}`;
 
+/** A P-256 key pair as JWKs, for a gateway to sign with and core to trust. */
+const signingPair = (name) => {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  });
+  const use = {
+    kid: `${name}-local-${randomUUID()}`,
+    alg: 'ES256',
+    use: 'sig',
+  };
+  return {
+    signing: { ...privateKey.export({ format: 'jwk' }), ...use },
+    trusted: { ...publicKey.export({ format: 'jwk' }), ...use },
+  };
+};
+
+/** A value written with literal(), read back. */
+const unliteral = (value) => value.replace(/^'(.*)'$/s, '$1');
+
+/**
+ * The admin gateway's key (ADR 0121), for a file made before it: its
+ * private half on a line of its own, its public half added to what core
+ * trusts. The gateway's own key stays, so nobody is signed out.
+ */
+const addAdminGatewayKey = (text) => {
+  if (/^HK_ADMIN_GATEWAY_SIGNING_KEY=/m.test(text)) return text;
+  const line = /^HK_CORE_TRUSTED_KEYS=(.*)$/m.exec(text);
+  if (line === null) {
+    console.error(
+      `stack: ${envFile} has no HK_CORE_TRUSTED_KEYS. Delete it to have new keys made.`,
+    );
+    process.exit(1);
+  }
+  const trusted = JSON.parse(unliteral(line[1]));
+  const admin = signingPair('admin-gateway');
+  trusted['admin-gateway'] = [admin.trusted];
+  return text
+    .replace(
+      line[0],
+      () => `HK_CORE_TRUSTED_KEYS=${literal(JSON.stringify(trusted))}`,
+    )
+    .replace(
+      /\n?$/,
+      () =>
+        `\nHK_ADMIN_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(admin.signing))}\n`,
+    );
+};
+
 /** Secrets added after the first file was written, with how each is made. */
 const LATER_SECRETS = [
   { name: 'HK_CORE_STEP_UP_KEY', what: 'the step-up key', line: stepUpKeyLine },
@@ -129,6 +178,12 @@ const ensureSecrets = () => {
     // A file made before a secret was added gets the new one, and keeps
     // everything it has: nobody is signed out.
     let text = readFileSync(envFile, 'utf8');
+    const withAdmin = addAdminGatewayKey(text);
+    if (withAdmin !== text) {
+      text = withAdmin;
+      writeFileSync(envFile, text, { mode: 0o600 });
+      console.log(`stack: the admin gateway's key added to ${envFile}`);
+    }
     for (const secret of LATER_SECRETS) {
       if (new RegExp(`^${secret.name}=`, 'm').test(text)) continue;
       text = `${text.endsWith('\n') ? text : `${text}\n`}${secret.line()}\n`;
@@ -137,24 +192,19 @@ const ensureSecrets = () => {
     }
     return;
   }
-  const { privateKey, publicKey } = generateKeyPairSync('ec', {
-    namedCurve: 'prime256v1',
-  });
-  const use = {
-    kid: `gateway-local-${randomUUID()}`,
-    alg: 'ES256',
-    use: 'sig',
-  };
-  const signing = { ...privateKey.export({ format: 'jwk' }), ...use };
+  const gateway = signingPair('gateway');
+  const admin = signingPair('admin-gateway');
   const trusted = {
-    gateway: [{ ...publicKey.export({ format: 'jwk' }), ...use }],
+    gateway: [gateway.trusted],
+    'admin-gateway': [admin.trusted],
   };
   writeFileSync(
     envFile,
     [
       '# Written by pnpm stack:up for this machine only. Never commit it.',
       '# Delete it to have new keys made: everyone is then signed out.',
-      `HK_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(signing))}`,
+      `HK_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(gateway.signing))}`,
+      `HK_ADMIN_GATEWAY_SIGNING_KEY=${literal(JSON.stringify(admin.signing))}`,
       `HK_CORE_TRUSTED_KEYS=${literal(JSON.stringify(trusted))}`,
       `HK_OTP_SECRET=${literal(randomBytes(32).toString('base64'))}`,
       ...LATER_SECRETS.map((secret) => secret.line()),
@@ -211,10 +261,11 @@ if (command === 'up') {
       'core',
       'core-worker',
       'gateway',
+      'admin-gateway',
     ]),
   );
   console.log(
-    `stack: ready. The gateway is on http://127.0.0.1:${process.env.HK_GATEWAY_PORT ?? '3300'}`,
+    `stack: ready. The gateway is on http://127.0.0.1:${process.env.HK_GATEWAY_PORT ?? '3300'}, the admin gateway on http://127.0.0.1:${process.env.HK_ADMIN_GATEWAY_PORT ?? '3400'}`,
   );
 } else if (options.all) {
   run('docker', compose(['down', ...(options.volumes ? ['-v'] : [])]));

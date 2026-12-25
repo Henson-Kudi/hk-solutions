@@ -4,13 +4,25 @@
   "sourceRoot": "apps/e2e/src",
   "projectType": "application",
   "tags": ["type:e2e", "scope:core"],
-  "implicitDependencies": ["migrator", "core", "core-worker", "gateway"],
+  "implicitDependencies": [
+    "migrator",
+    "core",
+    "core-worker",
+    "gateway",
+    "admin-gateway"
+  ],
   "targets": {
     "e2e": {
       "executor": "nx:run-commands",
       "dependsOn": [
         {
-          "projects": ["migrator", "core", "core-worker", "gateway"],
+          "projects": [
+            "migrator",
+            "core",
+            "core-worker",
+            "gateway",
+            "admin-gateway"
+          ],
           "target": "build"
         }
       ],
