@@ -13,6 +13,7 @@ import {
 } from '@hk/platform/universal';
 import { and, eq, lte } from 'drizzle-orm';
 import type { RequestFingerprint } from './request-fingerprint';
+import { currentIdempotencyCaller } from './caller-context';
 import {
   index,
   integer,
@@ -259,10 +260,15 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     }
 
     const key = call.key;
+    // A business's keys are the business's; outside one, the caller's
+    // (ADR 0123); before sign-in, "public".
     const tenant = getTenantContext();
+    const caller = currentIdempotencyCaller();
     const scope = tenant
       ? `${tenant.tenantId}:${tenant.businessId}`
-      : PUBLIC_SCOPE;
+      : caller
+        ? `${caller.kind}:${caller.id}`
+        : PUBLIC_SCOPE;
     const requestHash = options.fingerprint(call.operation, call.request);
     const leaseToken = nextId();
     const thisKey = and(eq(table.scope, scope), eq(table.key, key));

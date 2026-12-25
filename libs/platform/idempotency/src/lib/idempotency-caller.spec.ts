@@ -32,8 +32,8 @@ import {
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4, ADR 0123).
  *
- * Written before the implementation, and merged while it did not exist:
- * each test that needs it is marked it.failing. They are the contract. If
+ * Written before the implementation, and merged while it did not exist
+ * (each that needed it was marked it.failing, PR 211). They are the contract. If
  * one looks wrong, stop and raise it. Do not edit it to make the code pass.
  *
  * Outside a business, an Idempotency-Key is the caller's: two people, or a
@@ -68,7 +68,7 @@ const STAFF: IdempotencyCaller = { kind: 'staff', id: SAME_ID };
 const BUSINESS: TenantContext = { tenantId: nextId(), businessId: nextId() };
 
 describe('the caller of a request (ADR 0123)', () => {
-  it.failing('is known inside runWithIdempotencyCaller', () => {
+  it('is known inside runWithIdempotencyCaller', () => {
     expect(
       runWithIdempotencyCaller(ADA, () => currentIdempotencyCaller()),
     ).toEqual(ADA);
@@ -151,40 +151,31 @@ describeWithPostgres('idempotency keys outside a business (ADR 0123)', () => {
     await schema.truncate('idempotency_keys', 'effects');
   });
 
-  it.failing(
-    'runs the handler for each of two people who send the same key and request',
-    async () => {
-      const ada = as(ADA, 'for Ada');
-      const bea = as(BEA, 'for Bea');
-      expect((await ada.run()).replayed).toBe(false);
-      const forBea = await bea.run();
-      expect(forBea.replayed).toBe(false);
-      expect(forBea.response.body).toEqual({ note: 'for Bea' });
-      expect(bea.state.runs).toBe(1);
-      expect(await effects()).toEqual(['for Ada', 'for Bea']);
-    },
-  );
+  it('runs the handler for each of two people who send the same key and request', async () => {
+    const ada = as(ADA, 'for Ada');
+    const bea = as(BEA, 'for Bea');
+    expect((await ada.run()).replayed).toBe(false);
+    const forBea = await bea.run();
+    expect(forBea.replayed).toBe(false);
+    expect(forBea.response.body).toEqual({ note: 'for Bea' });
+    expect(bea.state.runs).toBe(1);
+    expect(await effects()).toEqual(['for Ada', 'for Bea']);
+  });
 
-  it.failing(
-    'keeps a person and a member of staff apart, even with the same id',
-    async () => {
-      await as(PERSON, 'person').run();
-      const staff = as(STAFF, 'staff');
-      expect((await staff.run()).replayed).toBe(false);
-      expect(staff.state.runs).toBe(1);
-    },
-  );
+  it('keeps a person and a member of staff apart, even with the same id', async () => {
+    await as(PERSON, 'person').run();
+    const staff = as(STAFF, 'staff');
+    expect((await staff.run()).replayed).toBe(false);
+    expect(staff.state.runs).toBe(1);
+  });
 
-  it.failing(
-    'keeps a person’s key apart from the same key sent before sign-in',
-    async () => {
-      const before = handlerFor('before sign-in');
-      await idempotency.execute(call, before.handler);
-      const ada = as(ADA, 'for Ada');
-      expect((await ada.run()).replayed).toBe(false);
-      expect(ada.state.runs).toBe(1);
-    },
-  );
+  it('keeps a person’s key apart from the same key sent before sign-in', async () => {
+    const before = handlerFor('before sign-in');
+    await idempotency.execute(call, before.handler);
+    const ada = as(ADA, 'for Ada');
+    expect((await ada.run()).replayed).toBe(false);
+    expect(ada.state.runs).toBe(1);
+  });
 
   it('answers the same person again from the store', async () => {
     await as(ADA, 'first').run();

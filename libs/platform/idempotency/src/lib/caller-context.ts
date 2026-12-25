@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 /**
  * Who sends a request that is in no business (ADR 0123): a person on
  * their own account (`/me`), or a member of HK's staff. Outside a
@@ -14,21 +16,14 @@ export interface IdempotencyCaller {
   readonly id: string;
 }
 
-/**
- * Runs `action` with `caller` as the caller of every idempotent call in it.
- *
- * NOT BUILT YET: the failure-path tests come first (a money path, plan row
- * 1.4). This runs `action` and stores nothing, so the tests marked
- * it.failing fail until the code PR.
- */
+const storage = new AsyncLocalStorage<IdempotencyCaller>();
+
+/** Runs `action` with `caller` as the caller of every idempotent call in it. */
 export const runWithIdempotencyCaller = <T>(
   caller: IdempotencyCaller,
   action: () => T,
-): T => {
-  void caller;
-  return action();
-};
+): T => storage.run({ kind: caller.kind, id: caller.id }, action);
 
-/** The caller of the request being handled, or undefined. NOT BUILT YET. */
+/** The caller of the request being handled, or undefined. */
 export const currentIdempotencyCaller = (): IdempotencyCaller | undefined =>
-  undefined;
+  storage.getStore();
