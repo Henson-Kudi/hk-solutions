@@ -568,6 +568,157 @@ describe('internal tokens', () => {
     });
   });
 
+  describe('staff tokens (ADR 0121)', () => {
+    const STAFF = nextId();
+    const STAFF_SESSION = nextId();
+    let adminGateway: Keys;
+
+    beforeAll(async () => {
+      adminGateway = await generateEs256KeyPair('admin-gateway-2026-12');
+    });
+
+    /** Core, trusting the admin gateway's key as well. */
+    const staffVerifier = () =>
+      verifier({
+        trustedIssuers: {
+          gateway: [gateway.publicJwk],
+          sales: [sales.publicJwk],
+          'admin-gateway': [adminGateway.publicJwk],
+        },
+      });
+
+    const staffToken = (audience = 'core') =>
+      signer('admin-gateway', adminGateway).staffToken({
+        audience,
+        staffId: STAFF,
+        sessionId: STAFF_SESSION,
+        permissions: ['platform:prices:publish'],
+      });
+
+    /** A staff token's claims: what the admin gateway signs. */
+    const asStaff = {
+      iss: 'admin-gateway',
+      sub: STAFF,
+      token_use: 'staff',
+      tid: undefined,
+      bid: undefined,
+      sid: STAFF_SESSION,
+      perms: ['platform:prices:publish'],
+    };
+
+    it('verifies a staff token into a staff principal, in no business', async () => {
+      const principal = await staffVerifier().verify(await staffToken());
+      expect(principal).toEqual({
+        kind: 'staff',
+        staffId: STAFF,
+        sessionId: STAFF_SESSION,
+        permissions: ['platform:prices:publish'],
+        issuer: 'admin-gateway',
+        tokenId: expect.any(String),
+      });
+      expect(Object.isFrozen(principal)).toBe(true);
+      expect(
+        Object.isFrozen((principal as { permissions: unknown }).permissions),
+      ).toBe(true);
+    });
+
+    it('refuses one the merchant gateway signed, with its own key', async () => {
+      expect(
+        await rejection(
+          staffVerifier().verify(
+            await forge(gateway, { ...asStaff, iss: 'gateway' }),
+          ),
+        ),
+      ).toBe('issuer-not-allowed');
+    });
+
+    it('refuses one a service signed', async () => {
+      expect(
+        await rejection(
+          staffVerifier().verify(
+            await forge(sales, { ...asStaff, iss: 'sales' }),
+          ),
+        ),
+      ).toBe('issuer-not-allowed');
+    });
+
+    it('lets the admin gateway mint no user token and no person token', async () => {
+      const admin = signer('admin-gateway', adminGateway);
+      expect(
+        await rejection(
+          staffVerifier().verify(
+            await admin.userToken({
+              audience: 'core',
+              userId: USER,
+              tenantId: TENANT,
+              businessId: BUSINESS,
+              sessionId: SESSION,
+              permissions: [],
+            }),
+          ),
+        ),
+      ).toBe('issuer-not-allowed');
+      expect(
+        await rejection(
+          staffVerifier().verify(
+            await admin.personToken({
+              audience: 'core',
+              userId: USER,
+              sessionId: SESSION,
+              signedInAt: SIGNED_IN,
+              setupOnly: false,
+            }),
+          ),
+        ),
+      ).toBe('issuer-not-allowed');
+    });
+
+    it('refuses one addressed to another service', async () => {
+      expect(
+        await rejection(staffVerifier().verify(await staffToken('sales'))),
+      ).toBe('audience');
+    });
+
+    it('is the forged claims of a staff token that are refused, not only the signer', async () => {
+      expect(
+        await staffVerifier().verify(await forge(adminGateway, asStaff)),
+      ).toMatchObject({ kind: 'staff', staffId: STAFF });
+    });
+
+    it.each([
+      ['a subject that is not a UUID', { sub: 'ada' }],
+      ['a session that is not a UUID', { sid: 'session-1' }],
+      ['no session', { sid: undefined }],
+      ['no permissions', { perms: undefined }],
+      ['permissions that are not a list of text', { perms: 'platform:all' }],
+      ['a business', { bid: BUSINESS }],
+      ['a tenant', { tid: TENANT }],
+      ['a branch', { brid: BRANCH }],
+      ['a sign-in time, as a person token has', { sat: SIGNED_IN }],
+      ['a setup-only flag, as a person token has', { suo: false }],
+      ['scopes, as a service token has', { scopes: ['staff:read'] }],
+    ])('refuses a staff token with %s', async (_label, claims) => {
+      expect(
+        await rejection(
+          staffVerifier().verify(
+            await forge(adminGateway, { ...asStaff, ...claims }),
+          ),
+        ),
+      ).toBe('claims');
+    });
+
+    it('refuses to let one service mint both user and staff tokens', () => {
+      expect(() => verifier({ staffTokenIssuers: ['gateway'] })).toThrow(
+        '"gateway" may not mint both user and staff tokens.',
+      );
+      expect(() =>
+        verifier({
+          userTokenIssuers: ['gateway', 'admin-gateway'],
+        }),
+      ).toThrow('"admin-gateway" may not mint both user and staff tokens.');
+    });
+  });
+
   describe('what the caller is told', () => {
     it('is always the same 401, whatever the reason', async () => {
       const errors = await Promise.all(

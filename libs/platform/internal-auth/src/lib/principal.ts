@@ -8,9 +8,14 @@
  *          sessions, the list of their businesses (ADR 0079). The gateway
  *          checked their session and minted the token. Accepted only by a
  *          route marked @RequirePerson().
+ * staff    A member of HK's staff, signed in to the admin gateway, acting in
+ *          no business (ADR 0121). The admin gateway checked their staff
+ *          session and minted the token. Accepted only by a route marked
+ *          @RequireStaff(), and such a route accepts nothing else.
  * service  Another service calling on its own behalf.
  */
-export type Principal = UserPrincipal | PersonPrincipal | ServicePrincipal;
+export type Principal =
+  UserPrincipal | PersonPrincipal | StaffPrincipal | ServicePrincipal;
 
 export interface UserPrincipal {
   readonly kind: 'user';
@@ -44,6 +49,19 @@ export interface PersonPrincipal {
    * @AllowSetupOnly().
    */
   readonly setupOnly: boolean;
+  /** The service that minted the token. */
+  readonly issuer: string;
+  /** The token's unique id (jti), for audit and log correlation. */
+  readonly tokenId: string;
+}
+
+export interface StaffPrincipal {
+  readonly kind: 'staff';
+  readonly staffId: string;
+  /** The staff session the request was made in. */
+  readonly sessionId: string;
+  /** What they may do, as of now: "platform:prices:publish". */
+  readonly permissions: readonly string[];
   /** The service that minted the token. */
   readonly issuer: string;
   /** The token's unique id (jti), for audit and log correlation. */

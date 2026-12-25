@@ -25,6 +25,7 @@ import {
   RequirePermission,
   RequirePerson,
   RequireScope,
+  RequireStaff,
   internalAuth,
 } from './nest';
 import { createServiceScopeRegistry, type Principal } from './principal';
@@ -43,6 +44,8 @@ const BUSINESS = nextId();
 const BRANCH = nextId();
 const SESSION = nextId();
 const SIGNED_IN = '2026-12-10T09:00:00.000Z';
+const STAFF = nextId();
+const STAFF_SESSION = nextId();
 
 @Controller('things')
 class ThingsController {
@@ -93,6 +96,40 @@ class ThingsController {
   }
 }
 
+/** Routes for HK's staff (ADR 0121): one per handler, and one controller-wide. */
+@Controller('platform')
+class PlatformController {
+  constructor(@Inject(LOGGER) private readonly logger: Logger) {}
+
+  @Get('whoami')
+  @RequireStaff()
+  whoami(@CurrentPrincipal() principal: Principal) {
+    this.logger.info('staff whoami handled');
+    return { principal, tenant: getTenantContext() ?? null };
+  }
+
+  @Post('prices')
+  @RequireStaff('platform:prices:publish')
+  publish() {
+    return { published: true };
+  }
+
+  @Post('grants')
+  @RequireStaff('platform:prices:publish', 'platform:grants:give')
+  grant() {
+    return { granted: true };
+  }
+}
+
+@Controller('staff-only')
+@RequireStaff()
+class StaffOnlyController {
+  @Get()
+  list() {
+    return { listed: true };
+  }
+}
+
 @Controller('status')
 @Public()
 class StatusController {
@@ -107,6 +144,7 @@ describe('internal auth over HTTP', () => {
   let memory: MemoryLogger;
   let gateway: TokenSigner;
   let sales: TokenSigner;
+  let adminGateway: TokenSigner;
 
   const http = () => request(app.getHttpServer());
 
@@ -133,12 +171,28 @@ describe('internal auth over HTTP', () => {
       setupOnly,
     });
 
+  const staffToken = (
+    permissions: string[] = ['platform:prices:publish'],
+    signer: () => TokenSigner = () => adminGateway,
+  ) =>
+    signer().staffToken({
+      audience: 'core',
+      staffId: STAFF,
+      sessionId: STAFF_SESSION,
+      permissions,
+    });
+
   const bearer = async (token: Promise<string> | string) =>
     `Bearer ${await token}`;
 
   beforeAll(async () => {
     const gatewayKeys = await generateEs256KeyPair('gateway-1');
     const salesKeys = await generateEs256KeyPair('sales-1');
+    const adminKeys = await generateEs256KeyPair('admin-gateway-1');
+    adminGateway = createTokenSigner({
+      issuer: 'admin-gateway',
+      privateJwk: adminKeys.privateJwk,
+    });
     gateway = createTokenSigner({
       issuer: 'gateway',
       privateJwk: gatewayKeys.privateJwk,
@@ -152,6 +206,7 @@ describe('internal auth over HTTP', () => {
       trustedIssuers: {
         gateway: [gatewayKeys.publicJwk],
         sales: [salesKeys.publicJwk],
+        'admin-gateway': [adminKeys.publicJwk],
       },
       scopes: createServiceScopeRegistry({
         sales: ['contacts:read', 'items:read'],
@@ -161,7 +216,12 @@ describe('internal auth over HTTP', () => {
     memory = createMemoryLogger();
     const moduleRef = await Test.createTestingModule({
       imports: [LoggerModule.register(memory.logger)],
-      controllers: [ThingsController, StatusController],
+      controllers: [
+        ThingsController,
+        PlatformController,
+        StaffOnlyController,
+        StatusController,
+      ],
       providers: [{ provide: APP_GUARD, useClass: InternalAuthGuard }],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
@@ -510,6 +570,117 @@ describe('internal auth over HTTP', () => {
         .expect(200);
       expect(response.body).toMatchObject({
         principal: { kind: 'person', userId: USER },
+        tenant: null,
+      });
+    });
+  });
+
+  describe('@RequireStaff() (ADR 0121)', () => {
+    it('lets a member of staff through, with no tenant context, and puts them on the log', async () => {
+      const response = await http()
+        .get('/platform/whoami')
+        .set('Authorization', await bearer(staffToken()))
+        .expect(200);
+      expect(response.body).toEqual({
+        principal: {
+          kind: 'staff',
+          staffId: STAFF,
+          sessionId: STAFF_SESSION,
+          permissions: ['platform:prices:publish'],
+          issuer: 'admin-gateway',
+          tokenId: expect.any(String),
+        },
+        tenant: null,
+      });
+      expect(
+        memory.entries.find(
+          (entry) => entry.message === 'staff whoami handled',
+        ),
+      ).toMatchObject({ staffId: STAFF });
+    });
+
+    it('needs every permission listed', async () => {
+      await http()
+        .post('/platform/prices')
+        .set('Authorization', await bearer(staffToken()))
+        .expect(201);
+      await http()
+        .post('/platform/prices')
+        .set('Authorization', await bearer(staffToken([])))
+        .expect(403);
+      await http()
+        .post('/platform/grants')
+        .set('Authorization', await bearer(staffToken()))
+        .expect(403);
+      await http()
+        .post('/platform/grants')
+        .set(
+          'Authorization',
+          await bearer(
+            staffToken(['platform:prices:publish', 'platform:grants:give']),
+          ),
+        )
+        .expect(201);
+    });
+
+    it('answers 403 to a user, a person and a service, on a handler and a controller', async () => {
+      const others = [
+        // A user holding a permission of the same name changes nothing.
+        userToken(['platform:prices:publish']),
+        personToken(),
+        sales.serviceToken({ audience: 'core', scopes: ['contacts:read'] }),
+      ];
+      for (const token of others) {
+        for (const [method, path] of [
+          ['get', '/platform/whoami'],
+          ['post', '/platform/prices'],
+          ['get', '/staff-only'],
+        ] as const) {
+          await http()
+            [method](path)
+            .set('Authorization', await bearer(token))
+            .expect(403);
+        }
+      }
+    });
+
+    it('answers 401 to a staff token the merchant gateway signed', async () => {
+      await http()
+        .get('/platform/whoami')
+        .set('Authorization', await bearer(staffToken([], () => gateway)))
+        .expect(401);
+    });
+
+    it('still answers 401 without a token', async () => {
+      await http().get('/platform/whoami').expect(401);
+    });
+  });
+
+  describe('a staff token anywhere else (ADR 0121)', () => {
+    it.each([
+      ['a route that asks nothing more of a user', 'get', '/things/whoami'],
+      ['a route that needs a permission', 'post', '/things/issue'],
+      ['a route for services', 'get', '/things/contacts'],
+      ['a route for persons', 'get', '/things/me'],
+      ['a route a setup-only person may use', 'get', '/things/setup'],
+    ] as const)('is refused with 403 on %s', async (_label, method, path) => {
+      await http()
+        [method](path)
+        .set(
+          'Authorization',
+          // Even holding every permission the route names.
+          await bearer(staffToken(['invoices:issue', 'invoices:void'])),
+        )
+        .expect(403);
+    });
+
+    it('is only identified on a public route', async () => {
+      const response = await http()
+        .get('/things/open')
+        .set('Authorization', await bearer(staffToken()))
+        .expect(200);
+      expect(response.body).toMatchObject({
+        principal: { kind: 'staff', staffId: STAFF },
         tenant: null,
       });
     });

@@ -141,6 +141,9 @@ export const internalAuth = (options: InternalAuthOptions) => {
           // A person in no business: no tenant context, so the database's
           // row-level security shows them no business's rows.
           runWithLogContext({ userId: principal.userId }, () => next());
+        } else if (principal.kind === 'staff') {
+          // HK's staff, in no business: no tenant context either.
+          runWithLogContext({ staffId: principal.staffId }, () => next());
         } else {
           runWithLogContext({ callerService: principal.service }, () => next());
         }
@@ -165,6 +168,7 @@ export const REQUIRED_PERMISSIONS_METADATA = 'hk:required-permissions';
 export const REQUIRED_PERSON_METADATA = 'hk:required-person';
 export const REQUIRED_STEP_UP_METADATA = 'hk:required-step-up';
 export const ALLOW_SETUP_ONLY_METADATA = 'hk:allow-setup-only';
+export const REQUIRED_STAFF_METADATA = 'hk:required-staff';
 
 /**
  * Marks a handler, or a whole controller, that needs no token: health
@@ -198,6 +202,17 @@ export const RequirePermission = (
  */
 export const RequirePerson = (): MethodDecorator & ClassDecorator =>
   SetMetadata(REQUIRED_PERSON_METADATA, true);
+
+/**
+ * The handler is for HK's staff (ADR 0121), and the staff member must hold
+ * every permission listed: "platform:prices:publish". Only a staff token
+ * reaches it; and a staff token reaches nothing else. With no permission
+ * listed, any member of staff signed in may call it.
+ */
+export const RequireStaff = (
+  ...permissions: string[]
+): MethodDecorator & ClassDecorator =>
+  SetMetadata(REQUIRED_STAFF_METADATA, permissions);
 
 /**
  * A person whose session is setup-only may call the handler too (ADR 0094):
@@ -269,8 +284,11 @@ const checkStepUp = async (
       'This route names a step-up action that is not registered for it.',
     );
   }
-  // A service acts for nobody: a step-up is a person's.
-  if (principal.kind === 'service') throw permissionDenied();
+  // A service acts for nobody: a step-up is a person's. HK's staff have
+  // none yet (ADR 0121).
+  if (principal.kind === 'service' || principal.kind === 'staff') {
+    throw permissionDenied();
+  }
 
   const token = headerOf(request, STEP_UP_TOKEN_HEADER);
   if (token === undefined) {
@@ -332,6 +350,8 @@ const checkStepUp = async (
  * - @RequirePermission and the caller is a service, or lacks a permission: 403
  * - @RequirePerson and the caller is not a person: 403
  * - a person on any route not marked @RequirePerson: 403
+ * - @RequireStaff and the caller is not staff, or lacks a permission: 403
+ * - staff on any route not marked @RequireStaff: 403 (ADR 0121)
  * - a person whose session is setup-only, on any route not marked
  *   @AllowSetupOnly: 403 IDENTITY_STRONG_FACTOR_REQUIRED (ADR 0094)
  * - @RequireStepUp and no step-up token: 403 STEP_UP_REQUIRED, unless the
@@ -377,6 +397,23 @@ export class InternalAuthGuard implements CanActivate {
     );
     // Both ways: a person token opens only the routes made for it.
     if ((principal.kind === 'person') !== (forPerson === true)) {
+      throw permissionDenied();
+    }
+    const forStaff = this.reflector.getAllAndOverride<string[] | undefined>(
+      REQUIRED_STAFF_METADATA,
+      targets,
+    );
+    // Both ways too: a staff token opens only the routes made for staff,
+    // and those routes take nothing else (ADR 0121).
+    if ((principal.kind === 'staff') !== (forStaff !== undefined)) {
+      throw permissionDenied();
+    }
+    if (
+      principal.kind === 'staff' &&
+      !(forStaff ?? []).every((permission) =>
+        principal.permissions.includes(permission),
+      )
+    ) {
       throw permissionDenied();
     }
     if (

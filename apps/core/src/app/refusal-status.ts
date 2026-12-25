@@ -3,6 +3,7 @@ import { ENTITLEMENT_ERRORS } from '@hk/core/entitlements/domain';
 import { FILE_ACCESS_ERRORS } from '@hk/core/assembly';
 import { FILE_ERRORS } from '@hk/core/files/domain';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
+import { STAFF_ERRORS } from '@hk/core/staff/domain';
 import { AppError } from '@hk/platform/errors';
 import { isDomainError } from '@hk/platform/universal';
 import {
@@ -39,6 +40,8 @@ import { catchError, throwError, type Observable } from 'rxjs';
 export const STATUS_OF_REFUSAL: Readonly<Record<string, number>> = {
   [IDENTITY_ERRORS.SESSION_INVALID]: 401,
   [IDENTITY_ERRORS.CREDENTIALS_INVALID]: 401,
+  // A staff session, or a staff invitation link, that is not live (ADR 0121).
+  [STAFF_ERRORS.TOKEN_INVALID]: 401,
   [ENTITLEMENT_ERRORS.PRODUCT_NOT_ENABLED]: 402,
   [ENTITLEMENT_ERRORS.PRODUCT_READ_ONLY]: 402,
   [IDENTITY_ERRORS.OTP_RESEND_TOO_SOON]: 429,

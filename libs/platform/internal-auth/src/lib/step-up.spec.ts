@@ -21,6 +21,7 @@ import {
   InternalAuthGuard,
   RequirePermission,
   RequirePerson,
+  RequireStaff,
   RequireStepUp,
   internalAuth,
 } from './nest';
@@ -65,6 +66,7 @@ const fingerprint = createRequestFingerprint(
 
 const ROLE_ROUTE = '/things/roles/:memberId';
 const KEY_ROUTE = '/me/keys/:keyId';
+const STAFF_ROUTE = '/platform/prices';
 
 const ACTIONS: readonly StepUpAction[] = [
   {
@@ -78,6 +80,13 @@ const ACTIONS: readonly StepUpAction[] = [
     service: 'core',
     method: 'DELETE',
     route: KEY_ROUTE,
+  },
+  // For HK's staff, who have no step-up yet (ADR 0121).
+  {
+    action: 'test.platform.publish',
+    service: 'core',
+    method: 'POST',
+    route: STAFF_ROUTE,
   },
   // Registered, but for another route than the one that names it.
   {
@@ -103,6 +112,14 @@ class SensitiveController {
   @RequireStepUp('test.keys.remove')
   removeKey(@CurrentStepUp() stepUpId?: string) {
     return { removed: true, stepUpId: stepUpId ?? null };
+  }
+
+  @Post('platform/prices')
+  @RequireStaff()
+  @RequireStepUp('test.platform.publish')
+  @Idempotent()
+  publish() {
+    return { published: true };
   }
 
   @Post('things/unregistered')
@@ -258,6 +275,7 @@ describe('a route that needs a step-up', () => {
   let app: INestApplication;
   let memory: MemoryLogger;
   let gateway: TokenSigner;
+  let adminGateway: TokenSigner;
   let core: StepUpSigner;
   let clock: FixedClock;
 
@@ -296,9 +314,14 @@ describe('a route that needs a step-up', () => {
     clock = new FixedClock(NOW);
     const gatewayKeys = await generateEs256KeyPair('gateway-1');
     const coreKeys = await generateEs256KeyPair('core-step-up-1');
+    const adminKeys = await generateEs256KeyPair('admin-gateway-1');
     gateway = createTokenSigner({
       issuer: 'gateway',
       privateJwk: gatewayKeys.privateJwk,
+    });
+    adminGateway = createTokenSigner({
+      issuer: 'admin-gateway',
+      privateJwk: adminKeys.privateJwk,
     });
     core = createStepUpSigner({
       issuer: 'core',
@@ -316,7 +339,10 @@ describe('a route that needs a step-up', () => {
       internalAuth({
         verifier: createTokenVerifier({
           audience: 'core',
-          trustedIssuers: { gateway: [gatewayKeys.publicJwk] },
+          trustedIssuers: {
+            gateway: [gatewayKeys.publicJwk],
+            'admin-gateway': [adminKeys.publicJwk],
+          },
         }),
         logger: memory.logger,
         stepUp: {
@@ -350,6 +376,33 @@ describe('a route that needs a step-up', () => {
     const answer = await changeRole(roleGrant());
     expect(answer.status).toBe(201);
     expect(answer.body).toEqual({ changed: true, stepUpId: STEP_UP });
+  });
+
+  it('refuses a member of HK’s staff, who has no step-up yet, with or without a token (ADR 0121)', async () => {
+    const staffBearer = `Bearer ${await adminGateway.staffToken({
+      audience: 'core',
+      staffId: nextId(),
+      sessionId: nextId(),
+      permissions: [],
+    })}`;
+    const without = await http()
+      .post(STAFF_ROUTE)
+      .set('Authorization', staffBearer)
+      .set('Idempotency-Key', 'k-1')
+      .send({});
+    expect(without.status).toBe(403);
+    expect(without.body).toMatchObject({ code: 'PERMISSION_DENIED' });
+    const withToken = await http()
+      .post(STAFF_ROUTE)
+      .set('Authorization', staffBearer)
+      .set('Idempotency-Key', 'k-1')
+      .set(
+        'Step-Up-Token',
+        (await core.sign(roleGrant({ action: 'test.platform.publish' }))).token,
+      )
+      .send({});
+    expect(withToken.status).toBe(403);
+    expect(withToken.body).toMatchObject({ code: 'PERMISSION_DENIED' });
   });
 
   it('asks for a step-up when there is no token, naming the action', async () => {
