@@ -129,6 +129,7 @@ describe('the Compose stack (plan row 3.11)', () => {
         passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
         appName: 'HK',
         inviteLink: (token) => `https://app.example.com/invite#${token}`,
+        staffInviteLink: (token) => `https://admin.example.com/join#${token}`,
         recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
         identifierChangeLink: (token) =>
           `https://app.example.com/identifier-change#${token}`,
@@ -1061,7 +1062,7 @@ describe('the Compose stack (plan row 3.11)', () => {
     expect(unknown.status).toBe(401);
   });
 
-  it('lets HK’s first administrator through the admin gateway to core, and nobody else (ADR 0121)', async () => {
+  it('lets HK’s first administrator through the admin gateway to core, and nobody else (ADR 0121, ADR 0122)', async () => {
     // The first administrator joins and signs in, as start-platform.js and
     // the staff console will have them do. Made up for the tests.
     const email = 'first-admin@example.test';
@@ -1070,37 +1071,92 @@ describe('the Compose stack (plan row 3.11)', () => {
       email,
       name: 'Ada Example',
     });
-    const opened = await core.staff.openInvite({ token });
-    const joined = await core.staff.acceptInvite({
-      token,
-      password,
-      code: new TOTP({ secret: Secret.fromBase32(opened.secret) }).generate(),
-    });
-    const { signInToken } = await core.staff.signIn({ email, password });
-    const staffSession = await core.staff.completeSignIn({
-      signInToken,
-      code: joined.backupCodes[0] ?? '',
-    });
-
-    const toAdmin = (path: string, token?: string) =>
+    const toAdmin = (
+      path: string,
+      sent: { token?: string; body?: object } = {},
+    ) =>
       fetch(local(PORTS.adminGateway, path), {
-        headers:
-          token === undefined ? {} : { authorization: `Bearer ${token}` },
+        method: sent.body === undefined ? 'GET' : 'POST',
+        headers: {
+          ...(sent.token === undefined
+            ? {}
+            : { authorization: `Bearer ${sent.token}` }),
+          ...(sent.body === undefined
+            ? {}
+            : { 'content-type': 'application/json' }),
+        },
+        ...(sent.body === undefined ? {} : { body: JSON.stringify(sent.body) }),
       });
 
-    // Core has no staff route yet (ADR 0121, part 3): core's own 404 says
-    // that the stack's core took the admin gateway's question, signed with
-    // its key, and the staff token it was then sent.
-    const admitted = await toAdmin('/v1/staff/roles', staffSession.accessToken);
-    expect(admitted.status).toBe(404);
-    expect(await admitted.json()).not.toHaveProperty(
-      'code',
-      'ADMIN_GATEWAY_CORE_UNAVAILABLE',
+    // Joining and signing in, through the admin gateway to core's
+    // staff-public routes (ADR 0122).
+    const opened = await toAdmin('/v1/staff/join/open', { body: { token } });
+    expect(opened.status).toBe(200);
+    const { secret } = (await opened.json()) as { secret: string };
+    const joined = await toAdmin('/v1/staff/join/accept', {
+      body: {
+        token,
+        password,
+        code: new TOTP({ secret: Secret.fromBase32(secret) }).generate(),
+      },
+    });
+    expect(joined.status).toBe(201);
+    const { backupCodes } = (await joined.json()) as { backupCodes: string[] };
+    const started = await toAdmin('/v1/staff/auth/sign-in', {
+      body: { email, password },
+    });
+    expect(started.status).toBe(200);
+    const { signInToken } = (await started.json()) as { signInToken: string };
+    const finished = await toAdmin('/v1/staff/auth/sign-in/second-step', {
+      body: { signInToken, code: backupCodes[0] },
+    });
+    expect(finished.status).toBe(200);
+    const staffSession = (await finished.json()) as { accessToken: string };
+
+    // A staff route: the admin gateway checked the session with the
+    // stack's core, and core took the staff token it was then sent.
+    const roles = await toAdmin('/v1/staff/roles', {
+      token: staffSession.accessToken,
+    });
+    expect(roles.status).toBe(200);
+    const admin = (
+      (await roles.json()) as { roles: { id: string; key: string | null }[] }
+    ).roles.find((role) => role.key === 'hk_admin');
+    expect(admin).toBeDefined();
+
+    // An invitation goes by email, to the stack's Mailpit, and its link is
+    // in no answer.
+    const invitee = 'second-staff@example.test';
+    const invited = await toAdmin('/v1/staff/invites', {
+      token: staffSession.accessToken,
+      body: { email: invitee, name: 'Bea Example', roleId: admin?.id },
+    });
+    expect(invited.status).toBe(201);
+    const answer = await invited.text();
+    expect(JSON.parse(answer)).toMatchObject({ delivery: 'sent' });
+    const text = await lastEmailTo(
+      invitee,
+      'You are invited to join the HK team',
     );
+    // The stack's STAFF_INVITE_LINK_BASE, in docker-compose.yml.
+    const prefix = 'http://admin.hk.localhost/join#';
+    const link = text
+      // Email lines end with CRLF.
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.startsWith(prefix))
+      ?.slice(prefix.length);
+    expect(link).toBeDefined();
+    expect(answer).not.toContain(link ?? '');
+    const second = await toAdmin('/v1/staff/join/open', {
+      body: { token: link },
+    });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ email: invitee });
 
     // A merchant's session is no staff session, and a made-up token none.
     for (const notStaff of [accessToken, 'hks_not-a-session']) {
-      const refused = await toAdmin('/v1/staff/roles', notStaff);
+      const refused = await toAdmin('/v1/staff/roles', { token: notStaff });
       expect(refused.status).toBe(401);
       expect(await refused.json()).toMatchObject({
         code: 'STAFF_TOKEN_INVALID',
@@ -1110,7 +1166,11 @@ describe('the Compose stack (plan row 3.11)', () => {
 
     // Each gateway has its own routes: neither answers for the other.
     expect(
-      (await toAdmin('/v1/sales/invoices', staffSession.accessToken)).status,
+      (
+        await toAdmin('/v1/sales/invoices', {
+          token: staffSession.accessToken,
+        })
+      ).status,
     ).toBe(404);
     const viaMerchant = await through('/v1/staff/roles', {
       authorization: `Bearer ${staffSession.accessToken}`,

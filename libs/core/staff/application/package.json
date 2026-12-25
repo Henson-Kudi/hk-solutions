@@ -14,6 +14,8 @@
     "@hk/platform/test-kit": "0.0.1",
     "@hk/platform/universal": "0.0.1",
     "@hk/core/audit/application": "0.0.1",
-    "@hk/core/audit/domain": "0.0.1"
+    "@hk/core/audit/domain": "0.0.1",
+    "@hk/core/comms/application": "0.0.1",
+    "@hk/core/comms/domain": "0.0.1"
   }
 }

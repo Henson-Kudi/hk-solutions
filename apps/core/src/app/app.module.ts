@@ -22,6 +22,8 @@ import type { HealthRegistry, Metrics } from '@hk/platform/observability';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminGatewayController } from '../gateway/admin-gateway.controller';
+import { StaffAuthController } from '../staff/staff-auth.controller';
+import { StaffController } from '../staff/staff.controller';
 import { GatewayController } from '../gateway/gateway.controller';
 import { AuthController } from '../identity/auth.controller';
 import { InvitesController } from '../identity/invites.controller';
@@ -86,6 +88,8 @@ export interface CoreAppParts {
 export const CORE_CONTROLLERS: ControllerClass[] = [
   GatewayController,
   AdminGatewayController,
+  StaffAuthController,
+  StaffController,
   AuthController,
   MeController,
   InvitesController,

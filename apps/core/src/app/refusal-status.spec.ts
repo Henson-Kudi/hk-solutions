@@ -1,4 +1,5 @@
-import { WAIT_REFUSALS } from '@hk/contracts/core-api';
+import { STAFF_WAIT_REFUSALS, WAIT_REFUSALS } from '@hk/contracts/core-api';
+import { STAFF_ERRORS } from '@hk/core/staff/domain';
 import { AppError } from '@hk/platform/errors';
 import { DomainError } from '@hk/platform/universal';
 import { STATUS_OF_REFUSAL, withStatusOfRefusal } from './refusal-status';
@@ -15,6 +16,11 @@ describe('the status of a refusal over HTTP', () => {
       IDENTITY_CREDENTIALS_INVALID: 401,
       // ADR 0121: a staff session or invitation link that is not live.
       STAFF_TOKEN_INVALID: 401,
+      // ADR 0122: a wrong staff email or password; too many of them.
+      STAFF_CREDENTIALS_INVALID: 401,
+      STAFF_LOCKED: 429,
+      // ADR 0122: a staff invitation whose email could not go.
+      STAFF_INVITE_NOT_SENT: 503,
       PRODUCT_NOT_ENABLED: 402,
       PRODUCT_READ_ONLY: 402,
       IDENTITY_OTP_RESEND_TOO_SOON: 429,
@@ -36,7 +42,16 @@ describe('the status of a refusal over HTTP', () => {
     const waits = Object.entries(STATUS_OF_REFUSAL)
       .filter(([, status]) => status === 429)
       .map(([code]) => code);
-    expect(waits.sort()).toEqual([...WAIT_REFUSALS].sort());
+    expect(waits.sort()).toEqual(
+      [...WAIT_REFUSALS, ...STAFF_WAIT_REFUSALS].sort(),
+    );
+  });
+
+  it('tells staff clients to wait only on refusals core has (ADR 0122)', () => {
+    const codes: string[] = Object.values(STAFF_ERRORS);
+    for (const code of STAFF_WAIT_REFUSALS) {
+      expect(codes).toContain(code);
+    }
   });
 
   it('says in Retry-After how many whole seconds to wait', () => {

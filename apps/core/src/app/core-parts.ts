@@ -246,6 +246,7 @@ export const createCoreParts = (
       otpSecret: settings.otpSecret,
       appName: settings.appName,
       inviteLink: settings.inviteLink,
+      staffInviteLink: settings.staffInviteLink,
       recoveryLink: settings.recoveryLink,
       identifierChangeLink: settings.identifierChangeLink,
       // Security alerts and undelivered recovery notices (ADR 0090).

@@ -261,6 +261,11 @@ export interface AssembleCoreOptions {
      */
     inviteLink: (token: string) => string;
     /**
+     * The address an invitation to HK's staff opens, built around its
+     * secret token (ADR 0120, ADR 0122). A deployment setting.
+     */
+    staffInviteLink: (token: string) => string;
+    /**
      * The address a recovery notice's cancel link opens, built around its
      * secret token (ADR 0090). A deployment setting, never decided here.
      */
@@ -938,6 +943,10 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     clock,
     newId,
     issuer: `${options.identity.appName} staff`,
+    // The invitation's link goes only by email, to the person invited.
+    messenger: identityParts.messenger,
+    inviteLink: options.identity.staffInviteLink,
+    appName: options.identity.appName,
   });
 
   const onboarding = createOnboarding({

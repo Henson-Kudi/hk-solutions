@@ -126,6 +126,7 @@ these before proposing a change to how the repo is structured.
 | [0119](./0119-revaluing-over-http.md)                                       | Revaluing foreign money over HTTP                                               | Accepted                           |
 | [0120](./0120-hk-staff-accounts.md)                                         | HK's staff accounts                                                             | Accepted                           |
 | [0121](./0121-admin-gateway.md)                                             | The admin gateway                                                               | Accepted                           |
+| [0122](./0122-staff-routes.md)                                              | The routes of HK's staff accounts                                               | Accepted                           |
 
 ## Adding one
 
