@@ -47,6 +47,8 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - pnpm stack:up / pnpm stack:down                              the whole stack in Docker (core :3100, worker :3200, gateway :3300, admin gateway :3400), with its own Redis so tests can run beside it; down stops the apps only (--all everything, --volumes deletes data); secrets in gitignored deploy/compose/.env.local, made once
 - pnpm stack:seed                                               the test price books of Cameroon and the UAE (invented prices) into the local stack, through billing; only ever 127.0.0.1; safe to run again
 - nx run e2e:e2e                                                end-to-end test of the Compose stack, on its own stack (project hk-e2e, its own ports); HK_E2E_<NAME>_PORT moves one that another program holds (HK_E2E_OBJECT_STORE_PORT=9191)
+- pnpm visual / pnpm visual:update                            screenshot tests of the design system's stories (light, dark, right to left) in Playwright's Linux image, so the images match CI; update writes new images to commit with the change (ADR 0129)
+- nx storybook client-design-system                            every component, with locale and theme switches, on 127.0.0.1:6006
 
 ## Review
 - Paths under libs/core/{ledger,accounts,payments*,billing,entitlements}, libs/platform/{db,idempotency,outbox,inbox,internal-auth}, libs/country-packs/*/{tax,payroll}, and any migrations/ need Henson's line-by-line review. Say so in the PR body.

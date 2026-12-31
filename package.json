@@ -9,6 +9,8 @@
     "format:check": "prettier --check .",
     "depcruise": "depcruise apps libs --config .dependency-cruiser.cjs",
     "verify:boundaries": "node tools/scripts/verify-boundaries.mjs",
+    "visual": "node tools/scripts/visual-tests.mjs",
+    "visual:update": "node tools/scripts/visual-tests.mjs --update",
     "test:hermes": "nx run-many -t test --projects=tag:runtime:universal,tag:scope:contracts,tag:scope:country-pack,tag:layer:domain,tag:layer:application --configuration=hermes && node tools/scripts/hermes-compile.mjs",
     "lint:root": "eslint tools \"*.{mjs,cjs,js,ts}\"",
     "stack:up": "node tools/scripts/stack.mjs up",
