@@ -1,0 +1,14 @@
+{
+  "name": "@hk/client/i18n",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "tslib": "^2.3.0",
+    "@formatjs/icu-messageformat-parser": "^3.5.24",
+    "react": "^19.0.0",
+    "react-intl": "^13.0.1"
+  }
+}
