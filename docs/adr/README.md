@@ -132,6 +132,7 @@ these before proposing a change to how the repo is structured.
 | [0125](./0125-staff-actions-in-both-trails.md)                              | A staff action on a business, in both trails at once                            | Accepted                           |
 | [0126](./0126-staff-billing-and-entitlement-routes.md)                      | The billing and entitlement routes of HK's staff                                | Accepted                           |
 | [0127](./0127-hk-tax-standing-per-country.md)                               | HK's own standing for tax, country by country                                   | Accepted                           |
+| [0128](./0128-tax-on-hk-charges.md)                                         | The tax on HK's charges                                                         | Accepted                           |
 
 ## Adding one
 

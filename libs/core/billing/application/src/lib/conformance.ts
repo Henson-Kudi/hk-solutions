@@ -562,6 +562,67 @@ const entry = (
 });
 
 /** Charges for additions (ADR 0051): they are open beside a period's charge. */
+/**
+ * ⚑ A charge keeps the tax it was issued with (ADR 0128). Written before
+ * the code: in memory it passes, and each storage that drops the tax runs
+ * it as `it.failing` until the code PR.
+ */
+export const chargeTaxConformance: readonly BillingCase[] = [
+  {
+    name: 'keeps a charge’s tax as it was issued, and a charge without one without one',
+    run: async ({ charges, unitOfWork }) => {
+      const taxed = charge(1, {
+        due: '27428',
+        tax: {
+          treatment: 'standard',
+          standingId: id(0x7a01),
+          taxCode: 'TVA_STD',
+          amount: '4428',
+          total: '27428',
+        },
+      });
+      const reverse = charge(2, {
+        status: 'PAID',
+        paidAt: '2026-04-02T08:00:00.000Z',
+        tax: {
+          treatment: 'reverse_charge',
+          standingId: id(0x7a02),
+          taxCode: null,
+          amount: '0',
+          total: '23000',
+        },
+      });
+      const untaxed = charge(3, {
+        status: 'PAID',
+        paidAt: '2026-04-03T08:00:00.000Z',
+      });
+      await unitOfWork.tenant(A, async () => {
+        await charges.insertCharge(reverse);
+        await charges.insertCharge(untaxed);
+        await charges.insertCharge(taxed);
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          await charges.findCharge(taxed.charge.id),
+          taxed,
+          'the standard tax',
+        );
+        expectEqual(
+          await charges.findCharge(reverse.charge.id),
+          reverse,
+          'a reverse charge',
+        );
+        expectEqual(
+          await charges.findCharge(untaxed.charge.id),
+          untaxed,
+          'no tax',
+        );
+        expectEqual(await charges.findOpenCharge(), taxed, 'the open one');
+      });
+    },
+  },
+];
+
 export const additionChargeConformance: readonly BillingCase[] = [
   {
     name: 'keeps an open addition apart from the open charge for a period',

@@ -33,6 +33,7 @@ import type {
   BusinessProfiles,
   BusinessScope,
   ChargeRepository,
+  ChargeTaxRates,
   CreditEntry,
   CreditLedger,
   PaymentLog,
@@ -44,6 +45,7 @@ import type {
   StoredSubscription,
   SubscriptionClaims,
   SubscriptionRepository,
+  TaxStandingStore,
   UsageReader,
 } from './ports';
 
@@ -96,6 +98,12 @@ export interface ChargingOptions {
    * (ADR 0077): every use case that changes a business notes it.
    */
   renewals: RenewalNotes;
+  /**
+   * HK's standings for tax, and the packs' rates (ADR 0128). Without both,
+   * no charge carries tax. Until the code PR they are not used.
+   */
+  taxStandings?: TaxStandingStore;
+  taxRates?: ChargeTaxRates;
 }
 
 /** What one look of the renewals scheduler did (ADR 0077). */
