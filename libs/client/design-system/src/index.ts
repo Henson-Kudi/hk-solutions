@@ -18,5 +18,35 @@ export {
   type SearchSelectItem,
   type SearchSelectProps,
 } from './components/search-select';
+export { Card, type CardProps } from './components/card';
+export {
+  DataTable,
+  type DataTableProps,
+  type TableColumn,
+} from './components/data-table';
+export {
+  KpiGrid,
+  KpiTile,
+  type KpiTileProps,
+  type KpiTrend,
+} from './components/kpi';
+export { PageHeader, type PageHeaderProps } from './components/page-header';
+export {
+  SegmentedControl,
+  type SegmentedControlProps,
+  type SegmentedOption,
+} from './components/segmented-control';
+export {
+  Select,
+  type SelectOption,
+  type SelectProps,
+} from './components/select';
+export {
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  type TabsProps,
+} from './components/tabs';
 export { TextField, type TextFieldProps } from './components/text-field';
 export { DESIGN_SYSTEM_MESSAGES } from './messages';
