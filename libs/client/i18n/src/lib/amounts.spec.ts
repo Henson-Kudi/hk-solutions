@@ -1,4 +1,4 @@
-import { formatAmount } from './amounts';
+import { formatAmount, formatAmountToParts } from './amounts';
 
 /** Intl separates with no-break spaces; compare with plain ones. */
 const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ');
@@ -53,5 +53,19 @@ describe('amounts on screen', () => {
     expect(
       plain(formatAmount('fr-CM', '-500', 'XAF', { currencyDisplay: 'code' })),
     ).toBe('-500 XAF');
+  });
+
+  it('gives the parts, so the currency can be set apart, with the same checks', () => {
+    const parts = formatAmountToParts('fr-CM', '15000', 'XAF');
+    expect(parts.find(({ type }) => type === 'currency')?.value).toBe('FCFA');
+    expect(
+      parts
+        .filter(({ type }) => type === 'integer')
+        .map(({ value }) => value)
+        .join(''),
+    ).toBe('15000');
+    expect(() => formatAmountToParts('fr-CM', '1.5', 'XAF')).toThrow(
+      'An amount has more decimals than its currency',
+    );
   });
 });

@@ -24,6 +24,32 @@ export function formatAmount(
   currency: string,
   options: AmountOptions = {},
 ): string {
+  return formatterFor(locale, amount, currency, options).format(
+    amount as Intl.StringNumericLiteral,
+  );
+}
+
+/**
+ * The same, in parts ("currency", "integer", "group", …), so a screen can
+ * set the currency apart from the figure. Same checks as formatAmount.
+ */
+export function formatAmountToParts(
+  locale: string,
+  amount: string,
+  currency: string,
+  options: AmountOptions = {},
+): Intl.NumberFormatPart[] {
+  return formatterFor(locale, amount, currency, options).formatToParts(
+    amount as Intl.StringNumericLiteral,
+  );
+}
+
+function formatterFor(
+  locale: string,
+  amount: string,
+  currency: string,
+  options: AmountOptions,
+): Intl.NumberFormat {
   if (!DECIMAL.test(amount)) {
     throw new Error('An amount is a decimal string');
   }
@@ -36,7 +62,7 @@ export function formatAmount(
     currency,
     currencyDisplay: options.currencyDisplay ?? 'symbol',
     signDisplay: options.signed ? 'exceptZero' : 'auto',
-  }).format(amount as Intl.StringNumericLiteral);
+  });
 }
 
 /** The decimals a currency is written with, from the Intl data. */

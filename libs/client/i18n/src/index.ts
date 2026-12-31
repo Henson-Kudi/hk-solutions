@@ -17,6 +17,10 @@ export {
   type CatalogProblem,
   type Catalogs,
 } from './lib/catalogs';
-export { formatAmount, type AmountOptions } from './lib/amounts';
+export {
+  formatAmount,
+  formatAmountToParts,
+  type AmountOptions,
+} from './lib/amounts';
 export { I18nProvider, type I18nProviderProps } from './lib/provider';
 export { COMMON_MESSAGES } from './messages/common';

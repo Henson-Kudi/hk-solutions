@@ -1,0 +1,174 @@
+/*
+ * HK's design tokens (ADR 0129), from the design canvas's tokens.css, with
+ * the additions of 2026-12-31: ink-inverse-muted, motion, and Arabic
+ * typesetting. The colour comments note each pair's contrast. The canvas's
+ * shadow-1..3 are elevation-1..3 here, so Tailwind's shadow-* can name them.
+ *
+ * Switch the theme with data-theme="dark" on any element: everything below
+ * it follows, so Storybook can show both side by side.
+ */
+:root,
+[data-theme='light'] {
+  --navy-900: #0b2747; /* Identity: deepest navy. Cover blocks, marketing hero grounds, inverse surfaces in light theme. */
+  --navy-700: #17487f; /* Identity: the brand navy. Base of `brand` in light theme; logo-mark fill. */
+  --sky-300: #7fb0ea; /* Identity: sky. Base of `brand` in dark theme; chart series 2; illustration fills. */
+  --sky-100: #e8f0fa; /* Identity: pale sky. Base of `brand-subtle` in light theme; cover relief block. */
+  --mint-600: #0b7a55; /* Identity: ledger green, the colour of money in. Base of `positive` in light theme; chart series 3. */
+  --sand-500: #c98b2e; /* Identity: sand, a warm accent for charts (series 4) and marketing illustration only. Never text on white (2.9:1). */
+  --surface-page: #f4f6f9; /* Page background behind cards; the app canvas. */
+  --surface: #ffffff; /* Cards, tables, panels, the document paper, inputs. */
+  --surface-raised: #ffffff; /* Menus, popovers, dialogs, sheets (with `shadow-2`/`shadow-3`). */
+  --surface-sunken: #eef1f5; /* Wells inside cards: totals boxes, read-only fields, table header rows, code. */
+  --surface-inverse: #0b2747; /* Tooltips, toasts, the marketing footer. Text on it is `ink-inverse`. */
+  --border: #e1e5eb; /* Decorative dividers and card edges. Never the only edge of a control. */
+  --border-strong: #c6cdd7; /* Table header rule, emphasised dividers, total rows. */
+  --border-control: #7d889a; /* Input, select, checkbox and secondary-button edges. 3.3:1+ on `surface` and `surface-page` in both themes. */
+  --ink: #172130; /* Primary text on `surface`, `surface-page`, `surface-raised`, `surface-sunken` (14.9:1+ light, 14.3:1+ dark). */
+  --ink-muted: #4a5668; /* Secondary text: descriptions, table meta, labels of KPI tiles. 6.8:1+ light, 7.9:1+ dark on surfaces. */
+  --ink-subtle: #5f6b7e; /* Placeholders, captions, timestamps, disabled-looking hints. 5.0:1 on `surface-page`, 5.4:1 on `surface` (light); 5.9:1 dark. */
+  --ink-inverse: #ffffff;
+  --ink-inverse-muted: #a9b4c4; /* Secondary text on `surface-inverse` and navy grounds (7.2:1 on navy-900). Added in ADR 0129. */ /* Text on `surface-inverse`. */
+  --brand: #17487f; /* Primary buttons, active nav item marker, selected states, links when `link` is not set. Text on it is `on-brand`. */
+  --brand-hover: #103865; /* Hover/pressed fill of `brand` controls. */
+  --brand-subtle: #e8f0fa; /* Selected rows, active nav item fill, info callouts, chips. Text on it is `brand-ink`. */
+  --brand-ink: #17487f; /* Brand-coloured text: links, active nav label, numbers in KPI tiles. 8.0:1+ on `brand-subtle` and surfaces in both themes. */
+  --on-brand: #ffffff; /* Text and icons on a `brand` fill (9.2:1 light, 7.8:1 dark). */
+  --positive: #0b7a55; /* Money in, paid, posted, success. Always paired with a sign, word or icon, never colour alone. */
+  --positive-subtle: #e3f4ec; /* Background of positive badges and callouts; text on it is `positive` (4.7:1 light, 6.5:1 dark). */
+  --on-positive: #ffffff; /* Text on a `positive` fill. */
+  --warning: #8a4b00; /* Due soon, draft needing action, offline with queued changes, stock low. Text colour. */
+  --warning-subtle: #fff3df; /* Background of warning badges and banners; text on it is `warning` (6.2:1 light, 7.4:1 dark). */
+  --danger: #b42318; /* Overdue, failed, rejected, destructive actions, field errors. */
+  --danger-subtle: #fdecea; /* Background of danger badges and banners; text on it is `danger` (5.8:1 light, 7.0:1 dark). */
+  --on-danger: #ffffff; /* Text on a `danger` fill (destructive button). */
+  --focus-ring: #2f6fd0; /* Keyboard focus: 2px solid ring with a 2px `surface` gap. 4.9:1 on white, 8.1:1 on dark surface. */
+  --chart-1: #17487f; /* Chart series 1 (the series that matters: revenue, this period). */
+  --chart-2: #7fb0ea; /* Chart series 2 (comparison: last period, expenses). */
+  --chart-3: #0b7a55; /* Chart series 3 (cash, money in). */
+  --chart-4: #c98b2e; /* Chart series 4. */
+  --chart-5: #8d9aae; /* Chart series 5 / 'other'. */
+  --overlay: rgba(11, 22, 36, 0.48); /* Scrim behind dialogs and sheets. */
+  --elevation-1: 0 1px 2px rgba(16, 24, 40, 0.06); /* Cards on `surface-page` (with a `border` edge). */
+  --elevation-2: 0 8px 24px rgba(16, 24, 40, 0.12); /* Menus, popovers, command palette. */
+  --elevation-3: 0 24px 48px rgba(16, 24, 40, 0.18); /* Dialogs and sheets. */
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --navy-900: #0b2747;
+  --navy-700: #17487f;
+  --sky-300: #7fb0ea;
+  --sky-100: #e8f0fa;
+  --mint-600: #0b7a55;
+  --sand-500: #c98b2e;
+  --surface-page: #0e1520;
+  --surface: #151e2b;
+  --surface-raised: #1b2636;
+  --surface-sunken: #0a1018;
+  --surface-inverse: #e9eef5;
+  --border: #263244;
+  --border-strong: #334157;
+  --border-control: #63738c;
+  --ink: #e9eef5;
+  --ink-muted: #a9b4c4;
+  --ink-subtle: #8d9aae;
+  --ink-inverse: #0b1a2c;
+  --ink-inverse-muted: #4a5668; /* 6.4:1 on the dark theme's light `surface-inverse`. */
+  --brand: #7fb0ea;
+  --brand-hover: #9cc3f0;
+  --brand-subtle: #17283e;
+  --brand-ink: #9cc3f0;
+  --on-brand: #0b1a2c;
+  --positive: #3cc48e;
+  --positive-subtle: #12301f;
+  --on-positive: #0b1a2c;
+  --warning: #f5b14c;
+  --warning-subtle: #3a2a0f;
+  --danger: #ff8a80;
+  --danger-subtle: #3a1714;
+  --on-danger: #0b1a2c;
+  --focus-ring: #8db8ea;
+  --chart-1: #7fb0ea;
+  --chart-2: #2f5e96;
+  --chart-3: #3cc48e;
+  --chart-4: #e2a955;
+  --chart-5: #5f6b7e;
+  --overlay: rgba(0, 0, 0, 0.6);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elevation-2: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --elevation-3: 0 24px 48px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+:root {
+  --space-1: 4px; /* Icon-to-label gap, badge padding. */
+  --space-2: 8px; /* Gap between related controls, table cell vertical padding. */
+  --space-3: 12px; /* Field label to input, card header gap, table cell horizontal padding. */
+  --space-4: 16px; /* Card padding on mobile, gap between form fields, page gutter on mobile. */
+  --space-5: 20px; /* Card padding (desktop). */
+  --space-6: 24px; /* Gap between cards, section spacing inside a page. */
+  --space-8: 32px; /* Page gutter (desktop), gap between page sections. */
+  --space-10: 40px; /* Space above a page title. */
+  --space-12: 48px; /* Onboarding step vertical rhythm. */
+  --space-16: 64px; /* Marketing section spacing. */
+  --radius-xs: 4px; /* Badges, status pills' inner marks, checkbox. */
+  --radius-sm: 8px; /* Buttons, inputs, selects, segmented controls, menu items. */
+  --radius-md: 12px; /* Cards, KPI tiles, table containers, banners. */
+  --radius-lg: 16px; /* Dialogs, sheets, onboarding panels, POS cart rail. */
+  --radius-full: 999px; /* Avatars, sync chip, count bubbles, pill toggles. */
+  --control-sm: 32px; /* Compact buttons and inputs inside dense tables and toolbars. */
+  --control-md: 36px; /* Default height of buttons, inputs, selects (desktop). */
+  --control-lg: 44px; /* Touch targets: POS, mobile, onboarding primary actions. */
+  --sidebar-width: 248px; /* Expanded app sidebar. */
+  --topbar-height: 56px; /* App top bar. */
+  --rail-width: 296px; /* Right action rail of document editors, POS cart rail (desktop). */
+  --content-max: 1200px; /* Max width of list and dashboard content. */
+  --form-max: 720px; /* Max width of forms, settings and onboarding panels. */
+  --z-sticky: 10; /* Sticky table headers, sticky totals bar. */
+  --z-nav: 20; /* Sidebar and top bar. */
+  --z-overlay: 40; /* Dialogs, sheets and their scrim. */
+  --z-toast: 50; /* Toasts. */
+
+  /* Type: one scale, read by the text-* utilities (theme.css). */
+  --leading-display: 40px;
+  --leading-h1: 32px;
+  --leading-h2: 26px;
+  --leading-h3: 22px;
+  --leading-body-lg: 24px;
+  --leading-body: 20px;
+  --leading-label: 18px;
+  --leading-caption: 16px;
+  --leading-amount-xl: 34px;
+  --tracking-tight: -0.01em;
+
+  /* Motion: only to show what changed (opening, closing, confirming). */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/*
+ * Arabic is joined: tightened letter spacing breaks the joins, so it is
+ * never tracked. Its letters rise and fall further than Latin ones, so its
+ * lines are given more room.
+ */
+:lang(ar) {
+  --tracking-tight: 0;
+  --leading-display: 52px;
+  --leading-h1: 40px;
+  --leading-h2: 32px;
+  --leading-h3: 28px;
+  --leading-body-lg: 30px;
+  --leading-body: 24px;
+  --leading-label: 22px;
+  --leading-caption: 20px;
+  --leading-amount-xl: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}
