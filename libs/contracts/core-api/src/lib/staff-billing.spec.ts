@@ -5,6 +5,7 @@ import {
   staffGrantRequest,
   staffPriceMoveRequest,
   staffSetPolicyRequest,
+  staffSetTaxStandingRequest,
 } from './staff-billing';
 
 /** The kind the admin gateway gives a path: its longest prefix's. */
@@ -91,5 +92,26 @@ describe('the billing and entitlement routes of HK staff (ADR 0125)', () => {
       revokedBy: null,
     };
     expect(claimView.parse(claim)).toEqual(claim);
+  });
+
+  it('take a tax standing as sent: a known kind, the number and the date optional (ADR 0127)', () => {
+    expect(staffSetTaxStandingRequest.parse({ kind: 'not_liable' })).toEqual({
+      kind: 'not_liable',
+    });
+    const registered = {
+      kind: 'by_customer',
+      taxNumber: 'P099912345678Z', // invented
+      from: '2027-03-01T00:00:00.000Z',
+    };
+    expect(staffSetTaxStandingRequest.parse(registered)).toEqual(registered);
+    expect(
+      staffSetTaxStandingRequest.safeParse({ kind: 'exempt' }).success,
+    ).toBe(false);
+    expect(
+      staffSetTaxStandingRequest.safeParse({
+        kind: 'not_liable',
+        rate: '0.1925',
+      }).success,
+    ).toBe(false);
   });
 });

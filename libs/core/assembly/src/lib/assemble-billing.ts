@@ -14,12 +14,14 @@ import {
   createBillingAudit,
   createChanges,
   createCharging,
+  createTaxStandings,
   createUsageReader,
   type BillingOptions,
   type BillingService,
   type ChangesService,
   type ChargingOptions,
   type ChargingService,
+  type TaxStandingsService,
   type UsageReader,
 } from '@hk/core/billing/application';
 import {
@@ -29,6 +31,7 @@ import {
   PgPriceBookStore,
   PgRenewalNotes,
   PgSubscriptionRepository,
+  PgTaxStandingStore,
   createPgBillingUnitOfWork,
 } from '@hk/core/billing/infra-pg';
 import {
@@ -120,6 +123,8 @@ export interface CoreBilling {
   billing: BillingService;
   charging: ChargingService;
   changes: ChangesService;
+  /** HK's own standing for tax in each country (ADR 0127). */
+  taxStandings: TaxStandingsService;
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   parts: { billing: BillingOptions; charging: ChargingOptions };
@@ -217,6 +222,23 @@ export const assembleBilling = (
       ...chargingParts,
       trials: forBilling,
       charging,
+    }),
+    taxStandings: createTaxStandings({
+      standings: new PgTaxStandingStore(tables),
+      // The country's own check of a tax number, from its pack.
+      checks: {
+        checkerOf: (country) => {
+          const pack = packs.find(country);
+          return pack.ok
+            ? (value) => pack.value.business.taxIdValidator(value)
+            : null;
+        },
+      },
+      unitOfWork: storage.unitOfWork,
+      clock: now,
+      newId,
+      // No business: the platform trail only.
+      audit,
     }),
     usage,
     parts: { billing: billingParts, charging: chargingParts },

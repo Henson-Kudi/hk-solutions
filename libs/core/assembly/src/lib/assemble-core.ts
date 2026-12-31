@@ -16,6 +16,7 @@ import type {
   ChargingService,
   UsageReader,
   ChangesService,
+  TaxStandingsService,
 } from '@hk/core/billing/application';
 import {
   createMessenger,
@@ -377,6 +378,8 @@ export interface Core {
   charging: ChargingService;
   /** Changing a subscription: its products, its cycle, cancelling. */
   subscriptionChanges: ChangesService;
+  /** HK's own standing for tax in each country (ADR 0127). */
+  taxStandings: TaxStandingsService;
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   onboarding: OnboardingService;
@@ -922,16 +925,17 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   // Billing, with entitlements behind its ports (assemble-billing.ts).
-  const { billing, charging, changes, usage, parts } = assembleBilling({
-    database,
-    tables,
-    packs,
-    clock,
-    newId,
-    billingSettings: options.billingSettings,
-    entitlements,
-    trails,
-  });
+  const { billing, charging, changes, taxStandings, usage, parts } =
+    assembleBilling({
+      database,
+      tables,
+      packs,
+      clock,
+      newId,
+      billingSettings: options.billingSettings,
+      entitlements,
+      trails,
+    });
 
   const invites = createInvites({
     ...accessParts,
@@ -1002,6 +1006,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     billing,
     charging,
     subscriptionChanges: changes,
+    taxStandings,
     usage,
     onboarding,
     staff,
