@@ -310,6 +310,12 @@ export interface BillingAuditEvent {
   scope: BusinessScope | null;
   /** The person in the business, HK's staff member, or null. */
   actorId: string | null;
+  /**
+   * Who `actorId` is: a person in the business, a member of HK's staff
+   * (ADR 0125), or the system itself (billing's worker, a provider's
+   * notice), when `actorId` is null.
+   */
+  actorType: 'user' | 'staff' | 'system';
   action: 'create' | 'update';
   entityType: string;
   entityId: string;

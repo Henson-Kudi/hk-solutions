@@ -150,6 +150,7 @@ describe('publishing a price book', () => {
       {
         scope: null,
         actorId: pricing.staffId,
+        actorType: 'staff',
         action: 'create',
         entityType: 'core.price_book',
         entityId: 'book-cm-1',
@@ -505,6 +506,7 @@ describe('starting a subscription', () => {
     expect(made.audit.events[1]).toEqual({
       scope: SHOP,
       actorId: owner.userId,
+      actorType: 'user',
       action: 'create',
       entityType: 'core.subscription',
       entityId: started.stored.subscription.id,

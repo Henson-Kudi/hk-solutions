@@ -608,6 +608,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     await audit?.record({
       scope,
       actorId,
+      actorType: actorId === null ? 'system' : 'user',
       action: 'create',
       entityType: 'core.charge',
       entityId: issued.charge.id,
@@ -844,6 +845,7 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
         await audit?.record({
           scope,
           actorId: null,
+          actorType: 'system',
           action: 'create',
           entityType: 'core.payment',
           entityId: input.paymentId,

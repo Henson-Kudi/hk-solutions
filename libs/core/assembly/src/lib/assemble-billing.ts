@@ -1,5 +1,14 @@
-import { createAuditLog } from '@hk/core/audit/application';
-import { PgAuditStore, nodeSha256 } from '@hk/core/audit/infra-pg';
+import {
+  createAuditLog,
+  type AuditLog,
+  type RecordAuditInput,
+} from '@hk/core/audit/application';
+import { PLATFORM_AUDIT_SCOPE } from '@hk/core/audit/domain';
+import {
+  PgAuditStore,
+  PgPlatformAuditStore,
+  nodeSha256,
+} from '@hk/core/audit/infra-pg';
 import {
   createBilling,
   createBillingAudit,
@@ -26,6 +35,7 @@ import {
   createBillingEntitlements,
   createBillingPolicy,
   createEntitlements,
+  createEntitlementsAudit,
   type BillingSettings,
   type EntitlementsService,
 } from '@hk/core/entitlements/application';
@@ -67,7 +77,44 @@ export interface AssembleBillingOptions {
   billingSettings: BillingSettings;
   /** Entitlements, when core has made them already; made here otherwise. */
   entitlements?: EntitlementsService;
+  /** The audit trails, when core has made them already; made here otherwise. */
+  trails?: CoreTrails;
 }
+
+/**
+ * A business's audit trail and HK's platform trail, over PostgreSQL (ADR
+ * 0023, ADR 0120). Both write in the transaction that is open, so a staff
+ * action on a business is in both, with its change, or in neither (ADR
+ * 0125).
+ */
+export interface CoreTrails {
+  business: AuditLog;
+  platform: AuditLog;
+  /** Records in the platform trail: what billing and entitlements are given. */
+  recordPlatform: (input: RecordAuditInput) => Promise<unknown>;
+}
+
+export const createCoreTrails = (options: {
+  tables: CoreTables;
+  clock: Clock;
+  newId: () => string;
+}): CoreTrails => {
+  const { tables, clock, newId } = options;
+  const common = { sha256: nodeSha256, clock, newId };
+  const business = createAuditLog({
+    ...common,
+    store: new PgAuditStore(tables.auditEvents, tables.auditChains),
+  });
+  const platform = createAuditLog({
+    ...common,
+    store: new PgPlatformAuditStore(tables.platformAuditEvents),
+  });
+  return {
+    business,
+    platform,
+    recordPlatform: (input) => platform.record(PLATFORM_AUDIT_SCOPE, input),
+  };
+};
 
 export interface CoreBilling {
   billing: BillingService;
@@ -100,20 +147,19 @@ export const assembleBilling = (
     policies: new PgPolicyStore(tables),
     unitOfWork: createPgEntitlementsUnitOfWork(database),
   };
+  // Each business's own audit trail: what core's worker does to a
+  // subscription is recorded there too (ADR 0103). What HK's staff do also
+  // goes in the platform trail (ADR 0125).
+  const trails = options.trails ?? createCoreTrails({ tables, clock, newId });
   const entitlements =
     options.entitlements ??
-    createEntitlements({ ...entitlementsStorage, clock: now, newId });
-
-  // Each business's own audit trail: what core's worker does to a
-  // subscription is recorded there too (ADR 0103).
-  const audit = createBillingAudit(
-    createAuditLog({
-      store: new PgAuditStore(tables.auditEvents, tables.auditChains),
-      sha256: nodeSha256,
-      clock,
+    createEntitlements({
+      ...entitlementsStorage,
+      clock: now,
       newId,
-    }),
-  );
+      audit: createEntitlementsAudit(trails.business, trails.recordPlatform),
+    });
+  const audit = createBillingAudit(trails.business, trails.recordPlatform);
 
   const businesses = new PgBusinessRepository(tables);
   const business = createBusinessProfiles({ businesses, packs });

@@ -979,6 +979,7 @@ describe('the record of each change', () => {
     const event = (details: Record<string, string>) => ({
       scope: SHOP,
       actorId: owner.userId,
+      actorType: 'user',
       action: 'update',
       entityType: 'core.subscription',
       entityId: SUBSCRIPTION_ID,
@@ -1009,6 +1010,7 @@ describe('the record of each change', () => {
       {
         scope: SHOP,
         actorId: owner.userId,
+        actorType: 'user',
         action: 'create',
         entityType: 'core.charge',
         entityId: addition?.charge.id,
@@ -1022,6 +1024,7 @@ describe('the record of each change', () => {
       {
         scope: SHOP,
         actorId: pricing.staffId,
+        actorType: 'staff',
         action: 'update',
         entityType: 'core.subscription',
         entityId: SUBSCRIPTION_ID,

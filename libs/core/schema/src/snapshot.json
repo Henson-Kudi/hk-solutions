@@ -186,7 +186,7 @@
         },
         "audit_events_actor_type": {
           "name": "audit_events_actor_type",
-          "value": "\"core\".\"audit_events\".\"actor_type\" in ('user', 'service', 'system')"
+          "value": "\"core\".\"audit_events\".\"actor_type\" in ('user', 'service', 'system', 'staff')"
         }
       },
       "isRLSEnabled": false

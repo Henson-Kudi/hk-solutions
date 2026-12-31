@@ -30,9 +30,10 @@ export const AUDIT_ACTIONS = [
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /**
- * `staff` is a member of HK's staff (ADR 0120), by staff id. For now only the
- * platform trail holds staff events: the business and account tables refuse
- * them until a staff action on a business is built (ADR 0120, PR 3).
+ * `staff` is a member of HK's staff (ADR 0120), by staff id. The platform
+ * trail holds every staff event, and a business's trail also holds what staff
+ * do to that business (ADR 0125). An account's trail refuses them: staff do
+ * not act on a person's own account.
  */
 export const AUDIT_ACTOR_TYPES = [
   'user',
