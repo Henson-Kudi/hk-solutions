@@ -1,5 +1,6 @@
 import { applyLocale, I18nProvider, type Catalogs } from '@hk/client/i18n';
 import { useLayoutEffect, type ReactNode } from 'react';
+import { ToastHost } from './toast';
 import {
   I18nProvider as AriaI18nProvider,
   RouterProvider,
@@ -27,6 +28,7 @@ export interface ClientProviderProps {
  *
  * The language, direction and theme go on <html>, so dialogs, sheets and
  * menus, which React Aria renders at the end of the page, inherit them.
+ * It also holds the app's toasts (useToast).
  */
 export function ClientProvider({
   locale,
@@ -44,11 +46,13 @@ export function ClientProvider({
   return (
     <I18nProvider locale={locale} catalogs={catalogs}>
       <AriaI18nProvider locale={locale}>
-        {navigate === undefined ? (
-          children
-        ) : (
-          <RouterProvider navigate={navigate}>{children}</RouterProvider>
-        )}
+        <ToastHost>
+          {navigate === undefined ? (
+            children
+          ) : (
+            <RouterProvider navigate={navigate}>{children}</RouterProvider>
+          )}
+        </ToastHost>
       </AriaI18nProvider>
     </I18nProvider>
   );
