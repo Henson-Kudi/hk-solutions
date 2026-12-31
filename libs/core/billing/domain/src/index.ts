@@ -4,3 +4,4 @@ export * from './lib/pricing';
 export * from './lib/pricing.fixtures';
 export * from './lib/renewals';
 export * from './lib/subscriptions';
+export * from './lib/tax-standing';

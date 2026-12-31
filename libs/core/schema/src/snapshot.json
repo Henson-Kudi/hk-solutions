@@ -11955,6 +11955,93 @@
       },
       "isRLSEnabled": false
     },
+    "core.billing_tax_standings": {
+      "name": "billing_tax_standings",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_number": {
+          "name": "tax_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_tax_standings_country_from_uq": {
+          "name": "billing_tax_standings_country_from_uq",
+          "columns": [
+            {
+              "expression": "country",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "valid_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_tax_standings_kind": {
+          "name": "billing_tax_standings_kind",
+          "value": "\"core\".\"billing_tax_standings\".\"kind\" in ('registered', 'by_customer', 'reverse_charge', 'not_liable')"
+        },
+        "billing_tax_standings_tax_number": {
+          "name": "billing_tax_standings_tax_number",
+          "value": "(\"core\".\"billing_tax_standings\".\"kind\" in ('registered', 'by_customer')) = (\"core\".\"billing_tax_standings\".\"tax_number\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "core.staff_roles": {
       "name": "staff_roles",
       "schema": "core",

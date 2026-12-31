@@ -6,6 +6,7 @@ import type {
   PriceBook,
   Quote,
   Subscription,
+  TaxStanding,
   UsageCounts,
 } from '@hk/core/billing/domain';
 
@@ -58,6 +59,25 @@ export interface PriceBookStore {
     country: string,
     tenantId: string | null,
   ): Promise<PriceBook | null>;
+}
+
+/**
+ * HK's tax standings, by country (ADR 0127): HK's own, in no business.
+ * Every implementation passes taxStandingStoreConformance.
+ *
+ * Written in a system unit of work. Read in either kind: a charge for a
+ * business reads its country's standing inside that business's unit of
+ * work.
+ */
+export interface TaxStandingStore {
+  /**
+   * Rejects with BILLING_TAX_STANDING_EXISTS when the country already has a
+   * standing from that instant. A standing is never changed: a new one, from
+   * a later instant, takes over.
+   */
+  insertStanding(standing: TaxStanding): Promise<void>;
+  /** Every standing of the country, the earliest `from` first. */
+  standingsOf(country: string): Promise<TaxStanding[]>;
 }
 
 /** A subscription as stored, with what billing keeps beside it. */

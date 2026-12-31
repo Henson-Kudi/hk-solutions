@@ -15,6 +15,7 @@ import {
 import {
   priceBookStoreConformance,
   subscriptionRepositoryConformance,
+  taxStandingStoreConformance,
 } from './conformance';
 import {
   createFakeTrialStarter,
@@ -123,6 +124,7 @@ describe('the in-memory storage', () => {
   for (const testCase of [
     ...priceBookStoreConformance,
     ...subscriptionRepositoryConformance,
+    ...taxStandingStoreConformance,
   ]) {
     it(testCase.name, () => testCase.run(createInMemoryBillingStore()));
   }

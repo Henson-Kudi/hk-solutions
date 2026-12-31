@@ -11,16 +11,20 @@ import {
   type StoredCharge,
   type StoredSubscription,
   type SubscriptionRepository,
+  type TaxStandingStore,
 } from '@hk/core/billing/application';
 import {
   CHARGE_ERRORS,
+  TAX_STANDING_ERRORS,
   type Charge,
   type ChargeStatus,
   type PriceBook,
   type Subscription,
+  type TaxStanding,
 } from '@hk/core/billing/domain';
 import {
   ScopedRepository,
+  requireOpenTransaction,
   requireSystemTransaction,
   requireTenantContext,
   runWithTenantContext,
@@ -86,6 +90,12 @@ const REFUSALS: Readonly<Record<string, () => DomainError>> = {
   billing_charges_open_addition_uq: changedMeanwhile,
   billing_credit_entries_pkey: exists('credit line'),
   billing_payments_payment_uq: exists('payment'),
+  billing_tax_standings_pkey: exists('tax standing'),
+  billing_tax_standings_country_from_uq: () =>
+    conflict(
+      TAX_STANDING_ERRORS.EXISTS,
+      'The country has a standing from that instant.',
+    ),
 };
 
 const refusedBy = (error: unknown): string | null => {
@@ -190,6 +200,51 @@ export class PgPriceBookStore implements PriceBookStore {
       .orderBy(desc(priceBooks.version))
       .limit(1);
     return row ? (row.body as PriceBook) : null;
+  }
+}
+
+/**
+ * HK's tax standings (ADR 0127). Written in a system transaction; read in
+ * either kind, since a charge reads its country's standing inside the
+ * business's transaction. The table is outside row-level security: it is
+ * HK's, in no business.
+ */
+export class PgTaxStandingStore implements TaxStandingStore {
+  constructor(private readonly tables: BillingTables) {}
+
+  async insertStanding(standing: TaxStanding): Promise<void> {
+    const { taxStandings } = this.tables;
+    await refusing(() =>
+      requireSystemTransaction()
+        .insert(taxStandings)
+        .values({
+          id: standing.id,
+          country: standing.country,
+          kind: standing.kind,
+          taxNumber: standing.taxNumber,
+          validFrom: new Date(standing.from),
+          setBy: standing.setBy,
+          setAt: new Date(standing.setAt),
+        }),
+    );
+  }
+
+  async standingsOf(country: string): Promise<TaxStanding[]> {
+    const { taxStandings } = this.tables;
+    const rows = await requireOpenTransaction()
+      .select()
+      .from(taxStandings)
+      .where(eq(taxStandings.country, country))
+      .orderBy(asc(taxStandings.validFrom));
+    return rows.map((row) => ({
+      id: row.id,
+      country: row.country,
+      kind: row.kind as TaxStanding['kind'],
+      taxNumber: row.taxNumber,
+      from: instant(row.validFrom),
+      setBy: row.setBy,
+      setAt: instant(row.setAt),
+    }));
   }
 }
 

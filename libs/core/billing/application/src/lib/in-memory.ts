@@ -1,4 +1,9 @@
-import type { PriceBook, UsageCounts } from '@hk/core/billing/domain';
+import {
+  TAX_STANDING_ERRORS,
+  type PriceBook,
+  type TaxStanding,
+  type UsageCounts,
+} from '@hk/core/billing/domain';
 import { Decimal, DomainError } from '@hk/platform/universal';
 import { BILLING_APP_ERRORS } from './billing';
 import type {
@@ -22,6 +27,7 @@ import type {
   StoredSubscription,
   SubscriptionClaims,
   SubscriptionRepository,
+  TaxStandingStore,
   TrialStarter,
   UsageReader,
 } from './ports';
@@ -51,10 +57,13 @@ export interface InMemoryBillingStore {
   unitOfWork: BillingUnitOfWork;
   /** Global, like on PostgreSQL: written in a business's unit of work, and undone with it. */
   renewals: RenewalNotes;
+  /** HK's own, in no business: written in a system unit of work, read in either. */
+  taxStandings: TaxStandingStore;
 }
 
 export const createInMemoryBillingStore = (): InMemoryBillingStore => {
   let books: PriceBook[] = [];
+  let standings: TaxStanding[] = [];
   let held: Record<string, Book> = {};
   let notes: Record<string, RenewalNote> = {};
   let place: BusinessScope | null = null;
@@ -81,6 +90,36 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
       credit: [],
       payments: [],
     });
+  };
+
+  const taxStandings: TaxStandingStore = {
+    insertStanding: async (standing) => {
+      system('insertStanding');
+      if (
+        standings.some(
+          (other) =>
+            other.country === standing.country &&
+            new Date(other.from).getTime() ===
+              new Date(standing.from).getTime(),
+        )
+      ) {
+        throw conflict(
+          TAX_STANDING_ERRORS.EXISTS,
+          'The country has a standing from that instant.',
+        );
+      }
+      standings.push(copy(standing));
+    },
+    standingsOf: async (country) => {
+      if (!inSystem && !place) throw outside('standingsOf');
+      return copy(
+        standings
+          .filter((standing) => standing.country === country)
+          .sort(
+            (a, b) => new Date(a.from).getTime() - new Date(b.from).getTime(),
+          ),
+      );
+    },
   };
 
   const priceBooks: PriceBookStore = {
@@ -337,11 +376,13 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     system: async (action) => {
       if (place || inSystem) throw nested();
       const before = copy(books);
+      const standingsBefore = copy(standings);
       inSystem = true;
       try {
         return await action();
       } catch (error) {
         books = before;
+        standings = standingsBefore;
         throw error;
       } finally {
         inSystem = false;
@@ -357,6 +398,7 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
     payments,
     unitOfWork,
     renewals,
+    taxStandings,
   };
 };
 

@@ -18,6 +18,7 @@ import {
   priceBookStoreConformance,
   renewalNotesConformance,
   subscriptionRepositoryConformance,
+  taxStandingStoreConformance,
   type Actor,
   type BillingStorageSubject,
   type BusinessScope,
@@ -49,6 +50,7 @@ import {
   PgPaymentLog,
   PgPriceBookStore,
   PgSubscriptionRepository,
+  PgTaxStandingStore,
   createPgBillingUnitOfWork,
 } from './pg-billing';
 import { PgRenewalNotes } from './pg-renewal-notes';
@@ -456,6 +458,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
       payments: new PgPaymentLog(schema.tables, sequentialIds(0xbb)),
       unitOfWork: createPgBillingUnitOfWork(database),
       renewals: new PgRenewalNotes(schema.tables.renewals, database),
+      taxStandings: new PgTaxStandingStore(schema.tables),
     };
   });
 
@@ -473,6 +476,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
         'billing_subscriptions',
         'billing_price_books',
         'billing_renewals',
+        'billing_tax_standings',
       ]
         .map((name) => `${schema.name}.${name}`)
         .join(', ')}`,
@@ -487,6 +491,7 @@ describeWithPostgres('billing on PostgreSQL', () => {
       ...additionChargeConformance,
       ...creditLedgerConformance,
       ...paymentLogConformance,
+      ...taxStandingStoreConformance,
     ]) {
       it(testCase.name, () => testCase.run(storage));
     }
@@ -996,8 +1001,8 @@ describeWithPostgres('billing on PostgreSQL', () => {
   });
 
   describe('the tables', () => {
-    it('keep a business’s rows behind the tenancy rules; the price books and the renewal notes are the global tables', async () => {
-      const { priceBooks, renewals, ...scoped } = schema.tables;
+    it('keep a business’s rows behind the tenancy rules; the price books, the renewal notes and HK’s tax standings are the global tables', async () => {
+      const { priceBooks, renewals, taxStandings, ...scoped } = schema.tables;
       expect(findTenantSchemaViolations(tablesOf(scoped))).toEqual([]);
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
@@ -1008,7 +1013,11 @@ describeWithPostgres('billing on PostgreSQL', () => {
       expect(BILLING_GLOBAL_TABLES).toEqual([
         'billing_price_books',
         'billing_renewals',
+        'billing_tax_standings',
       ]);
+      expect(
+        findTenantSchemaViolations(tablesOf({ taxStandings })).length,
+      ).toBeGreaterThan(0);
       expect(
         findTenantSchemaViolations(tablesOf({ priceBooks })).length,
       ).toBeGreaterThan(0);
