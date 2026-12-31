@@ -7,6 +7,8 @@ export default defineConfig({
   root: import.meta.dirname,
   cacheDir: '../../../node_modules/.vite/libs/client/i18n',
   plugins: [react()],
+  // Reads the workspace's @hk/* paths from the tsconfig files.
+  resolve: { tsconfigPaths: true },
   test: {
     name: 'client-i18n',
     watch: false,

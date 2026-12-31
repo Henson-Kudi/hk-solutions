@@ -1,0 +1,22 @@
+{
+  "name": "client-design-system",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/client/design-system/src",
+  "projectType": "library",
+  "tags": ["scope:client"],
+  "targets": {
+    "storybook": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "storybook dev -p 6006 -c libs/client/design-system/.storybook"
+      }
+    },
+    "build-storybook": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/dist/storybook/client-design-system"],
+      "options": {
+        "command": "storybook build -c libs/client/design-system/.storybook -o dist/storybook/client-design-system --quiet"
+      }
+    }
+  }
+}

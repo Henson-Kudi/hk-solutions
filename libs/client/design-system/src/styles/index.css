@@ -1,0 +1,24 @@
+/*
+ * The design system's stylesheet (ADR 0129). An app gets it by importing
+ * @hk/client/design-system once. The fonts ship with the app: the desktop
+ * app works offline, and Arabic needs Plex Sans Arabic.
+ */
+@import 'tailwindcss';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/500.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import './tokens.css';
+@import './theme.css';
+
+/* The components' own classes; an app's @source adds its screens. */
+@source "../";
+
+@layer base {
+  body {
+    @apply bg-surface-page font-sans text-body text-ink;
+  }
+}
