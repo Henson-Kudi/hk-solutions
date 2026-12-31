@@ -134,6 +134,7 @@ these before proposing a change to how the repo is structured.
 | [0127](./0127-hk-tax-standing-per-country.md)                               | HK's own standing for tax, country by country                                   | Accepted                           |
 | [0128](./0128-tax-on-hk-charges.md)                                         | The tax on HK's charges                                                         | Accepted                           |
 | [0129](./0129-client-ui-stack-and-i18n.md)                                  | The client UI stack, and how the clients speak each language                    | Accepted                           |
+| [0130](./0130-client-forms.md)                                              | Client forms with React Hook Form and Zod                                       | Accepted                           |
 
 ## Adding one
 

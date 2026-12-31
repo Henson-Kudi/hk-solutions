@@ -7,6 +7,7 @@ import {
   SelectValue,
   type Key,
 } from 'react-aria-components';
+import type { Ref } from 'react';
 import { FieldHint, FieldLabel, FieldProblem } from './field';
 import { CheckIcon, ChevronDownIcon } from './icons';
 
@@ -25,6 +26,10 @@ export interface SelectProps {
   readonly error?: string;
   readonly isRequired?: boolean;
   readonly isDisabled?: boolean;
+  /** Called when focus leaves the field. */
+  readonly onBlur?: () => void;
+  /** The button that opens the list, for a form that moves focus to a wrong field. */
+  readonly triggerRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -41,6 +46,8 @@ export function Select({
   error,
   isRequired,
   isDisabled,
+  onBlur,
+  triggerRef,
 }: SelectProps) {
   return (
     <AriaSelect
@@ -52,10 +59,14 @@ export function Select({
       isRequired={isRequired}
       isDisabled={isDisabled}
       isInvalid={error !== undefined}
+      onBlur={onBlur}
       className="group flex min-w-0 flex-col gap-1.5"
     >
       <FieldLabel isRequired={isRequired}>{label}</FieldLabel>
-      <AriaButton className="flex h-9 w-full min-w-0 cursor-default items-center justify-between gap-2 rounded-sm border border-border-control bg-surface px-3 text-start text-body text-ink outline-none data-hovered:border-ink-muted data-focus-visible:border-focus-ring data-focus-visible:outline-2 data-focus-visible:outline-focus-ring data-disabled:opacity-45 group-data-invalid:border-danger">
+      <AriaButton
+        ref={triggerRef}
+        className="flex h-9 w-full min-w-0 cursor-default items-center justify-between gap-2 rounded-sm border border-border-control bg-surface px-3 text-start text-body text-ink outline-none data-hovered:border-ink-muted data-focus-visible:border-focus-ring data-focus-visible:outline-2 data-focus-visible:outline-focus-ring data-disabled:opacity-45 group-data-invalid:border-danger"
+      >
         {/* The chosen option's words only: its own content carries the
             tick, which would wrap here and push the text up. */}
         <SelectValue className="truncate data-placeholder:text-ink-subtle">
