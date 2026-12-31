@@ -23,6 +23,7 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminGatewayController } from '../gateway/admin-gateway.controller';
 import { StaffAuthController } from '../staff/staff-auth.controller';
+import { StaffBillingController } from '../staff/staff-billing.controller';
 import { StaffController } from '../staff/staff.controller';
 import { GatewayController } from '../gateway/gateway.controller';
 import { AuthController } from '../identity/auth.controller';
@@ -90,6 +91,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   AdminGatewayController,
   StaffAuthController,
   StaffController,
+  StaffBillingController,
   AuthController,
   MeController,
   InvitesController,

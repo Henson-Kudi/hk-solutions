@@ -218,9 +218,10 @@ import {
   PgWarehouseRepository,
   createPgTenancyUnitOfWork,
 } from '@hk/core/tenancy/infra-pg';
+import { TENANCY_ERRORS } from '@hk/core/tenancy/domain';
 import type { PackRegistry } from '@hk/country-packs/kernel';
 import { requireTenantContext, type Database } from '@hk/platform/db';
-import { isDomainError, type Clock } from '@hk/platform/universal';
+import { DomainError, isDomainError, type Clock } from '@hk/platform/universal';
 
 /**
  * Core, put together for a server (ADR 0057, ADR 0064).
@@ -337,6 +338,15 @@ export interface Core {
   /** Identity: adding or changing a phone number or email (ADR 0092). */
   identifierChanges: IdentifierChanges;
   businesses: BusinessesService;
+  /**
+   * Tenancy: that the tenant has this business, for HK's staff, who name it
+   * in a route (ADR 0125). Rejects with TENANCY_BUSINESS_NOT_FOUND when it
+   * has none. Read in the business's transaction when one is open.
+   */
+  businessOnRecord(scope: {
+    tenantId: string;
+    businessId: string;
+  }): Promise<void>;
   /** Tenancy: what each country served asks of a business. */
   countries: readonly CountryRequirements[];
   locations: LocationsService;
@@ -530,6 +540,19 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
 
   const businessRows = new PgBusinessRepository(tables);
   const tenancyUnitOfWork = createPgTenancyUnitOfWork(database);
+  const businessOnRecord: Core['businessOnRecord'] = async (scope) => {
+    // Row-level security shows the business only under its own tenant.
+    const found = await tenancyUnitOfWork.tenant(scope, () =>
+      businessRows.find(),
+    );
+    if (!found) {
+      throw new DomainError(
+        TENANCY_ERRORS.BUSINESS_NOT_FOUND,
+        'The business was not found.',
+        { kind: 'not-found' },
+      );
+    }
+  };
   const businessNames = createBusinessNames({
     businesses: businessRows,
     unitOfWork: tenancyUnitOfWork,
@@ -952,6 +975,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   });
 
   return {
+    businessOnRecord,
     accounts,
     sessions,
     access,

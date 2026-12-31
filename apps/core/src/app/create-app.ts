@@ -3,6 +3,7 @@ import { NestLoggerAdapter, setupHttpApp } from '@hk/platform/nest';
 import { createHttpServerMetrics } from '@hk/platform/observability';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { staffBusinessContext } from '../staff/staff-business-context';
 import { CoreAppModule, type CoreAppParts } from './app.module';
 
 /**
@@ -27,6 +28,9 @@ export const setupCoreApp = (
       stepUp: parts.stepUp,
     }),
   );
+  // After who is calling: a staff member working on one business works in
+  // that business's tenant context (ADR 0124).
+  app.use(staffBusinessContext());
 };
 
 /** Core's HTTP server, not yet listening. */
