@@ -5,10 +5,12 @@ import type {
   ChargeStatus,
   PriceBook,
   Quote,
+  StandardTax,
   Subscription,
   TaxStanding,
   UsageCounts,
 } from '@hk/core/billing/domain';
+import type { Result } from '@hk/platform/universal';
 
 /** One business of one account. */
 export interface BusinessScope {
@@ -107,6 +109,28 @@ export interface BusinessProfile {
   country: string;
   /** The business's time zone, "Africa/Douala": its country's when it set none. */
   timeZone: string;
+  /**
+   * Whether its registration holds its country's tax number (NIU, TRN):
+   * under a `by_customer` standing it then accounts for the tax itself
+   * (ADR 0128). Absent means no.
+   */
+  hasTaxNumber?: boolean;
+}
+
+/**
+ * The standard tax on a net amount, as the business's country pack works
+ * it out, with its rate on the day and its rounding (ADR 0128). The pack's
+ * refusal (RATE_NOT_IN_EFFECT when no rate covers the day) is the answer.
+ */
+export interface ChargeTaxRates {
+  standardTax(input: {
+    country: string;
+    currency: string;
+    /** In the currency's minor units. */
+    net: string;
+    /** The tax point: the issue day where the business is, "YYYY-MM-DD". */
+    date: string;
+  }): Result<StandardTax>;
 }
 
 export interface BusinessProfiles {

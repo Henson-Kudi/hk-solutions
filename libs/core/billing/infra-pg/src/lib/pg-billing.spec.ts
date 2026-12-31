@@ -3,6 +3,7 @@ import {
   additionChargeConformance,
   chargeRepositoryConformance,
   chargeStatusGuardConformance,
+  chargeTaxConformance,
   createBilling,
   createChanges,
   createCharging,
@@ -498,6 +499,11 @@ describeWithPostgres('billing on PostgreSQL', () => {
     // ⚑ Written first, and merged as it.failing (ADR 0077).
     for (const testCase of chargeStatusGuardConformance) {
       it(testCase.name, () => testCase.run(storage));
+    }
+    // ⚑ Written first, and merged as it.failing (ADR 0128): the charges
+    // table has no tax columns until the code PR.
+    for (const testCase of chargeTaxConformance) {
+      it.failing(testCase.name, () => testCase.run(storage));
     }
   });
 

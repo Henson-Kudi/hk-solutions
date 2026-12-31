@@ -7,6 +7,7 @@ import {
   parseCurrencyCode,
   type Result,
 } from '@hk/platform/universal';
+import type { ChargeTax } from './charge-tax';
 
 /**
  * What a business owes, and what a payment settles (ADR 0048).
@@ -57,8 +58,13 @@ export interface Charge {
   id: string;
   kind: ChargeKind;
   currency: string;
-  /** What it is for costs. */
+  /** What it is for costs, before tax. */
   amount: string;
+  /**
+   * The tax it was issued with (ADR 0128), when HK had a standing in the
+   * business's country then. Absent otherwise: the charge costs `amount`.
+   */
+  tax?: ChargeTax;
   /** Credit used towards it when it was issued. */
   creditApplied: string;
   /** What must be paid: amount less the credit applied. Never negative. */
@@ -207,6 +213,12 @@ export const issueCharge = (input: {
   kind: ChargeKind;
   currency: string;
   amount: string;
+  /**
+   * The tax to add (chargeTaxOf), or null or absent for none. With a tax,
+   * the credit is taken off the total, and what is due is the total less
+   * it (ADR 0128). Until the code PR it is not used.
+   */
+  tax?: Omit<ChargeTax, 'total'> | null;
   credit: string;
   collection: Collection;
   issuedAt: string;

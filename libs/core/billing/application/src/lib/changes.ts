@@ -31,18 +31,21 @@ import type {
   BillingClock,
   BillingPolicyReader,
   BillingUnitOfWork,
+  BusinessProfiles,
   BusinessScope,
   ChargeRepository,
+  ChargeTaxRates,
   CreditLedger,
   PriceBookStore,
+  RenewalNotes,
   StaffActor,
   StoredCharge,
   StoredSubscription,
   SubscriptionClaims,
   SubscriptionRepository,
+  TaxStandingStore,
   TrialStarter,
   UsageReader,
-  RenewalNotes,
 } from './ports';
 
 /**
@@ -95,6 +98,14 @@ export interface ChangesOptions {
    * (ADR 0077): every use case that changes a business notes it.
    */
   renewals: RenewalNotes;
+  /**
+   * HK's standings for tax, and the packs' rates (ADR 0128). Without both,
+   * no charge carries tax. Until the code PR they are not used.
+   */
+  taxStandings?: TaxStandingStore;
+  taxRates?: ChargeTaxRates;
+  /** A business's country and tax number, for the tax on an addition. */
+  profiles?: BusinessProfiles;
 }
 
 /** What a change did. */
