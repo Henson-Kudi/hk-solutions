@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button as AriaButton,
@@ -33,6 +34,10 @@ export interface SearchSelectProps<Item extends SearchSelectItem> {
   readonly isDisabled?: boolean;
   /** Said when nothing matches: name what to do, as "Add a customer". */
   readonly emptyMessage?: string;
+  /** Called when focus leaves the field. */
+  readonly onBlur?: () => void;
+  /** The text box itself, for a form that moves focus to a wrong field. */
+  readonly inputRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -52,6 +57,8 @@ export function SearchSelect<Item extends SearchSelectItem>({
   isRequired,
   isDisabled,
   emptyMessage,
+  onBlur,
+  inputRef,
 }: SearchSelectProps<Item>) {
   const intl = useIntl();
   const { contains } = useFilter({ sensitivity: 'base' });
@@ -67,11 +74,16 @@ export function SearchSelect<Item extends SearchSelectItem>({
       isRequired={isRequired}
       isDisabled={isDisabled}
       isInvalid={error !== undefined}
+      onBlur={onBlur}
       className="flex min-w-0 flex-col gap-1.5"
     >
       <FieldLabel isRequired={isRequired}>{label}</FieldLabel>
       <div className="relative flex">
-        <Input placeholder={placeholder} className={`${INPUT_CLASS} pe-9`} />
+        <Input
+          ref={inputRef}
+          placeholder={placeholder}
+          className={`${INPUT_CLASS} pe-9`}
+        />
         <AriaButton
           aria-label={intl.formatMessage({ id: 'ds.searchSelect.showOptions' })}
           className="absolute inset-y-0 end-0 flex w-9 items-center justify-center rounded-e-sm text-ink-muted outline-none data-focus-visible:outline-2 data-focus-visible:outline-focus-ring"
