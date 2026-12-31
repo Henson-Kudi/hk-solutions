@@ -10,14 +10,15 @@ import { z } from 'zod';
  *   the change, its Idempotency-Key and both audit entries are saved in
  *   one transaction. Every write takes an Idempotency-Key, which stays the
  *   staff member's own (ADR 0124).
- * - `/staff/price-books` and `/staff/entitlement-policy` belong to no
- *   business: HK's own.
+ * - `/staff/price-books`, `/staff/entitlement-policy` and
+ *   `/staff/tax-standings/:country` belong to no business: HK's own.
  *
  * Each route needs a permission, which the use case checks again:
  * `platform:entitlements.view` to see claims and the policy,
  * `platform:entitlements.grant` to grant and take back,
  * `platform:entitlements.policy` to change the policy, and
- * `platform:billing.price_books` to publish a book or move a business to it.
+ * `platform:billing.price_books` to publish a book or move a business to it,
+ * and `platform:tax.manage` to see and set HK's tax standings (ADR 0127).
  */
 export const CORE_STAFF_BILLING_ROUTES = {
   /** GET: every claim of the business, taken back or not, oldest first. */
@@ -32,6 +33,12 @@ export const CORE_STAFF_BILLING_ROUTES = {
   priceBooks: '/staff/price-books',
   /** GET: HK's policy. PUT: changes it, at the version read. */
   policy: '/staff/entitlement-policy',
+  /**
+   * GET: HK's standings for tax in a country, the earliest first. POST:
+   * sets a new one, from now or a later instant (ADR 0127). A standing is
+   * never changed: a later one follows it.
+   */
+  taxStandings: '/staff/tax-standings/:country',
 } as const;
 
 /**
@@ -115,3 +122,38 @@ export const staffSetPolicyRequest = z.strictObject({
   version: z.number().int().min(0),
 });
 export type StaffSetPolicyRequest = z.infer<typeof staffSetPolicyRequest>;
+
+/** The kinds of HK's standing in a country (ADR 0127). */
+export const TAX_STANDING_KIND_VALUES = [
+  'registered',
+  'by_customer',
+  'reverse_charge',
+  'not_liable',
+] as const;
+
+export const staffSetTaxStandingRequest = z.strictObject({
+  kind: z.enum(TAX_STANDING_KIND_VALUES),
+  /** HK's tax number there: for `registered` and `by_customer` only. */
+  taxNumber: z.string().min(1).max(64).optional(),
+  /** ISO 8601: from when. Now when absent; never in the past. */
+  from: instant.optional(),
+});
+export type StaffSetTaxStandingRequest = z.infer<
+  typeof staffSetTaxStandingRequest
+>;
+
+export const taxStandingView = z.object({
+  id: z.uuid(),
+  country: z.string(),
+  kind: z.enum(TAX_STANDING_KIND_VALUES),
+  taxNumber: z.string().nullable(),
+  from: z.string(),
+  setBy: z.uuid(),
+  setAt: z.string(),
+});
+export type TaxStandingView = z.infer<typeof taxStandingView>;
+
+export const taxStandingList = z.object({
+  standings: z.array(taxStandingView),
+});
+export type TaxStandingList = z.infer<typeof taxStandingList>;

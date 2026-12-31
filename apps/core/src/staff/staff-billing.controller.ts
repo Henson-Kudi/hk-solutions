@@ -7,6 +7,8 @@ import {
   staffPriceMoveRequest,
   staffPublishPriceBookRequest,
   staffSetPolicyRequest,
+  staffSetTaxStandingRequest,
+  taxStandingView,
   type BillingChangeView,
   type ClaimList,
   type ClaimView,
@@ -16,9 +18,16 @@ import {
   type StaffPriceMoveRequest,
   type StaffPublishPriceBookRequest,
   type StaffSetPolicyRequest,
+  type StaffSetTaxStandingRequest,
+  type TaxStandingList,
+  type TaxStandingView,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
-import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
+import {
+  BILLING_STAFF_PERMISSIONS,
+  TAX_STANDING_PERMISSIONS,
+} from '@hk/core/billing/application';
+import type { TaxStanding } from '@hk/core/billing/domain';
 import {
   STAFF_PERMISSIONS as ENTITLEMENT_STAFF_PERMISSIONS,
   type StaffActor,
@@ -50,8 +59,14 @@ const VIEW = ENTITLEMENT_STAFF_PERMISSIONS.viewClaims;
 const GRANT = ENTITLEMENT_STAFF_PERMISSIONS.grant;
 const POLICY = ENTITLEMENT_STAFF_PERMISSIONS.setPolicy;
 const PRICE_BOOKS = BILLING_STAFF_PERMISSIONS.priceBooks;
+const TAX = TAX_STANDING_PERMISSIONS.manage;
 
 const idParam = new ZodValidationPipe(z.uuid());
+/** A country as the packs name it: "CM", "AE". */
+const countryParam = new ZodValidationPipe(z.string().regex(/^[A-Z]{2}$/));
+
+const standingOf = (standing: TaxStanding): TaxStandingView =>
+  taxStandingView.parse(standing);
 
 const actorOf = (staff: StaffPrincipal): StaffActor => ({
   staffId: staff.staffId,
@@ -198,6 +213,39 @@ export class StaffBillingController {
     return policyOf(
       await this.core.entitlements.setPolicy({
         staff: actorOf(staff),
+        ...body,
+      }),
+    );
+  }
+
+  @Get(CORE_STAFF_BILLING_ROUTES.taxStandings)
+  @RequireStaff(TAX)
+  async taxStandings(
+    @CurrentPrincipal() staff: StaffPrincipal,
+    @Param('country', countryParam) country: string,
+  ): Promise<TaxStandingList> {
+    const standings = await this.core.taxStandings.taxStandingsOf({
+      staff: actorOf(staff),
+      country,
+    });
+    return { standings: standings.map(standingOf) };
+  }
+
+  /** HK's own, in no business: one system transaction (ADR 0127). */
+  @Post(CORE_STAFF_BILLING_ROUTES.taxStandings)
+  @RequireStaff(TAX)
+  @Idempotent()
+  @HttpCode(201)
+  async setTaxStanding(
+    @CurrentPrincipal() staff: StaffPrincipal,
+    @Param('country', countryParam) country: string,
+    @Body(new ZodValidationPipe(staffSetTaxStandingRequest))
+    body: StaffSetTaxStandingRequest,
+  ): Promise<TaxStandingView> {
+    return standingOf(
+      await this.core.taxStandings.setTaxStanding({
+        staff: actorOf(staff),
+        country,
         ...body,
       }),
     );
