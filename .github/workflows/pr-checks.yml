@@ -186,10 +186,63 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm nx run e2e:e2e
 
+  visual:
+    name: visual tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to see which files the pull request changes
+
+      - name: Does this change touch the client libs?
+        id: scope
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" \
+            | grep -qE '^libs/client/|^tools/scripts/visual-tests\.mjs$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.base\.json)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the components are built from changed: skipped."
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+      - if: steps.scope.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # Storybook is built on the runner; the screenshots are taken in
+      # Playwright's Linux image, as on a developer's machine (ADR 0129).
+      - name: Screenshot every story in light, dark and right to left
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm visual
+
+      - name: Keep the differences for the reviewer
+        if: failure() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-differences
+          path: dist/visual-test-results
+          retention-days: 14
+
   pr-checks:
     name: pr-checks
     if: always()
-    needs: [verify, boundaries, secrets, e2e]
+    needs: [verify, boundaries, secrets, e2e, visual]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -199,12 +252,15 @@ jobs:
           echo "boundaries: $BOUNDARIES"
           echo "secrets:    $SECRETS"
           echo "e2e:        $E2E"
+          echo "visual:     $VISUAL"
           test "$VERIFY" = "success"
           test "$BOUNDARIES" = "success"
           test "$SECRETS" = "success"
           test "$E2E" = "success"
+          test "$VISUAL" = "success"
         env:
           VERIFY: ${{ needs.verify.result }}
           BOUNDARIES: ${{ needs.boundaries.result }}
           SECRETS: ${{ needs.secrets.result }}
           E2E: ${{ needs.e2e.result }}
+          VISUAL: ${{ needs.visual.result }}

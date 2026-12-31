@@ -13,6 +13,7 @@
     ".storybook/**",
     "src/**/*.spec.ts",
     "src/**/*.spec.tsx",
-    "src/**/*.stories.tsx"
+    "src/**/*.stories.tsx",
+    "visual/**"
   ]
 }
