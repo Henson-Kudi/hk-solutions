@@ -255,6 +255,7 @@ export const createFixturePack = (): CountryPack => {
           ],
         },
       ],
+      taxIdField: 'tax_id',
       taxIdValidator: fixtureTaxIdValidator,
     },
     documents: {

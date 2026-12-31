@@ -7,3 +7,4 @@ export * from './lib/in-memory';
 export * from './lib/ports';
 export * from './lib/usage';
 export * from './lib/tax-standings';
+export * from './lib/tax-of-charge';

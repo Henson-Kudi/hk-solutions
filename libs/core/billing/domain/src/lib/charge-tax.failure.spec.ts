@@ -6,7 +6,7 @@ import type { TaxStanding } from './tax-standing';
 /**
  * ⚑ Money path: the tax on HK's charges (ADR 0128). Written before the
  * code and merged with each test the code must make pass marked
- * `it.failing`. The code PR turns each into `it` and changes nothing else
+ * `it.failing`. The code PR turned each into `it` and changed nothing else
  * here.
  *
  * A Cameroon business pays 23 000 francs a month, before tax. The pack's
@@ -72,7 +72,7 @@ describe('the tax on a charge (ADR 0128)', () => {
       expect(rates.asked.times).toBe(0);
     });
 
-    it.failing('registered: the standard tax, as the pack works it out', () => {
+    it('registered: the standard tax, as the pack works it out', () => {
       expect(taxFor([standing('registered')])).toEqual(
         ok({
           treatment: 'standard',
@@ -83,78 +83,66 @@ describe('the tax on a charge (ADR 0128)', () => {
       );
     });
 
-    it.failing(
-      'by customer: reverse charge for a business with a tax number, the standard tax for one without',
-      () => {
-        const rates = pack();
-        expect(taxFor([standing('by_customer')], true, rates)).toEqual(
+    it('by customer: reverse charge for a business with a tax number, the standard tax for one without', () => {
+      const rates = pack();
+      expect(taxFor([standing('by_customer')], true, rates)).toEqual(
+        ok({
+          treatment: 'reverse_charge',
+          standingId: 'standing-by_customer',
+          taxCode: null,
+          amount: '0',
+        }),
+      );
+      expect(rates.asked.times).toBe(0);
+      expect(taxFor([standing('by_customer')], false)).toEqual(
+        ok({
+          treatment: 'standard',
+          standingId: 'standing-by_customer',
+          taxCode: 'TVA_STD',
+          amount: '4428',
+        }),
+      );
+    });
+
+    it('reverse charge and not liable: no tax charged, the treatment recorded, the pack not asked', () => {
+      const rates = pack();
+      for (const kind of ['reverse_charge', 'not_liable'] as const) {
+        expect(taxFor([standing(kind)], false, rates)).toEqual(
           ok({
-            treatment: 'reverse_charge',
-            standingId: 'standing-by_customer',
+            treatment: kind,
+            standingId: `standing-${kind}`,
             taxCode: null,
             amount: '0',
           }),
         );
-        expect(rates.asked.times).toBe(0);
-        expect(taxFor([standing('by_customer')], false)).toEqual(
-          ok({
-            treatment: 'standard',
-            standingId: 'standing-by_customer',
-            taxCode: 'TVA_STD',
-            amount: '4428',
-          }),
-        );
-      },
-    );
+      }
+      expect(rates.asked.times).toBe(0);
+    });
 
-    it.failing(
-      'reverse charge and not liable: no tax charged, the treatment recorded, the pack not asked',
-      () => {
-        const rates = pack();
-        for (const kind of ['reverse_charge', 'not_liable'] as const) {
-          expect(taxFor([standing(kind)], false, rates)).toEqual(
-            ok({
-              treatment: kind,
-              standingId: `standing-${kind}`,
-              taxCode: null,
-              amount: '0',
-            }),
-          );
-        }
-        expect(rates.asked.times).toBe(0);
-      },
-    );
+    it('the standing in effect at the issue: the latest that started by then, not one that starts later', () => {
+      const standings = [
+        standing('registered', '2027-01-01T00:00:00.000Z', 'first'),
+        standing('not_liable', '2027-03-10T09:00:00.000Z', 'second'),
+        standing('registered', '2027-04-01T00:00:00.000Z', 'third'),
+      ];
+      expect(taxFor(standings)).toMatchObject({
+        ok: true,
+        value: { treatment: 'not_liable', standingId: 'second' },
+      });
+    });
 
-    it.failing(
-      'the standing in effect at the issue: the latest that started by then, not one that starts later',
-      () => {
-        const standings = [
-          standing('registered', '2027-01-01T00:00:00.000Z', 'first'),
-          standing('not_liable', '2027-03-10T09:00:00.000Z', 'second'),
-          standing('registered', '2027-04-01T00:00:00.000Z', 'third'),
-        ];
-        expect(taxFor(standings)).toMatchObject({
-          ok: true,
-          value: { treatment: 'not_liable', standingId: 'second' },
-        });
-      },
-    );
-
-    it.failing(
-      'refuses when the pack has no rate for the day: never issued without the tax HK owes',
-      () => {
-        const gap = new DomainError(
-          'RATE_NOT_IN_EFFECT',
-          'No rate covers the date.',
-          {
-            kind: 'invariant',
-          },
-        );
-        const read = taxFor([standing('registered')], false, pack(err(gap)));
-        expect(read.ok).toBe(false);
-        expect(!read.ok && read.error.code).toBe('RATE_NOT_IN_EFFECT');
-      },
-    );
+    it('refuses when the pack has no rate for the day: never issued without the tax HK owes', () => {
+      const gap = new DomainError(
+        'RATE_NOT_IN_EFFECT',
+        'No rate covers the date.',
+        {
+          kind: 'invariant',
+        },
+      );
+      const read = taxFor([standing('registered')], false, pack(err(gap)));
+      expect(read.ok).toBe(false);
+      expect(!read.ok && read.error.code).toBe('RATE_NOT_IN_EFFECT');
+    });
   });
 
   describe('a charge issued with it', () => {
@@ -190,37 +178,31 @@ describe('the tax on a charge (ADR 0128)', () => {
       expect(read.ok && 'tax' in read.value.charge).toBe(false);
     });
 
-    it.failing(
-      'adds the tax on top: the total is the price and the tax, and that is due',
-      () => {
-        const read = issue(standard);
-        expect(read.ok && read.value.charge).toMatchObject({
-          amount: NET,
-          tax: { ...standard, total: '27428' },
-          creditApplied: '0',
-          due: '27428',
-          status: 'OPEN',
-        });
-      },
-    );
+    it('adds the tax on top: the total is the price and the tax, and that is due', () => {
+      const read = issue(standard);
+      expect(read.ok && read.value.charge).toMatchObject({
+        amount: NET,
+        tax: { ...standard, total: '27428' },
+        creditApplied: '0',
+        due: '27428',
+        status: 'OPEN',
+      });
+    });
 
-    it.failing(
-      'takes credit off the total, and is paid at once when credit covers it',
-      () => {
-        const part = issue(standard, '5000');
-        expect(part.ok && part.value.charge).toMatchObject({
-          creditApplied: '5000',
-          due: '22428',
-        });
-        const whole = issue(standard, '30000');
-        expect(whole.ok && whole.value).toMatchObject({
-          charge: { creditApplied: '27428', due: '0', status: 'PAID' },
-          creditLeft: '2572',
-        });
-      },
-    );
+    it('takes credit off the total, and is paid at once when credit covers it', () => {
+      const part = issue(standard, '5000');
+      expect(part.ok && part.value.charge).toMatchObject({
+        creditApplied: '5000',
+        due: '22428',
+      });
+      const whole = issue(standard, '30000');
+      expect(whole.ok && whole.value).toMatchObject({
+        charge: { creditApplied: '27428', due: '0', status: 'PAID' },
+        creditLeft: '2572',
+      });
+    });
 
-    it.failing('records a reverse charge with nothing added', () => {
+    it('records a reverse charge with nothing added', () => {
       const reverse = {
         treatment: 'reverse_charge' as const,
         standingId: 'standing-by_customer',
@@ -234,22 +216,19 @@ describe('the tax on a charge (ADR 0128)', () => {
       });
     });
 
-    it.failing(
-      'refuses a tax not in the currency’s minor units, negative, or charged under a treatment that charges none',
-      () => {
-        for (const [tax, currency] of [
-          [{ ...standard, amount: '4428.5' }, 'XAF'],
-          [{ ...standard, amount: '44.281' }, 'AED'],
-          [{ ...standard, amount: '-1' }, 'XAF'],
-          [{ ...standard, treatment: 'reverse_charge' as const }, 'XAF'],
-        ] as const) {
-          const read = issue(tax, '0', currency);
-          expect([read.ok, !read.ok && read.error.code]).toEqual([
-            false,
-            CHARGE_ERRORS.FIELD_INVALID,
-          ]);
-        }
-      },
-    );
+    it('refuses a tax not in the currency’s minor units, negative, or charged under a treatment that charges none', () => {
+      for (const [tax, currency] of [
+        [{ ...standard, amount: '4428.5' }, 'XAF'],
+        [{ ...standard, amount: '44.281' }, 'AED'],
+        [{ ...standard, amount: '-1' }, 'XAF'],
+        [{ ...standard, treatment: 'reverse_charge' as const }, 'XAF'],
+      ] as const) {
+        const read = issue(tax, '0', currency);
+        expect([read.ok, !read.ok && read.error.code]).toEqual([
+          false,
+          CHARGE_ERRORS.FIELD_INVALID,
+        ]);
+      }
+    });
   });
 });

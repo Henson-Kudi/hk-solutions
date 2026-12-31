@@ -31,8 +31,8 @@ import type { Actor, BusinessScope, ChargeTaxRates, StaffActor } from './ports';
 /**
  * ⚑ Money path: HK's charges carry the tax of HK's standing in the
  * business's country (ADR 0128). Written before the code and merged with
- * each test the code must make pass marked `it.failing`. The code PR turns
- * each into `it` and changes nothing else here.
+ * each test the code must make pass marked `it.failing`. The code PR turned
+ * each into `it` and changed nothing else here.
  *
  * A business in Douala subscribes to Sales, 15 000 francs a month before
  * tax, and adds Inventory halfway through a paid period (4 000 francs for
@@ -193,138 +193,117 @@ describe('a charge, under HK’s standing in the business’s country (ADR 0128)
     expect(made.asked).toEqual([]);
   });
 
-  it.failing(
-    'adds the standard tax when HK is registered, asked of the pack for the business’s day',
-    async () => {
-      const made = await world({ standings: [standing('registered')] });
-      const { charge } = await made.issue();
-      expect(charge).toMatchObject({
-        amount: '15000',
-        tax: {
-          treatment: 'standard',
-          standingId: id(0x7a01),
-          taxCode: 'TVA_STD',
-          amount: '2888',
-          total: '17888',
-        },
-        creditApplied: '0',
-        due: '17888',
-      });
-      expect(made.asked).toEqual([
-        { country: 'CM', currency: 'XAF', net: '15000', date: '2026-03-20' },
-      ]);
-    },
-  );
+  it('adds the standard tax when HK is registered, asked of the pack for the business’s day', async () => {
+    const made = await world({ standings: [standing('registered')] });
+    const { charge } = await made.issue();
+    expect(charge).toMatchObject({
+      amount: '15000',
+      tax: {
+        treatment: 'standard',
+        standingId: id(0x7a01),
+        taxCode: 'TVA_STD',
+        amount: '2888',
+        total: '17888',
+      },
+      creditApplied: '0',
+      due: '17888',
+    });
+    expect(made.asked).toEqual([
+      { country: 'CM', currency: 'XAF', net: '15000', date: '2026-03-20' },
+    ]);
+  });
 
-  it.failing(
-    'by customer: a business with a tax number accounts for the tax itself',
-    async () => {
-      const made = await world({
-        standings: [standing('by_customer')],
-        hasTaxNumber: true,
-      });
-      const { charge } = await made.issue();
-      expect(charge).toMatchObject({
-        tax: {
-          treatment: 'reverse_charge',
-          taxCode: null,
-          amount: '0',
-          total: '15000',
-        },
-        due: '15000',
-      });
-      expect(made.asked).toEqual([]);
-    },
-  );
+  it('by customer: a business with a tax number accounts for the tax itself', async () => {
+    const made = await world({
+      standings: [standing('by_customer')],
+      hasTaxNumber: true,
+    });
+    const { charge } = await made.issue();
+    expect(charge).toMatchObject({
+      tax: {
+        treatment: 'reverse_charge',
+        taxCode: null,
+        amount: '0',
+        total: '15000',
+      },
+      due: '15000',
+    });
+    expect(made.asked).toEqual([]);
+  });
 
-  it.failing(
-    'by customer: a business without one is charged the tax',
-    async () => {
-      const made = await world({
-        standings: [standing('by_customer')],
-        hasTaxNumber: false,
-      });
-      const { charge } = await made.issue();
-      expect(charge).toMatchObject({
-        tax: { treatment: 'standard', amount: '2888', total: '17888' },
-        due: '17888',
-      });
-    },
-  );
+  it('by customer: a business without one is charged the tax', async () => {
+    const made = await world({
+      standings: [standing('by_customer')],
+      hasTaxNumber: false,
+    });
+    const { charge } = await made.issue();
+    expect(charge).toMatchObject({
+      tax: { treatment: 'standard', amount: '2888', total: '17888' },
+      due: '17888',
+    });
+  });
 
-  it.failing(
-    'keeps the tax it was issued with when a later standing is set',
-    async () => {
-      const made = await world({ standings: [standing('registered')] });
-      const issued = await made.issue();
-      await made.store.unitOfWork.system(() =>
-        made.store.taxStandings.insertStanding(
-          standing('not_liable', '2026-03-20T09:00:01.000Z', 2),
-        ),
-      );
-      made.clock.set('2026-03-21T09:00:00.000Z');
-      const open = (await made.account()).openCharge;
-      expect(open?.charge.tax).toEqual(issued.charge.tax);
-      expect(open?.charge).toMatchObject({
-        tax: { treatment: 'standard' },
-        due: '17888',
-      });
-    },
-  );
+  it('keeps the tax it was issued with when a later standing is set', async () => {
+    const made = await world({ standings: [standing('registered')] });
+    const issued = await made.issue();
+    await made.store.unitOfWork.system(() =>
+      made.store.taxStandings.insertStanding(
+        standing('not_liable', '2026-03-20T09:00:01.000Z', 2),
+      ),
+    );
+    made.clock.set('2026-03-21T09:00:00.000Z');
+    const open = (await made.account()).openCharge;
+    expect(open?.charge.tax).toEqual(issued.charge.tax);
+    expect(open?.charge).toMatchObject({
+      tax: { treatment: 'standard' },
+      due: '17888',
+    });
+  });
 
-  it.failing(
-    'is settled only by the total: the price alone becomes credit',
-    async () => {
-      const made = await world({ standings: [standing('registered')] });
-      const { charge } = await made.issue();
-      const short = await made.pay(charge.id, '15000', 'pay-short');
-      expect(short.record).toMatchObject({
-        outcome: 'credited',
-        reason: 'amount_mismatch',
-      });
-      const whole = await made.pay(charge.id, '17888', 'pay-whole');
-      expect(whole.record).toMatchObject({ outcome: 'paid' });
-    },
-  );
+  it('is settled only by the total: the price alone becomes credit', async () => {
+    const made = await world({ standings: [standing('registered')] });
+    const { charge } = await made.issue();
+    const short = await made.pay(charge.id, '15000', 'pay-short');
+    expect(short.record).toMatchObject({
+      outcome: 'credited',
+      reason: 'amount_mismatch',
+    });
+    const whole = await made.pay(charge.id, '17888', 'pay-whole');
+    expect(whole.record).toMatchObject({ outcome: 'paid' });
+  });
 
-  it.failing(
-    'is not issued when the pack has no rate for the day, and nothing is stored',
-    async () => {
-      const gap = new DomainError(
-        'RATE_NOT_IN_EFFECT',
-        'No rate covers the date.',
-        {
-          kind: 'invariant',
-        },
-      );
-      const made = await world({
-        standings: [standing('registered')],
-        rates: err(gap),
-      });
-      expect(await errorOf(() => made.issue())).toBe('RATE_NOT_IN_EFFECT');
-      expect((await made.account()).charges).toEqual([]);
-    },
-  );
+  it('is not issued when the pack has no rate for the day, and nothing is stored', async () => {
+    const gap = new DomainError(
+      'RATE_NOT_IN_EFFECT',
+      'No rate covers the date.',
+      {
+        kind: 'invariant',
+      },
+    );
+    const made = await world({
+      standings: [standing('registered')],
+      rates: err(gap),
+    });
+    expect(await errorOf(() => made.issue())).toBe('RATE_NOT_IN_EFFECT');
+    expect((await made.account()).charges).toEqual([]);
+  });
 
-  it.failing(
-    'an addition carries the tax too, on what the days left cost',
-    async () => {
-      const made = await world({ standings: [standing('registered')] });
-      const first = await made.issue();
-      await made.pay(first.charge.id, first.charge.due, 'pay-first');
-      // 15 of the period's 30 days are left: 8 000 x 15 / 30 = 4 000.
-      made.clock.set('2026-04-29T09:00:00.000Z');
-      const change = await made.changes.addProducts({
-        scope: SHOP,
-        actor: owner,
-        products: ['inventory'],
-      });
-      expect(change.addition?.charge).toMatchObject({
-        kind: 'addition',
-        amount: '4000',
-        tax: { treatment: 'standard', amount: '770', total: '4770' },
-        due: '4770',
-      });
-    },
-  );
+  it('an addition carries the tax too, on what the days left cost', async () => {
+    const made = await world({ standings: [standing('registered')] });
+    const first = await made.issue();
+    await made.pay(first.charge.id, first.charge.due, 'pay-first');
+    // 15 of the period's 30 days are left: 8 000 x 15 / 30 = 4 000.
+    made.clock.set('2026-04-29T09:00:00.000Z');
+    const change = await made.changes.addProducts({
+      scope: SHOP,
+      actor: owner,
+      products: ['inventory'],
+    });
+    expect(change.addition?.charge).toMatchObject({
+      kind: 'addition',
+      amount: '4000',
+      tax: { treatment: 'standard', amount: '770', total: '4770' },
+      due: '4770',
+    });
+  });
 });

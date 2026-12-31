@@ -353,14 +353,21 @@ describeWithPostgres('billing on PostgreSQL', () => {
       expiresAt: '2026-04-22T08:00:00Z',
       paidAt: null,
       terms: '{}',
+      // No standing: no tax (ADR 0128).
+      taxTreatment: null,
+      taxStandingId: null,
+      taxCode: null,
+      taxAmount: '0',
       ...overrides,
     };
     return sql`insert into ${table('billing_charges')}
         (id, tenant_id, business_id, kind, currency, amount, credit_applied, due, status,
-         collection, issued_at, expires_at, paid_at, terms)
+         collection, issued_at, expires_at, paid_at, terms,
+         tax_treatment, tax_standing_id, tax_code, tax_amount)
       values (${rowId}, ${scope.tenantId}, ${row.businessId}, ${row.kind}, ${row.currency},
               ${row.amount}, ${row.creditApplied}, ${row.due}, ${row.status}, ${row.collection},
-              ${row.issuedAt}, ${row.expiresAt}, ${row.paidAt}, ${row.terms}::json)`;
+              ${row.issuedAt}, ${row.expiresAt}, ${row.paidAt}, ${row.terms}::json,
+              ${row.taxTreatment}, ${row.taxStandingId}, ${row.taxCode}, ${row.taxAmount})`;
   };
 
   const insertCredit = (
@@ -500,10 +507,9 @@ describeWithPostgres('billing on PostgreSQL', () => {
     for (const testCase of chargeStatusGuardConformance) {
       it(testCase.name, () => testCase.run(storage));
     }
-    // ⚑ Written first, and merged as it.failing (ADR 0128): the charges
-    // table has no tax columns until the code PR.
+    // ⚑ Written first, and merged as it.failing (ADR 0128).
     for (const testCase of chargeTaxConformance) {
-      it.failing(testCase.name, () => testCase.run(storage));
+      it(testCase.name, () => testCase.run(storage));
     }
   });
 
@@ -1126,6 +1132,42 @@ describeWithPostgres('billing on PostgreSQL', () => {
         'terms that are not an object',
         { terms: '[]' },
         'billing_charges_terms',
+      ],
+      // ⚑ The tax (ADR 0128).
+      [
+        'a due that leaves out its tax',
+        {
+          taxTreatment: 'standard',
+          taxStandingId: id(0x7a01),
+          taxCode: 'TVA_STD',
+          taxAmount: '4428',
+        },
+        'billing_charges_amounts',
+      ],
+      [
+        'a tax without a standing',
+        { taxAmount: '4428', due: '27428' },
+        'billing_charges_tax',
+      ],
+      [
+        'a tax charged under a reverse charge',
+        {
+          taxTreatment: 'reverse_charge',
+          taxStandingId: id(0x7a01),
+          taxAmount: '4428',
+          due: '27428',
+        },
+        'billing_charges_tax',
+      ],
+      [
+        'the standard tax without the pack’s code',
+        {
+          taxTreatment: 'standard',
+          taxStandingId: id(0x7a01),
+          taxAmount: '4428',
+          due: '27428',
+        },
+        'billing_charges_tax',
       ],
     ])(
       'refuse a charge with %s, whatever code writes it',

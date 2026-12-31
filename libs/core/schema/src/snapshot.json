@@ -11342,6 +11342,38 @@
           "primaryKey": false,
           "notNull": true
         },
+        "tax_treatment": {
+          "name": "tax_treatment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_standing_id": {
+          "name": "tax_standing_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_code": {
+          "name": "tax_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_amount": {
+          "name": "tax_amount",
+          "type": "numeric(20, 4)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "total": {
+          "name": "total",
+          "type": "numeric(20, 4)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": { "as": "amount + tax_amount", "type": "stored" }
+        },
         "credit_applied": {
           "name": "credit_applied",
           "type": "numeric(20, 4)",
@@ -11505,7 +11537,11 @@
         },
         "billing_charges_amounts": {
           "name": "billing_charges_amounts",
-          "value": "\"core\".\"billing_charges\".\"amount\" >= 0 and \"core\".\"billing_charges\".\"credit_applied\" >= 0\n          and \"core\".\"billing_charges\".\"due\" = \"core\".\"billing_charges\".\"amount\" - \"core\".\"billing_charges\".\"credit_applied\"\n          and \"core\".\"billing_charges\".\"due\" >= 0"
+          "value": "\"core\".\"billing_charges\".\"amount\" >= 0 and \"core\".\"billing_charges\".\"tax_amount\" >= 0\n          and \"core\".\"billing_charges\".\"credit_applied\" >= 0\n          and \"core\".\"billing_charges\".\"due\" = \"core\".\"billing_charges\".\"amount\" + \"core\".\"billing_charges\".\"tax_amount\" - \"core\".\"billing_charges\".\"credit_applied\"\n          and \"core\".\"billing_charges\".\"due\" >= 0"
+        },
+        "billing_charges_tax": {
+          "name": "billing_charges_tax",
+          "value": "(\"core\".\"billing_charges\".\"tax_treatment\" is null and \"core\".\"billing_charges\".\"tax_standing_id\" is null\n              and \"core\".\"billing_charges\".\"tax_code\" is null and \"core\".\"billing_charges\".\"tax_amount\" = 0)\n          or (\"core\".\"billing_charges\".\"tax_treatment\" = 'standard' and \"core\".\"billing_charges\".\"tax_standing_id\" is not null\n              and \"core\".\"billing_charges\".\"tax_code\" is not null)\n          or (\"core\".\"billing_charges\".\"tax_treatment\" in ('reverse_charge', 'not_liable')\n              and \"core\".\"billing_charges\".\"tax_standing_id\" is not null\n              and \"core\".\"billing_charges\".\"tax_code\" is null and \"core\".\"billing_charges\".\"tax_amount\" = 0)"
         },
         "billing_charges_expiry": {
           "name": "billing_charges_expiry",

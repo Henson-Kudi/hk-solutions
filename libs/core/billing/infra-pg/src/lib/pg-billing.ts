@@ -17,6 +17,7 @@ import {
   CHARGE_ERRORS,
   TAX_STANDING_ERRORS,
   type Charge,
+  type ChargeTaxTreatment,
   type ChargeStatus,
   type PriceBook,
   type Subscription,
@@ -363,6 +364,18 @@ const chargeOf = (row: ChargeRow): StoredCharge => ({
     issuedAt: instant(row.issuedAt),
     expiresAt: instant(row.expiresAt),
     paidAt: instantOrNull(row.paidAt),
+    // Only a charge issued under a standing has a tax (ADR 0128).
+    ...(row.taxTreatment === null || row.taxStandingId === null
+      ? {}
+      : {
+          tax: {
+            treatment: row.taxTreatment as ChargeTaxTreatment,
+            standingId: row.taxStandingId,
+            taxCode: row.taxCode,
+            amount: amountOf(row.taxAmount, row.currency),
+            total: amountOf(row.total ?? row.amount, row.currency),
+          },
+        }),
   },
   terms: row.terms as ChargeTerms,
 });
@@ -393,6 +406,10 @@ export class PgChargeRepository implements ChargeRepository {
         kind: charge.kind,
         currency: charge.currency,
         amount: charge.amount,
+        taxTreatment: charge.tax?.treatment ?? null,
+        taxStandingId: charge.tax?.standingId ?? null,
+        taxCode: charge.tax?.taxCode ?? null,
+        taxAmount: charge.tax?.amount ?? '0',
         creditApplied: charge.creditApplied,
         due: charge.due,
         status: charge.status,

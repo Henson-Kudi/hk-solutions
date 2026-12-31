@@ -19,6 +19,7 @@ import {
   type BillingOptions,
   type BillingService,
   type ChangesService,
+  type ChargeTaxRates,
   type ChargingOptions,
   type ChargingService,
   type TaxStandingsService,
@@ -65,7 +66,13 @@ import {
 } from '@hk/core/tenancy/infra-pg';
 import type { PackRegistry } from '@hk/country-packs/kernel';
 import type { Database } from '@hk/platform/db';
-import type { Clock } from '@hk/platform/universal';
+import {
+  Money,
+  currencyCode,
+  minorUnitsOf,
+  ok,
+  type Clock,
+} from '@hk/platform/universal';
 
 export interface AssembleBillingOptions {
   /** The database object every other service of core uses too. */
@@ -183,11 +190,35 @@ export const assembleBilling = (
     entitlements,
     ...entitlementsStorage,
   });
+  const taxStandings = new PgTaxStandingStore(tables);
   const storage = {
     priceBooks: new PgPriceBookStore(tables),
     subscriptions: new PgSubscriptionRepository(tables),
     unitOfWork: createPgBillingUnitOfWork(database),
     renewals: new PgRenewalNotes(tables.renewals, database),
+  };
+  // ⚑ The standard tax on one of HK's charges, as the business's country
+  // pack works it out: its default sale code, its rate on the day, its
+  // rounding (ADR 0128). The pack's refusal is the answer.
+  const taxRates: ChargeTaxRates = {
+    standardTax: ({ country, currency, net, date }) => {
+      const pack = packs.find(country);
+      if (!pack.ok) return pack;
+      const { tax } = pack.value;
+      const taxCode = tax.defaultSaleCode;
+      const calculated = tax.calculate({
+        date,
+        direction: 'sale',
+        lines: [{ id: 'charge', net: Money.of(net, currency), taxCode }],
+      });
+      if (!calculated.ok) return calculated;
+      return ok({
+        amount: calculated.value.totalTax.amount.toFixed(
+          minorUnitsOf(currencyCode(currency)),
+        ),
+        taxCode,
+      });
+    },
   };
   const billingParts: BillingOptions = {
     ...storage,
@@ -213,6 +244,9 @@ export const assembleBilling = (
     clock: now,
     newId,
     audit,
+    // HK's standing in the business's country decides the tax (ADR 0128).
+    taxStandings,
+    taxRates,
   };
   const charging = createCharging(chargingParts);
   return {
@@ -224,7 +258,7 @@ export const assembleBilling = (
       charging,
     }),
     taxStandings: createTaxStandings({
-      standings: new PgTaxStandingStore(tables),
+      standings: taxStandings,
       // The country's own check of a tax number, from its pack.
       checks: {
         checkerOf: (country) => {

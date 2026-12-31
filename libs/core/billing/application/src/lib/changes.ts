@@ -47,6 +47,7 @@ import type {
   TrialStarter,
   UsageReader,
 } from './ports';
+import { taxOfCharge } from './tax-of-charge';
 
 /**
  * Billing's use cases, part 3 (ADR 0051): changing a subscription. Adding
@@ -100,7 +101,7 @@ export interface ChangesOptions {
   renewals: RenewalNotes;
   /**
    * HK's standings for tax, and the packs' rates (ADR 0128). Without both,
-   * no charge carries tax. Until the code PR they are not used.
+   * no charge carries tax.
    */
   taxStandings?: TaxStandingStore;
   taxRates?: ChargeTaxRates;
@@ -264,6 +265,9 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
     newId,
     audit,
     renewals,
+    taxStandings,
+    taxRates,
+    profiles,
   } = options;
   const chargePorts = { charges, credit, newId };
 
@@ -499,12 +503,28 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           throw changedMeanwhile();
         }
         if (open) await cancelStoredCharge(chargePorts, open, now);
+        // The tax of HK's standing in the business's country (ADR 0128).
+        const profile = await profiles?.profileOf(scope);
+        const tax = profile
+          ? await taxOfCharge(
+              { taxStandings, taxRates },
+              {
+                country: profile.country,
+                timeZone: profile.timeZone,
+                hasTaxNumber: profile.hasTaxNumber ?? false,
+                currency: book.currency,
+                net: plan.charge,
+                issuedAt: now,
+              },
+            )
+          : null;
         const issued = valueOf(
           issueCharge({
             id: newId(),
             kind: 'addition',
             currency: book.currency,
             amount: plan.charge,
+            tax,
             credit: await credit.balance(book.currency),
             collection,
             issuedAt: now,

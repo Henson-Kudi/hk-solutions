@@ -69,9 +69,12 @@ export interface BusinessProfilesAdapter {
    * What billing needs to know of a business: null when there is no such
    * business, or when the unit of work is open for another one.
    */
-  profileOf(
-    scope: BusinessScope,
-  ): Promise<{ country: string; timeZone: string } | null>;
+  profileOf(scope: BusinessScope): Promise<{
+    country: string;
+    timeZone: string;
+    /** Its registration holds its country's tax number field (ADR 0128). */
+    hasTaxNumber: boolean;
+  } | null>;
   /**
    * The currencies a country's businesses keep their books in, as its pack
    * lists them. Empty for a country HK does not serve. Reads no business,
@@ -99,7 +102,14 @@ export const createBusinessProfiles = (
       ) {
         return null;
       }
-      return { country: business.country, timeZone: business.timeZone };
+      const pack = packs.find(business.country);
+      const field = pack.ok ? pack.value.business.taxIdField : null;
+      const value = field === null ? undefined : business.registration[field];
+      return {
+        country: business.country,
+        timeZone: business.timeZone,
+        hasTaxNumber: typeof value === 'string' && value.trim() !== '',
+      };
     },
     currenciesOf: async (country) => {
       const pack = packs.find(country);

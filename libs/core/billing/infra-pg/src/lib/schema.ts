@@ -162,11 +162,22 @@ export const billingTables = (schema: PgSchema) => {
       /** "first", "renewal", "restart" or "addition". */
       kind: text('kind').notNull(),
       currency: text('currency').notNull(),
-      /** What it is for costs. */
+      /** What it is for costs, before tax. */
       amount: amount('amount').notNull(),
+      /**
+       * The tax it was issued with (ADR 0128), fixed then. A charge issued
+       * while HK had no standing in the business's country has no
+       * treatment, no standing, no code and a tax of zero.
+       */
+      taxTreatment: text('tax_treatment'),
+      taxStandingId: uuid('tax_standing_id'),
+      taxCode: text('tax_code'),
+      taxAmount: amount('tax_amount').notNull().default('0'),
+      /** The amount and the tax: worked out by the database, never written. */
+      total: amount('total').generatedAlwaysAs(sql`amount + tax_amount`),
       /** Credit used towards it when it was issued. */
       creditApplied: amount('credit_applied').notNull(),
-      /** What must be paid: amount less the credit applied. */
+      /** What must be paid: the total less the credit applied. */
       due: amount('due').notNull(),
       /** "OPEN", "PAID", "EXPIRED" or "CANCELLED". */
       status: text('status').notNull(),
@@ -205,12 +216,26 @@ export const billingTables = (schema: PgSchema) => {
         sql`${table.collection} in ('manual', 'automatic')`,
       ),
       check('billing_charges_currency', sql`${table.currency} ~ '^[A-Z]{3}$'`),
-      // Nothing is negative, and what is due is what is left after the credit.
+      // Nothing is negative, and what is due is what is left of the total
+      // (the amount and its tax) after the credit (ADR 0128).
       check(
         'billing_charges_amounts',
-        sql`${table.amount} >= 0 and ${table.creditApplied} >= 0
-          and ${table.due} = ${table.amount} - ${table.creditApplied}
+        sql`${table.amount} >= 0 and ${table.taxAmount} >= 0
+          and ${table.creditApplied} >= 0
+          and ${table.due} = ${table.amount} + ${table.taxAmount} - ${table.creditApplied}
           and ${table.due} >= 0`,
+      ),
+      // No standing: no tax at all. Under a standing, only the standard
+      // treatment charges tax, with the pack's code.
+      check(
+        'billing_charges_tax',
+        sql`(${table.taxTreatment} is null and ${table.taxStandingId} is null
+              and ${table.taxCode} is null and ${table.taxAmount} = 0)
+          or (${table.taxTreatment} = 'standard' and ${table.taxStandingId} is not null
+              and ${table.taxCode} is not null)
+          or (${table.taxTreatment} in ('reverse_charge', 'not_liable')
+              and ${table.taxStandingId} is not null
+              and ${table.taxCode} is null and ${table.taxAmount} = 0)`,
       ),
       check(
         'billing_charges_expiry',

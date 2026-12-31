@@ -48,6 +48,7 @@ import type {
   TaxStandingStore,
   UsageReader,
 } from './ports';
+import { taxOfCharge } from './tax-of-charge';
 
 /**
  * Billing's use cases, part 2 (ADR 0050): issuing a charge for a period,
@@ -100,7 +101,7 @@ export interface ChargingOptions {
   renewals: RenewalNotes;
   /**
    * HK's standings for tax, and the packs' rates (ADR 0128). Without both,
-   * no charge carries tax. Until the code PR they are not used.
+   * no charge carries tax.
    */
   taxStandings?: TaxStandingStore;
   taxRates?: ChargeTaxRates;
@@ -278,6 +279,8 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     newId,
     audit,
     renewals,
+    taxStandings,
+    taxRates,
   } = options;
 
   const bookOf = async (id: string): Promise<PriceBook> => {
@@ -499,6 +502,8 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
           now,
           settings,
           timeZone: profile.timeZone,
+          country: profile.country,
+          hasTaxNumber: profile.hasTaxNumber ?? false,
           held,
           current,
           counts,
@@ -523,6 +528,9 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
     now: string;
     settings: Awaited<ReturnType<BillingPolicyReader['policy']>>;
     timeZone: string;
+    /** The business's country, and whether it has a tax number (ADR 0128). */
+    country: string;
+    hasTaxNumber: boolean;
     held: PriceBook;
     current: PriceBook;
     counts: Awaited<ReturnType<UsageReader['counts']>>;
@@ -537,6 +545,8 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
       now,
       settings,
       timeZone,
+      country,
+      hasTaxNumber,
       held,
       current,
       counts,
@@ -565,12 +575,24 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
         policy: settings,
       }),
     );
+    const tax = await taxOfCharge(
+      { taxStandings, taxRates },
+      {
+        country,
+        timeZone,
+        hasTaxNumber,
+        currency: book.currency,
+        net: plan.quote.total,
+        issuedAt: now,
+      },
+    );
     const issued = valueOf(
       issueCharge({
         id: newId(),
         kind,
         currency: book.currency,
         amount: plan.quote.total,
+        tax,
         credit: await credit.balance(book.currency),
         collection,
         issuedAt: now,
@@ -688,6 +710,8 @@ export const createCharging = (options: ChargingOptions): ChargingService => {
             now,
             settings,
             timeZone: profile.timeZone,
+            country: profile.country,
+            hasTaxNumber: profile.hasTaxNumber ?? false,
             held,
             current,
             counts,

@@ -1,5 +1,5 @@
 import { ok, type Result } from '@hk/platform/universal';
-import type { TaxStanding } from './tax-standing';
+import { standingAt, type TaxStanding } from './tax-standing';
 
 /**
  * The tax on one of HK's charges (ADR 0128). ⚑ Money path.
@@ -19,8 +19,7 @@ import type { TaxStanding } from './tax-standing';
  * - `not_liable`: no tax charged.
  *
  * The rules were fixed, with their tests, before this code: see
- * charge-tax.failure.spec.ts. Until the code PR, `chargeTaxOf` answers as
- * if no standing were ever in effect.
+ * charge-tax.failure.spec.ts.
  */
 
 /** What a charge records when a standing was in effect. */
@@ -65,7 +64,28 @@ export const chargeTaxOf = (input: {
   customerHasTaxNumber: boolean;
   standardTax: () => Result<StandardTax>;
 }): Result<Omit<ChargeTax, 'total'> | null> => {
-  // Written with its tests (ADR 0128); the code comes in the next PR.
-  void input;
-  return ok(null);
+  const standing = standingAt(input.standings, input.issuedAt);
+  if (standing === null) return ok(null);
+  const none = (treatment: ChargeTaxTreatment) =>
+    ok({ treatment, standingId: standing.id, taxCode: null, amount: '0' });
+  const standard = (): Result<Omit<ChargeTax, 'total'>> => {
+    const tax = input.standardTax();
+    if (!tax.ok) return tax;
+    return ok({
+      treatment: 'standard',
+      standingId: standing.id,
+      taxCode: tax.value.taxCode,
+      amount: tax.value.amount,
+    });
+  };
+  switch (standing.kind) {
+    case 'registered':
+      return standard();
+    case 'by_customer':
+      return input.customerHasTaxNumber ? none('reverse_charge') : standard();
+    case 'reverse_charge':
+      return none('reverse_charge');
+    case 'not_liable':
+      return none('not_liable');
+  }
 };

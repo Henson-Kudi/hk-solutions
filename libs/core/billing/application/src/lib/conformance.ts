@@ -564,8 +564,7 @@ const entry = (
 /** Charges for additions (ADR 0051): they are open beside a period's charge. */
 /**
  * ⚑ A charge keeps the tax it was issued with (ADR 0128). Written before
- * the code: in memory it passes, and each storage that drops the tax runs
- * it as `it.failing` until the code PR.
+ * the code, and merged as `it.failing` on PostgreSQL.
  */
 export const chargeTaxConformance: readonly BillingCase[] = [
   {
