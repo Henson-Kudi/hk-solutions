@@ -260,15 +260,19 @@ export const createIdempotency = (options: IdempotencyOptions): Idempotency => {
     }
 
     const key = call.key;
-    // A business's keys are the business's; outside one, the caller's
-    // (ADR 0123); before sign-in, "public".
+    // A staff member's keys are theirs everywhere, inside a business too
+    // (ADR 0124). Otherwise a business's keys are the business's; outside
+    // one, the caller's (ADR 0123); before sign-in, "public".
     const tenant = getTenantContext();
     const caller = currentIdempotencyCaller();
-    const scope = tenant
-      ? `${tenant.tenantId}:${tenant.businessId}`
-      : caller
-        ? `${caller.kind}:${caller.id}`
-        : PUBLIC_SCOPE;
+    const scope =
+      caller?.kind === 'staff'
+        ? `staff:${caller.id}`
+        : tenant
+          ? `${tenant.tenantId}:${tenant.businessId}`
+          : caller
+            ? `${caller.kind}:${caller.id}`
+            : PUBLIC_SCOPE;
     const requestHash = options.fingerprint(call.operation, call.request);
     const leaseToken = nextId();
     const thisKey = and(eq(table.scope, scope), eq(table.key, key));
