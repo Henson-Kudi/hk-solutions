@@ -70,7 +70,7 @@ export const auditEventsTable = (schema: PgSchema) =>
       ),
       check(
         'audit_events_actor_type',
-        sql`${table.actorType} in ('user', 'service', 'system')`,
+        sql`${table.actorType} in ('user', 'service', 'system', 'staff')`,
       ),
       ...tenantIsolation('audit_events', table),
     ],

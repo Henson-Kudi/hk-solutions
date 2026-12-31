@@ -10,7 +10,7 @@ import {
   type ChainHead,
   type JsonObject,
 } from '@hk/core/audit/domain';
-import { requireSystemTransaction, takeAdvisoryLock } from '@hk/platform/db';
+import { requireOpenTransaction, takeAdvisoryLock } from '@hk/platform/db';
 import { DomainError } from '@hk/platform/universal';
 import { and, asc, desc, gt, lt } from 'drizzle-orm';
 import type { PlatformAuditEventsTable } from './platform-schema';
@@ -19,9 +19,13 @@ import type { PlatformAuditEventsTable } from './platform-schema';
  * The platform trail on PostgreSQL (ADR 0120): one chain, what HK's staff
  * do, in a table that belongs to no business.
  *
- * Every method runs inside withSystemTransaction, because staff act for the
- * platform, outside any business. Recording in the transaction that makes
- * the change is the point: both are saved, or neither is.
+ * Every method runs in the transaction that is open, of either kind. Most
+ * staff work is the platform's, in withSystemTransaction. A staff action on
+ * a business (a grant, a move to new prices) is saved in that business's
+ * tenant transaction, and its platform entry is written there too (ADR
+ * 0125). The table belongs to no business and has no tenant policy, so a
+ * business's transaction may write it. Recording in the transaction that
+ * makes the change is the point: both are saved, or neither is.
  *
  * It is an AuditStore like the others, so the same AuditLog records to it
  * and verifies it. It accepts PLATFORM_AUDIT_SCOPE only, and only a staff
@@ -42,7 +46,7 @@ export class PgPlatformAuditStore implements AuditStore {
 
   async head(scope: AuditScope): Promise<ChainHead | null> {
     this.platform(scope);
-    const rows = await requireSystemTransaction()
+    const rows = await requireOpenTransaction()
       .select({ sequence: this.table.sequence, hash: this.table.hash })
       .from(this.table)
       .orderBy(desc(this.table.sequence))
@@ -56,7 +60,7 @@ export class PgPlatformAuditStore implements AuditStore {
     seal: (head: ChainHead | null) => AuditEvent,
   ): Promise<AuditEvent> {
     this.platform(scope);
-    const transaction = requireSystemTransaction();
+    const transaction = requireOpenTransaction();
     // One writer at a time, until this transaction ends, so two transactions
     // cannot read the same head and both claim the next place.
     await takeAdvisoryLock(transaction, this.table, 'audit:platform');
@@ -96,7 +100,7 @@ export class PgPlatformAuditStore implements AuditStore {
   async read(scope: AuditScope, query: AuditReadQuery): Promise<AuditEvent[]> {
     this.platform(scope);
     const before = query.beforeSequence ?? null;
-    const rows = await requireSystemTransaction()
+    const rows = await requireOpenTransaction()
       .select()
       .from(this.table)
       .where(

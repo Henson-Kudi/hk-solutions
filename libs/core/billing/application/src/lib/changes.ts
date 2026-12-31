@@ -319,6 +319,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
     stored: StoredSubscription;
     next: Subscription;
     actorId: string;
+    actorType: 'user' | 'staff';
     details: Record<string, string>;
     replace: 'reissue' | 'cancel-all' | 'none';
     /** More to do in the unit of work, before the subscription is saved. */
@@ -349,6 +350,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
       await audit?.record({
         scope,
         actorId: input.actorId,
+        actorType: input.actorType,
         action: 'update',
         entityType: 'core.subscription',
         entityId: next.id,
@@ -419,6 +421,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           stored,
           next: plan.subscription,
           actorId: actor.userId,
+          actorType: 'user',
           details,
           replace: 'reissue',
           first: async () => {
@@ -442,6 +445,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           stored,
           next: plan.subscription,
           actorId: actor.userId,
+          actorType: 'user',
           details,
           replace: 'reissue',
           // Its products are given with these: it is not to be paid.
@@ -548,6 +552,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
         await audit?.record({
           scope,
           actorId: actor.userId,
+          actorType: 'user',
           action: 'create',
           entityType: 'core.charge',
           entityId: issued.charge.id,
@@ -583,6 +588,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           }),
         ),
         actorId: actor.userId,
+        actorType: 'user',
         details: { change: 'remove_products', products: products.join(',') },
         replace: 'reissue',
       });
@@ -598,6 +604,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           planCycleSwitch({ subscription: stored.subscription, cycle }),
         ),
         actorId: actor.userId,
+        actorType: 'user',
         details: { change: 'switch_cycle', cycle },
         replace: 'reissue',
       });
@@ -611,6 +618,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
         stored,
         next: valueOf(planCancel({ subscription: stored.subscription })),
         actorId: actor.userId,
+        actorType: 'user',
         details: {
           change: 'cancel',
           ...(stepUpId === undefined ? {} : { stepUpId }),
@@ -629,6 +637,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           planCancel({ subscription: stored.subscription, resume: true }),
         ),
         actorId: actor.userId,
+        actorType: 'user',
         details: { change: 'resume' },
         replace: 'none',
       });
@@ -660,6 +669,7 @@ export const createChanges = (options: ChangesOptions): ChangesService => {
           }),
         ),
         actorId: staff.staffId,
+        actorType: 'staff',
         details: { change: 'move_prices', priceBookId, from },
         replace: 'none',
       });

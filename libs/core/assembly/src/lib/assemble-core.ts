@@ -23,6 +23,7 @@ import {
 } from '@hk/core/comms/application';
 import {
   createEntitlements,
+  createEntitlementsAudit,
   type BillingSettings,
   type EntitlementsService,
 } from '@hk/core/entitlements/application';
@@ -38,8 +39,6 @@ import {
 } from '@hk/core/audit/application';
 import {
   PgAccountAuditStore,
-  PgPlatformAuditStore,
-  PgAuditStore,
   createPgAuditTrailsUnitOfWork,
   nodeSha256,
 } from '@hk/core/audit/infra-pg';
@@ -191,7 +190,7 @@ import {
 } from '@hk/core/onboarding/application';
 import type { CoreTables } from '@hk/core/schema';
 import { CORE_STEP_UP_ACTIONS } from '@hk/contracts/core-api';
-import { assembleBilling } from './assemble-billing';
+import { assembleBilling, createCoreTrails } from './assemble-billing';
 import { stepUpRulesOf } from './step-up-rules';
 import {
   createBusinessGate,
@@ -395,20 +394,19 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     policies: new PgPolicyStore(tables),
     unitOfWork: createPgEntitlementsUnitOfWork(database),
   };
+  // The audit trails (ADR 0023): each business's, HK's platform trail
+  // (ADR 0120), and each account's own, for what happens outside any
+  // business. Written in the transaction of the change they record, or not
+  // at all.
+  const trails = createCoreTrails({ tables, clock, newId });
+  const businessTrail = trails.business;
   const entitlements = createEntitlements({
     ...entitlementsStorage,
     clock: now,
     newId,
-  });
-
-  // The audit trail (ADR 0023): each business's, and each account's own,
-  // for what happens outside any business. Written in the transaction of
-  // the change it records, or not at all.
-  const businessTrail = createAuditLog({
-    store: new PgAuditStore(tables.auditEvents, tables.auditChains),
-    sha256: nodeSha256,
-    clock,
-    newId,
+    // Grants and HK's policy, in the business's trail and the platform's
+    // (ADR 0125).
+    audit: createEntitlementsAudit(trails.business, trails.recordPlatform),
   });
   const accountTrail = createAuditLog({
     store: new PgAccountAuditStore(tables.accountAuditEvents),
@@ -909,6 +907,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     newId,
     billingSettings: options.billingSettings,
     entitlements,
+    trails,
   });
 
   const invites = createInvites({
@@ -926,14 +925,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   // platform trail. Authenticator secrets are sealed with identity's key.
   const staff = createStaff({
     ...createPgStaffStore(tables, database),
-    trail: auditPlatformTrail(
-      createAuditLog({
-        store: new PgPlatformAuditStore(tables.platformAuditEvents),
-        sha256: nodeSha256,
-        clock,
-        newId,
-      }),
-    ),
+    trail: auditPlatformTrail(trails.platform),
     passwordHasher: identityParts.passwordHasher,
     totp: createTotpEngine(),
     secretBox: options.identity.authenticatorSecrets,

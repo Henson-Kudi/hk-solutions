@@ -289,6 +289,7 @@ export const createBilling = (options: BillingOptions): BillingService => {
         await audit?.record({
           scope: null,
           actorId: staff.staffId,
+          actorType: 'staff',
           action: 'create',
           entityType: 'core.price_book',
           entityId: book.id,
@@ -399,6 +400,7 @@ export const createBilling = (options: BillingOptions): BillingService => {
         await audit?.record({
           scope,
           actorId: actor.userId,
+          actorType: 'user',
           action: 'create',
           entityType: 'core.subscription',
           entityId: stored.subscription.id,

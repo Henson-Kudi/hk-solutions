@@ -129,6 +129,7 @@ these before proposing a change to how the repo is structured.
 | [0122](./0122-staff-routes.md)                                              | The routes of HK's staff accounts                                               | Accepted                           |
 | [0123](./0123-idempotency-keys-of-the-caller.md)                            | Idempotency keys belong to their caller outside a business                      | Accepted                           |
 | [0124](./0124-staff-keys-inside-a-business.md)                              | A staff member's keys stay theirs inside a business                             | Accepted                           |
+| [0125](./0125-staff-actions-in-both-trails.md)                              | A staff action on a business, in both trails at once                            | Accepted                           |
 
 ## Adding one
 

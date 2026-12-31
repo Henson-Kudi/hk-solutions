@@ -929,6 +929,7 @@ describe('what a business owes and has', () => {
       {
         scope: SHOP,
         actorId: null,
+        actorType: 'system',
         action: 'create',
         entityType: 'core.charge',
         entityId: charge.id,
@@ -937,6 +938,7 @@ describe('what a business owes and has', () => {
       {
         scope: SHOP,
         actorId: null,
+        actorType: 'system',
         action: 'create',
         entityType: 'core.payment',
         entityId: 'pay-1',

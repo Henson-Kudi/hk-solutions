@@ -244,6 +244,78 @@ describeWithPostgres('PgPlatformAuditStore', () => {
     });
   });
 
+  describe('a staff action on a business (ADR 0125)', () => {
+    const businessLog = () =>
+      createAuditLog({
+        store: new PgAuditStore(
+          schema.tables.auditEvents,
+          schema.tables.auditChains,
+        ),
+        sha256: nodeSha256,
+        clock: systemClock,
+        newId: createUuidV7Generator(),
+      });
+
+    /** In the business's tenant transaction: its trail, then the platform's. */
+    const inBusiness = (fail: boolean) =>
+      runWithTenantContext(business, () =>
+        withTenantTransaction(database, async () => {
+          await businessLog().record(
+            business,
+            input({
+              entityType: 'core.entitlement_claim',
+              entityId: 'claim-1',
+            }),
+          );
+          await log.record(
+            PLATFORM_AUDIT_SCOPE,
+            input({
+              entityType: 'core.entitlement_claim',
+              entityId: 'claim-1',
+            }),
+          );
+          if (fail) throw new Error('the change failed');
+        }),
+      );
+
+    const businessEvents = () =>
+      runWithTenantContext(business, () =>
+        withTenantTransaction(database, () =>
+          businessLog().list(business, { order: 'asc', limit: 10 }),
+        ),
+      );
+
+    it('is recorded in the business’s own transaction, with the staff member in both trails', async () => {
+      await inBusiness(false);
+      const [entry] = await businessEvents();
+      expect(entry?.actor).toEqual({ type: 'staff', id: staffA });
+      const platform = await withSystemTransaction(database, () =>
+        log.list(PLATFORM_AUDIT_SCOPE, { order: 'asc', limit: 10 }),
+      );
+      expect(platform.map((event) => [event.entityId, event.actor])).toEqual([
+        ['claim-1', { type: 'staff', id: staffA }],
+      ]);
+      expect(await verify()).toMatchObject({ ok: true, checked: 1 });
+    });
+
+    it('leaves neither trail written when the business’s transaction rolls back', async () => {
+      await expect(inBusiness(true)).rejects.toThrow('the change failed');
+      expect(await businessEvents()).toEqual([]);
+      expect(await verify()).toMatchObject({ ok: true, checked: 0 });
+    });
+
+    it('keeps one platform chain when staff work on a business and on the platform at once', async () => {
+      await Promise.all(
+        Array.from({ length: 10 }, (_, n) =>
+          n % 2 === 0
+            ? inBusiness(false)
+            : record({ entityId: `session-${n}` }),
+        ),
+      );
+      expect(await verify()).toMatchObject({ ok: true, checked: 10 });
+    });
+  });
+
   describe('the scopes', () => {
     it('takes the platform trail only, and the other stores never take it', async () => {
       expect(
