@@ -10,7 +10,8 @@ HK's reusable components and design tokens (ADR 0129), from the design canvas.
 - Components: `Button`, `TextField`, `Select` (a short known list), `SearchSelect` (a list to
   search), `SegmentedControl`, `Banner`, `Badge`, `Amount`, `PageHeader`, `Card`, `KpiGrid` with
   `KpiTile`, `Tabs`, `DataTable`; the frame: `AppShell`, `SideNav`, `BusinessSwitcher`,
-  `SyncStatus`, `Avatar`, `ActionMenu`, `Dialog` and `Sheet`. A screen
+  `SyncStatus`, `Avatar`, `ActionMenu`, `Dialog` and `Sheet`; and toasts through `useToast()`
+  (success and info close after 6 seconds, warnings and errors stay until closed). A screen
   composes them; a need they do not meet becomes a variant here, reviewed here.
 - Classes can only name tokens: Tailwind's own palette and sizes are removed. Use logical
   utilities (`ms-*`, `pe-*`, `start-*`) so screens mirror in Arabic.
