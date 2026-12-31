@@ -66,7 +66,8 @@ const subscriptionOf = (held: StoredSubscription): SubscriptionView =>
     },
   });
 
-const changeOf = (change: SubscriptionChange): BillingChangeView =>
+/** What a change did: also what HK's staff see when they move a business's prices. */
+export const changeOf = (change: SubscriptionChange): BillingChangeView =>
   billingChangeView.parse({
     subscription: subscriptionOf(change.subscription),
     addition: change.addition && chargeOf(change.addition),
