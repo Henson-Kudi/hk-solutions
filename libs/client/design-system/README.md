@@ -4,10 +4,13 @@ HK's reusable components and design tokens (ADR 0129), from the design canvas.
 
 - Import the lib once at an app's root: it brings the stylesheet (tokens, Tailwind theme, the
   bundled IBM Plex fonts with Plex Sans Arabic).
-- Wrap the app in `ClientProvider` with the merged catalogs (`DESIGN_SYSTEM_MESSAGES` among them).
+- Wrap the app in `ClientProvider` with the merged catalogs (`DESIGN_SYSTEM_MESSAGES` among them),
+  the router's `navigate`, and the theme. It puts the language, direction and theme on `<html>`, so
+  dialogs and menus, rendered at the end of the page, inherit them.
 - Components: `Button`, `TextField`, `Select` (a short known list), `SearchSelect` (a list to
   search), `SegmentedControl`, `Banner`, `Badge`, `Amount`, `PageHeader`, `Card`, `KpiGrid` with
-  `KpiTile`, `Tabs`, and `DataTable`. A screen
+  `KpiTile`, `Tabs`, `DataTable`; the frame: `AppShell`, `SideNav`, `BusinessSwitcher`,
+  `SyncStatus`, `Avatar`, `ActionMenu`, `Dialog` and `Sheet`. A screen
   composes them; a need they do not meet becomes a variant here, reviewed here.
 - Classes can only name tokens: Tailwind's own palette and sizes are removed. Use logical
   utilities (`ms-*`, `pe-*`, `start-*`) so screens mirror in Arabic.

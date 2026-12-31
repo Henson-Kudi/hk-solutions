@@ -14,7 +14,7 @@ const INDEX = resolve(
 const stories = Object.values(
   JSON.parse(readFileSync(INDEX, 'utf8')).entries as Record<
     string,
-    { id: string; type: string }
+    { id: string; type: string; tags?: string[] }
   >,
 ).filter(({ type }) => type === 'story');
 
@@ -31,6 +31,9 @@ test('finds the stories to check', () => {
 for (const story of stories) {
   for (const look of LOOKS) {
     test(`${story.id}, ${look.name}`, async ({ page }) => {
+      // A story tagged "wide" is a desktop screen: the app frame.
+      if (story.tags?.includes('wide'))
+        await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(
         `/iframe.html?id=${story.id}&viewMode=story&globals=locale:${look.locale};theme:${look.theme}`,
       );
