@@ -74,7 +74,7 @@ these before proposing a change to how the repo is structured.
 | [0067](./0067-what-the-gateway-asks-core.md)                                | What the gateway asks core                                                      | Partly superseded by 0068          |
 | [0068](./0068-admission-checks-the-branch.md)                               | Admission checks the branch a request names                                     | Accepted                           |
 | [0069](./0069-the-gateway-and-its-routes.md)                                | The gateway, and which URL goes where                                           | Accepted                           |
-| [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                           | Partly superseded by 0079          |
+| [0070](./0070-letting-a-request-through-the-gateway.md)                     | Letting a request through the gateway                                           | Partly superseded by 0079, 0131    |
 | [0071](./0071-rate-limits-and-the-address-of-a-request.md)                  | Rate limits, and the address a request came from                                | Accepted                           |
 | [0072](./0072-the-core-worker-and-its-outbox-relay.md)                      | The core worker, and its outbox relay                                           | Accepted                           |
 | [0073](./0073-clearing-what-can-no-longer-be-used.md)                       | Clearing what can no longer be used                                             | Accepted                           |
@@ -135,6 +135,7 @@ these before proposing a change to how the repo is structured.
 | [0128](./0128-tax-on-hk-charges.md)                                         | The tax on HK's charges                                                         | Accepted                           |
 | [0129](./0129-client-ui-stack-and-i18n.md)                                  | The client UI stack, and how the clients speak each language                    | Accepted                           |
 | [0130](./0130-client-forms.md)                                              | Client forms with React Hook Form and Zod                                       | Accepted                           |
+| [0131](./0131-web-refresh-token-cookie.md)                                  | The web client's refresh token, in a cookie the gateway sets                    | Accepted                           |
 
 ## Adding one
 

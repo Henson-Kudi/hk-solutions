@@ -1,6 +1,7 @@
 # ADR 0070: Letting a request through the gateway
 
-- **Status:** Accepted; partly superseded by ADR 0079 (three kinds of request)
+- **Status:** Accepted; partly superseded by ADR 0079 (three kinds of request) and ADR 0131 (the
+  web refresh token cookie)
 - **Date:** 2026-12-04
 - **Decided by:** Henson
 - **Relates to:** ADR 0007 (internal tokens), ADR 0017 (sessions), ADR 0067 and 0068 (what the

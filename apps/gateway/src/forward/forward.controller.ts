@@ -18,6 +18,7 @@ import { clientAddressOf } from '@hk/platform/edge';
 import type { RateLimits } from '../limits/rate-limits';
 import type { Admissions } from './admissions';
 import type { Forwarder } from './forwarder';
+import { refreshCookieExchange } from './refresh-cookie';
 import { GATEWAY_ERRORS, accessTokenOf, modeOf, placeOf } from './request';
 
 /** As Express hands a request over: the URL as the client wrote it. */
@@ -45,6 +46,9 @@ type PublicRequest = IncomingMessage & { originalUrl?: string };
  *    it.
  *
  * The gateway reads no body: what the client sent is passed on as it comes.
+ * The one exception is a web client's refresh token (ADR 0131): on core's
+ * sign-in, refresh and sign-out routes, a request with the header has the
+ * token moved between the body and an httpOnly cookie.
  */
 @Controller()
 export class ForwardController {
@@ -98,6 +102,11 @@ export class ForwardController {
       );
     }
 
+    const exchange =
+      route.service === 'core'
+        ? await refreshCookieExchange(upstreamPath, request)
+        : undefined;
+
     const requestId = currentRequestId();
     await this.forwarder.forward(request, response, {
       target,
@@ -105,6 +114,7 @@ export class ForwardController {
       token,
       ...(address === undefined ? {} : { clientAddress: address }),
       ...(requestId === undefined ? {} : { requestId }),
+      ...(exchange === undefined ? {} : { exchange }),
     });
   }
 
