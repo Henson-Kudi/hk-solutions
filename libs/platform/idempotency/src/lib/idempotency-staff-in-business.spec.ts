@@ -32,8 +32,8 @@ import {
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (plan row 1.4, ADR 0124).
  *
- * Written before the implementation, and merged while it did not exist:
- * each test that needs it is marked it.failing. They are the contract. If
+ * Written before the implementation, and merged while it did not exist
+ * (each that needed it was marked it.failing, PR 218). They are the contract. If
  * one looks wrong, stop and raise it. Do not edit it to make the code pass.
  *
  * A member of HK's staff acting on a business (a grant, a move to new
@@ -133,26 +133,20 @@ describeWithPostgres(
       await schema.truncate('idempotency_keys', 'effects');
     });
 
-    it.failing(
-      'keeps a staff member’s key apart from the same key of the business’s members',
-      async () => {
-        await inBusiness(null, 'member').run();
-        const staff = inBusiness(ADA, 'staff');
-        expect((await staff.run()).replayed).toBe(false);
-        expect(staff.state.runs).toBe(1);
-      },
-    );
+    it('keeps a staff member’s key apart from the same key of the business’s members', async () => {
+      await inBusiness(null, 'member').run();
+      const staff = inBusiness(ADA, 'staff');
+      expect((await staff.run()).replayed).toBe(false);
+      expect(staff.state.runs).toBe(1);
+    });
 
-    it.failing(
-      'keeps two staff members apart in the same business',
-      async () => {
-        await inBusiness(ADA, 'for Ada').run();
-        const bea = inBusiness(BEA, 'for Bea');
-        const answer = await bea.run();
-        expect(answer.replayed).toBe(false);
-        expect(answer.response.body).toEqual({ note: 'for Bea' });
-      },
-    );
+    it('keeps two staff members apart in the same business', async () => {
+      await inBusiness(ADA, 'for Ada').run();
+      const bea = inBusiness(BEA, 'for Bea');
+      const answer = await bea.run();
+      expect(answer.replayed).toBe(false);
+      expect(answer.response.body).toEqual({ note: 'for Bea' });
+    });
 
     it('answers the same staff member again from the store', async () => {
       await inBusiness(ADA, 'first').run();
