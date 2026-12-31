@@ -232,5 +232,6 @@ export const AE_REGISTRATION_FIELDS: readonly FieldDef[] = [
 export const AE_BUSINESS: PackBusiness = {
   legalForms: AE_LEGAL_FORMS,
   registrationFields: AE_REGISTRATION_FIELDS,
+  taxIdField: 'trn',
   taxIdValidator: validateTrn,
 };

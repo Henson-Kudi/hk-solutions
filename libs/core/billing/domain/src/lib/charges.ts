@@ -7,7 +7,7 @@ import {
   parseCurrencyCode,
   type Result,
 } from '@hk/platform/universal';
-import type { ChargeTax } from './charge-tax';
+import { CHARGE_TAX_TREATMENTS, type ChargeTax } from './charge-tax';
 
 /**
  * What a business owes, and what a payment settles (ADR 0048).
@@ -199,7 +199,9 @@ export interface IssuedCharge {
 /**
  * Issues a charge, using the business's credit first.
  *
- * - Credit is applied up to the amount: `due` is what remains.
+ * - With a tax (ADR 0128), the total is the amount and the tax; without
+ *   one, the total is the amount.
+ * - Credit is applied up to the total: `due` is what remains.
  * - When credit covers it all, the charge is PAID at once, at `issuedAt`,
  *   with nothing due.
  * - A charge of zero is PAID at once too: there is nothing to collect.
@@ -216,7 +218,7 @@ export const issueCharge = (input: {
   /**
    * The tax to add (chargeTaxOf), or null or absent for none. With a tax,
    * the credit is taken off the total, and what is due is the total less
-   * it (ADR 0128). Until the code PR it is not used.
+   * it (ADR 0128).
    */
   tax?: Omit<ChargeTax, 'total'> | null;
   credit: string;
@@ -242,8 +244,32 @@ export const issueCharge = (input: {
   if (expires === null) return invalid('expiresAt', 'invalid');
   if (expires <= issued) return invalid('expiresAt', 'not_after_issue');
 
-  const applied = Decimal.min(amount, credit);
-  const due = amount.minus(applied);
+  let tax: ChargeTax | null = null;
+  if (input.tax) {
+    const given = input.tax;
+    if (
+      !(CHARGE_TAX_TREATMENTS as readonly unknown[]).includes(given.treatment)
+    )
+      return invalid('tax.treatment', 'invalid');
+    if (typeof given.standingId !== 'string' || given.standingId === '')
+      return invalid('tax.standingId', 'invalid');
+    const taxAmount = amountOf(given.amount, minor);
+    if (!taxAmount) return invalid('tax.amount', 'invalid');
+    // Only the standard tax is charged; under the others nothing is added.
+    if (given.treatment !== 'standard' && !taxAmount.isZero())
+      return invalid('tax.amount', 'not_charged_under_treatment');
+    tax = {
+      treatment: given.treatment,
+      standingId: given.standingId,
+      taxCode: given.taxCode ?? null,
+      amount: taxAmount.toFixed(minor),
+      total: amount.plus(taxAmount).toFixed(minor),
+    };
+  }
+
+  const total = tax ? Decimal.from(tax.total) : amount;
+  const applied = Decimal.min(total, credit);
+  const due = total.minus(applied);
   const paid = due.isZero();
   return ok({
     charge: {
@@ -258,6 +284,7 @@ export const issueCharge = (input: {
       issuedAt: iso(issued),
       expiresAt: iso(expires),
       paidAt: paid ? iso(issued) : null,
+      ...(tax ? { tax } : {}),
     },
     creditLeft: credit.minus(applied).toFixed(minor),
   });

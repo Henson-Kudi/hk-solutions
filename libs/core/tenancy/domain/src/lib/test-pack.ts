@@ -77,6 +77,7 @@ export const createTestBusinessPack = (
         ],
       },
     ],
+    taxIdField: 'tax_id',
     taxIdValidator: sixDigits,
   },
   address: {

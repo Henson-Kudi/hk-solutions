@@ -213,7 +213,7 @@ describe('the business, as the other services of core need it', () => {
       );
     });
 
-    it('give billing the country and the time zone the business chose', async () => {
+    it('give billing the country, the time zone the business chose, and whether it has a tax number', async () => {
       const made = await businesses.createBusiness({
         ...VALID,
         userId: ADA,
@@ -226,6 +226,8 @@ describe('the business, as the other services of core need it', () => {
       expect(await inside(scope, () => profiles.profileOf(scope))).toEqual({
         country: COUNTRY,
         timeZone: 'Asia/Dubai',
+        // Its registration holds the pack's tax id field (ADR 0128).
+        hasTaxNumber: true,
       });
     });
 

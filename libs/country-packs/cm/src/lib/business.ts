@@ -196,5 +196,6 @@ export const CM_REGISTRATION_FIELDS: readonly FieldDef[] = [
 export const CM_BUSINESS: PackBusiness = {
   legalForms: CM_LEGAL_FORMS,
   registrationFields: CM_REGISTRATION_FIELDS,
+  taxIdField: 'niu',
   taxIdValidator: validateNiu,
 };

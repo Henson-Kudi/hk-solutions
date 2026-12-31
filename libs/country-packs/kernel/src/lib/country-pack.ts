@@ -90,6 +90,12 @@ export interface PackBusiness {
   /** Extra fields onboarding asks for here: NIU and RCCM, or TRN and emirate. */
   readonly registrationFields: readonly FieldDef[];
   /**
+   * The key of the registration field that holds the business's tax number
+   * ("niu", "trn"). A business whose registration has it is one with a tax
+   * number: HK's own charges to it may be a reverse charge (ADR 0128).
+   */
+  readonly taxIdField: string;
+  /**
    * Checks a tax registration number and returns it in canonical form
    * (trimmed, no spaces). Errors never quote the number: it is an ID number
    * and must not reach logs.

@@ -215,6 +215,22 @@ const taxIdCases: Case[] = [
     },
   },
   {
+    name: 'tax id field: names a sensitive registration field (ADR 0128)',
+    run: async ({ pack }) => {
+      const field = pack.business.registrationFields.find(
+        (each) => each.key === pack.business.taxIdField,
+      );
+      expectTrue(
+        field !== undefined,
+        `taxIdField ${pack.business.taxIdField} is one of the registration fields`,
+      );
+      expectTrue(
+        field?.sensitive === true,
+        'the tax id field is marked sensitive: an ID number',
+      );
+    },
+  },
+  {
     name: 'registration fields: validators answer without throwing',
     run: async ({ pack }) => {
       for (const field of pack.business.registrationFields) {
