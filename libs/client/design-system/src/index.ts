@@ -1,5 +1,26 @@
 import './styles/index.css';
 
+export {
+  ActionMenu,
+  type ActionMenuItem,
+  type ActionMenuProps,
+} from './components/action-menu';
+export { AppShell, type AppShellProps } from './components/app-shell';
+export { Avatar, BusinessMark, type AvatarProps } from './components/avatar';
+export {
+  BusinessSwitcher,
+  type BusinessSwitcherProps,
+  type SwitcherBusiness,
+} from './components/business-switcher';
+export { Dialog, type DialogProps } from './components/dialog';
+export {
+  SideNav,
+  type NavGroup,
+  type NavItem,
+  type SideNavProps,
+} from './components/side-nav';
+export { Sheet, type SheetProps } from './components/sheet';
+export { SyncStatus, type SyncState } from './components/sync-status';
 export { Amount, type AmountProps } from './components/amount';
 export { Badge, type BadgeProps, type BadgeTone } from './components/badge';
 export { Banner, type BannerProps, type BannerTone } from './components/banner';
@@ -50,3 +71,5 @@ export {
 } from './components/tabs';
 export { TextField, type TextFieldProps } from './components/text-field';
 export { DESIGN_SYSTEM_MESSAGES } from './messages';
+// Opens a Dialog or Sheet from the button inside it, with no state to keep.
+export { DialogTrigger } from 'react-aria-components';

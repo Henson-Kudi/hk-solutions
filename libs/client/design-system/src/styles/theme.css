@@ -112,6 +112,14 @@
       transform: translateY(-2px);
     }
   }
+
+  /* An overlay or a sheet arriving. */
+  --animate-fade-in: fade-in var(--duration-base) var(--motion-ease-standard);
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /* Arabic text in its own face first, so Latin words inside it stay Plex Sans. */

@@ -1,4 +1,4 @@
-import { COMMON_MESSAGES, directionOf, mergeCatalogs } from '@hk/client/i18n';
+import { COMMON_MESSAGES, mergeCatalogs } from '@hk/client/i18n';
 import type { Decorator, Preview } from '@storybook/react-vite';
 import { ClientProvider, DESIGN_SYSTEM_MESSAGES } from '../src';
 
@@ -6,18 +6,18 @@ const CATALOGS = mergeCatalogs(COMMON_MESSAGES, DESIGN_SYSTEM_MESSAGES);
 
 /**
  * Every story in a locale and a theme from the toolbar; the visual tests
- * pick them by URL (?globals=locale:ar-AE;theme:dark).
+ * pick them by URL (?globals=locale:ar-AE;theme:dark). ClientProvider puts
+ * them on <html>, as in the apps; a story with parameters.bleed fills the
+ * page, as the app frame does.
  */
 const withClient: Decorator = (Story, context) => {
   const locale = String(context.globals['locale'] ?? 'en');
-  const theme = String(context.globals['theme'] ?? 'light');
+  const theme = context.globals['theme'] === 'dark' ? 'dark' : 'light';
+  const bleed = context.parameters['bleed'] === true;
   return (
-    <ClientProvider locale={locale} catalogs={CATALOGS}>
+    <ClientProvider locale={locale} catalogs={CATALOGS} theme={theme}>
       <div
-        data-theme={theme}
-        lang={locale}
-        dir={directionOf(locale)}
-        className="min-h-screen bg-surface-page p-6 font-sans text-body text-ink"
+        className={`min-h-screen bg-surface-page font-sans text-body text-ink ${bleed ? '' : 'p-6'}`}
       >
         <Story />
       </div>

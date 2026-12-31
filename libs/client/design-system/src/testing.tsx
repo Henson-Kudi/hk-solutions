@@ -10,10 +10,18 @@ const CATALOGS = mergeCatalogs(COMMON_MESSAGES, DESIGN_SYSTEM_MESSAGES);
  * Renders inside the provider an app would give it. The provider is the
  * wrapper, so a rerender keeps it.
  */
-export const renderIn = (locale: string, node: ReactElement): RenderResult =>
+export const renderIn = (
+  locale: string,
+  node: ReactElement,
+  options: { readonly navigate?: (path: string) => void } = {},
+): RenderResult =>
   render(node, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <ClientProvider locale={locale} catalogs={CATALOGS}>
+      <ClientProvider
+        locale={locale}
+        catalogs={CATALOGS}
+        navigate={options.navigate}
+      >
         {children}
       </ClientProvider>
     ),
