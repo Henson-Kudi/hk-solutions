@@ -209,6 +209,8 @@ describeWithPostgres("core's migrations on PostgreSQL", () => {
       'account_audit_events',
       'journals',
       'journal_lines',
+      // HK's tax standings: how past charges were taxed (ADR 0127).
+      'billing_tax_standings',
     ])('may not change or remove a row of %s', async (table) => {
       expect(await refusal(migrated, `update core.${table} set id = id`)).toBe(
         DENIED,

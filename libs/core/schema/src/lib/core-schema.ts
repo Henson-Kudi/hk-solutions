@@ -13,6 +13,7 @@ import {
 import {
   BILLING_GLOBAL_TABLES,
   billingTables,
+  taxStandingWriteOnceStatements,
 } from '@hk/core/billing/infra-pg';
 import { catalogTables } from '@hk/core/catalog/infra-pg';
 import { contactsTables } from '@hk/core/contacts/infra-pg';
@@ -177,8 +178,8 @@ const migrationHistoryStatements = (roles: CoreRoles): string[] => {
 
 /**
  * What core's tables need beyond their definitions: the audit trails (the
- * platform's too), the
- * list of audit chains and the journals are written once, a journal
+ * platform's too), the list of audit chains, the journals and HK's tax
+ * standings are written once, a journal
  * balances, and the history of migrations is read-only for a service. Each
  * statement is explained in the lib it comes from. Each goes into the
  * migration that creates the table it names (see generate/snapshot.ts).
@@ -189,5 +190,6 @@ export const coreIntegrityStatements = (roles: CoreRoles): string[] => [
   ...auditChainsWriteOnceStatements(roles),
   ...platformAuditWriteOnceStatements(roles),
   ...ledgerIntegrityStatements(roles),
+  ...taxStandingWriteOnceStatements(roles),
   ...migrationHistoryStatements(roles),
 ];

@@ -367,6 +367,48 @@ export const billingTables = (schema: PgSchema) => {
     ],
   );
 
+  /**
+   * HK's own standing for tax in each country (ADR 0127), from an instant
+   * on. HK's, in no business, so outside row-level security like the price
+   * books. Written once: a new standing, from a later instant, takes over,
+   * and the database refuses to change or remove one (taxStandingWriteOnce
+   * below). The tax number is an ID number: never logged.
+   */
+  const taxStandings = schema.table(
+    'billing_tax_standings',
+    {
+      id: uuid('id').primaryKey(),
+      country: text('country').notNull(),
+      kind: text('kind').notNull(),
+      /** HK's tax number there, when HK is registered; null otherwise. */
+      taxNumber: text('tax_number'),
+      validFrom: timestamp('valid_from', {
+        withTimezone: true,
+        precision: 3,
+      }).notNull(),
+      /** HK's staff member. */
+      setBy: uuid('set_by').notNull(),
+      setAt: timestamp('set_at', { withTimezone: true, precision: 3 })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      uniqueIndex('billing_tax_standings_country_from_uq').on(
+        table.country,
+        table.validFrom,
+      ),
+      check(
+        'billing_tax_standings_kind',
+        sql`${table.kind} in ('registered', 'by_customer', 'reverse_charge', 'not_liable')`,
+      ),
+      // A tax number exactly when HK is registered there.
+      check(
+        'billing_tax_standings_tax_number',
+        sql`(${table.kind} in ('registered', 'by_customer')) = (${table.taxNumber} is not null)`,
+      ),
+    ],
+  );
+
   return {
     priceBooks,
     subscriptions,
@@ -374,6 +416,7 @@ export const billingTables = (schema: PgSchema) => {
     creditEntries,
     payments,
     renewals,
+    taxStandings,
   };
 };
 
@@ -383,4 +426,25 @@ export type BillingTables = ReturnType<typeof billingTables>;
 export const BILLING_GLOBAL_TABLES = [
   'billing_price_books',
   'billing_renewals',
+  'billing_tax_standings',
 ] as const;
+
+const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * The SQL that makes HK's tax standings write-once for the application
+ * (ADR 0127): a standing once set is how past charges were taxed. It goes
+ * into the migration that creates the table. Needs Henson's line-by-line
+ * review.
+ */
+export const taxStandingWriteOnceStatements = (roles: {
+  schema: string;
+  appRole: string;
+}): string[] => {
+  if (!IDENTIFIER.test(roles.schema) || !IDENTIFIER.test(roles.appRole)) {
+    throw new Error('Schema and role names must be plain identifiers.');
+  }
+  return [
+    `revoke update, delete, truncate on table ${roles.schema}.billing_tax_standings from ${roles.appRole}`,
+  ];
+};

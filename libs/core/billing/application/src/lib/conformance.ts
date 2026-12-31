@@ -1,4 +1,8 @@
-import type { PriceBook } from '@hk/core/billing/domain';
+import {
+  TAX_STANDING_ERRORS,
+  type PriceBook,
+  type TaxStanding,
+} from '@hk/core/billing/domain';
 import {
   expectDomainError,
   expectEqual,
@@ -20,6 +24,7 @@ import type {
   StoredCharge,
   StoredSubscription,
   SubscriptionRepository,
+  TaxStandingStore,
 } from './ports';
 
 /**
@@ -36,6 +41,8 @@ export interface BillingStorageSubject {
   unitOfWork: BillingUnitOfWork;
   /** Every use case notes the business it changed (ADR 0077). */
   renewals: RenewalNotes;
+  /** HK's own standing for tax in each country (ADR 0127). */
+  taxStandings: TaxStandingStore;
 }
 
 type BillingCase = ConformanceCase<BillingStorageSubject>;
@@ -80,6 +87,94 @@ const stored = (
   version: 1,
   ...overrides,
 });
+
+/** A standing as staff set it. The tax number is invented. */
+const standing = (overrides: Partial<TaxStanding> = {}): TaxStanding => ({
+  id: id(0x7a01),
+  country: 'XX',
+  kind: 'registered',
+  taxNumber: 'XX-0001',
+  from: '2027-02-01T00:00:00.000Z',
+  setBy: id(0x5701),
+  setAt: '2027-01-10T08:00:00.000Z',
+  ...overrides,
+});
+
+export const taxStandingStoreConformance: readonly BillingCase[] = [
+  {
+    name: 'keeps every standing of a country as set, the earliest first, apart from other countries',
+    run: async ({ taxStandings, unitOfWork }) => {
+      const later = standing({
+        id: id(0x7a02),
+        kind: 'not_liable',
+        taxNumber: null,
+        from: '2027-06-01T00:00:00.000Z',
+      });
+      const other = standing({ id: id(0x7a03), country: 'YY' });
+      await unitOfWork.system(async () => {
+        await taxStandings.insertStanding(later);
+        await taxStandings.insertStanding(standing());
+        await taxStandings.insertStanding(other);
+      });
+      await unitOfWork.system(async () => {
+        expectEqual(
+          await taxStandings.standingsOf('XX'),
+          [standing(), later],
+          'the country’s, earliest first',
+        );
+        expectEqual(await taxStandings.standingsOf('YY'), [other], 'apart');
+        expectEqual(await taxStandings.standingsOf('ZZ'), [], 'none');
+      });
+    },
+  },
+  {
+    name: 'refuses a second standing of a country from the same instant',
+    run: async ({ taxStandings, unitOfWork }) => {
+      await unitOfWork.system(() => taxStandings.insertStanding(standing()));
+      await expectDomainError(
+        () =>
+          unitOfWork.system(() =>
+            taxStandings.insertStanding(
+              standing({ id: id(0x7a09), kind: 'not_liable', taxNumber: null }),
+            ),
+          ),
+        TAX_STANDING_ERRORS.EXISTS,
+      );
+      expectEqual(
+        await unitOfWork.system(() => taxStandings.standingsOf('XX')),
+        [standing()],
+        'the first is kept',
+      );
+    },
+  },
+  {
+    name: 'is read inside a business’s unit of work too, as a charge reads it',
+    run: async ({ taxStandings, unitOfWork }) => {
+      await unitOfWork.system(() => taxStandings.insertStanding(standing()));
+      expectEqual(
+        await unitOfWork.tenant(A, () => taxStandings.standingsOf('XX')),
+        [standing()],
+        'read in a business',
+      );
+    },
+  },
+  {
+    name: 'writes nothing when its unit of work fails',
+    run: async ({ taxStandings, unitOfWork }) => {
+      await unitOfWork
+        .system(async () => {
+          await taxStandings.insertStanding(standing());
+          throw new DomainError('TEST_FAILED', 'The change failed.');
+        })
+        .catch(() => undefined);
+      expectEqual(
+        await unitOfWork.system(() => taxStandings.standingsOf('XX')),
+        [],
+        'undone',
+      );
+    },
+  },
+];
 
 export const priceBookStoreConformance: readonly BillingCase[] = [
   {
