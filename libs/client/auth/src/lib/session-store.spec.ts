@@ -213,6 +213,18 @@ describe('signing in', () => {
     expect(store.getState()).toMatchObject({ setupRequired: false });
   });
 
+  it('is marked for setting up when the data client meets the refusal', async () => {
+    const port = fakeBrowser();
+    const store = storeOver(port);
+    await store.signInWithPassword({
+      identifier: ADA.identifier,
+      password: PASSWORD,
+    });
+    expect(store.getState()).toMatchObject({ setupRequired: false });
+    store.strongFactorRequired();
+    expect(store.getState()).toMatchObject({ setupRequired: true });
+  });
+
   it('leaves the state alone when refused', async () => {
     const port = fakeBrowser();
     const store = storeOver(port);

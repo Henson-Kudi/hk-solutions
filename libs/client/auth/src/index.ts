@@ -89,3 +89,12 @@ export {
   type StepUp,
   type UseStepUpOptions,
 } from './lib/step-up/use-step-up';
+export {
+  SecureAccount,
+  type SecureAccountProps,
+} from './lib/secure/secure-account';
+export {
+  AuthenticatorKey,
+  type AuthenticatorKeyProps,
+} from './lib/secure/authenticator-key';
+export { BackupCodes, type BackupCodesProps } from './lib/secure/backup-codes';

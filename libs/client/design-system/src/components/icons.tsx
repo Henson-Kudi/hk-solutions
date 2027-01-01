@@ -112,6 +112,16 @@ export const PlusIcon = (props: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
+/** A phone showing a code: the authenticator app. */
+export const PhoneIcon = (props: SVGProps<SVGSVGElement>) => (
+  <Icon {...props}>
+    <rect x="6" y="2" width="12" height="20" rx="2.5" />
+    <path d="M9.5 10h5" />
+    <path d="M9.5 13.5h5" />
+    <path d="M11 18.5h2" />
+  </Icon>
+);
+
 /** A fingerprint: signing in with a passkey. */
 export const PasskeyIcon = (props: SVGProps<SVGSVGElement>) => (
   <Icon {...props}>

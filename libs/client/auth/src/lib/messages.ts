@@ -159,6 +159,68 @@ export const AUTH_MESSAGES = defineCatalogs({
     'problem.IDENTITY_SECOND_STEP_INVALID': 'That code isn’t right.',
     'problem.IDENTITY_SECOND_STEP_EXPIRED':
       'That took too long. Sign in again.',
+    'auth.secure.choose': 'How do you want to secure your account?',
+    'auth.secure.passkey': 'Passkey',
+    'auth.secure.recommended': 'Recommended',
+    'auth.secure.passkeyText':
+      'Use your fingerprint, face or screen lock. Nothing to type, and nothing anyone can steal by looking.',
+    'auth.secure.passkeyUnavailable':
+      'This browser can’t make passkeys. Use the authenticator app, or open HK Solutions on a device that can.',
+    'auth.secure.passkeyOff':
+      'Passkeys aren’t available yet. Use the authenticator app.',
+    'auth.secure.app': 'Authenticator app',
+    'auth.secure.appText':
+      'A 6-digit code from an app on your phone, such as Google Authenticator or Microsoft Authenticator.',
+    'auth.secure.continue': 'Continue',
+    'auth.secure.back': 'Choose another way',
+    'auth.secure.passkeyHow':
+      'Your device will ask for your fingerprint, face or screen lock. The passkey stays on the device; HK Solutions only keeps a public key.',
+    'auth.secure.passkeyName': 'Name this passkey (optional)',
+    'auth.secure.passkeyNameHint':
+      'So you can tell your passkeys apart later, such as “Work laptop”.',
+    'auth.secure.passkeyAdd': 'Add a passkey',
+    'auth.secure.passkeyClosed':
+      'The passkey prompt was closed. Add it when you’re ready.',
+    'auth.secure.passkeyExists':
+      'This device already has a passkey for your account. Use another device, or the authenticator app.',
+    'auth.secure.passkeyAdded': 'Passkey “{name}” added',
+    'auth.secure.passkeyAddedText':
+      'Next time, sign in with it: no password needed.',
+    'auth.secure.appSteps': 'Setting up the authenticator app',
+    'auth.secure.step.scan': 'Scan',
+    'auth.secure.step.check': 'Enter a code',
+    'auth.secure.step.save': 'Save backup codes',
+    'auth.secure.scanText':
+      'Open your authenticator app, add an account, and scan this code. If you can’t scan, type the key instead.',
+    'auth.secure.qrLabel': 'QR code to scan with your authenticator app',
+    'auth.secure.keyLabel': 'Key',
+    'auth.secure.copyKey': 'Copy the key',
+    'auth.secure.scanned': 'I’ve added it',
+    'auth.secure.appCode': 'Code from your authenticator app',
+    'auth.secure.codeRequired': 'Enter the 6 digits the app shows.',
+    'auth.secure.codeWrong':
+      'That code isn’t right. Check the time on your phone, and try the next one.',
+    'auth.secure.codeWrongLeft':
+      '{left, plural, =0 {That code isn’t right, and no tries are left.} one {That code isn’t right. # try left.} other {That code isn’t right. # tries left.}}',
+    'auth.secure.setupExpired':
+      'That set-up has run out. Start again to get a new code to scan.',
+    'auth.secure.turnOn': 'Turn on',
+    'auth.secure.showQrAgain': 'Show the QR code again',
+    'auth.secure.appOn': 'The authenticator app is on',
+    'auth.secure.codesText':
+      'If you lose your phone, each of these codes signs you in once. Keep them somewhere safe, away from your phone. You won’t see them again.',
+    'auth.secure.codesLabel': 'Backup codes',
+    'auth.secure.codesFile': 'HK Solutions backup codes. Each one works once.',
+    'auth.secure.copyCodes': 'Copy the codes',
+    'auth.secure.downloadCodes': 'Download',
+    'auth.secure.saved': 'I have saved my backup codes',
+    'problem.IDENTITY_PASSKEYS_OFF':
+      'Passkeys aren’t available yet. Use the authenticator app.',
+    'problem.IDENTITY_PASSKEY_LIMIT':
+      'You have as many passkeys as allowed. Remove one in your settings first.',
+    'problem.IDENTITY_PASSKEY_ALREADY_REGISTERED':
+      'That passkey is already added.',
+    'problem.IDENTITY_AUTHENTICATOR_CODE_INVALID': 'That code isn’t right.',
     'auth.stepUp.title': 'Confirm it’s you',
     'auth.stepUp.codeSentTo': 'We sent a code to {destination}.',
     'auth.stepUp.password': 'Password',
@@ -344,6 +406,70 @@ export const AUTH_MESSAGES = defineCatalogs({
     'problem.IDENTITY_SECOND_STEP_INVALID': 'Ce code n’est pas le bon.',
     'problem.IDENTITY_SECOND_STEP_EXPIRED':
       'C’était trop long. Connectez-vous à nouveau.',
+    'auth.secure.choose': 'Comment voulez-vous protéger votre compte ?',
+    'auth.secure.passkey': 'Clé d’accès',
+    'auth.secure.recommended': 'Conseillé',
+    'auth.secure.passkeyText':
+      'Utilisez votre empreinte, votre visage ou le verrouillage de l’écran. Rien à taper, et rien à voler en regardant.',
+    'auth.secure.passkeyUnavailable':
+      'Ce navigateur ne peut pas créer de clé d’accès. Utilisez l’application d’authentification, ou ouvrez HK Solutions sur un appareil qui le peut.',
+    'auth.secure.passkeyOff':
+      'Les clés d’accès ne sont pas encore disponibles. Utilisez l’application d’authentification.',
+    'auth.secure.app': 'Application d’authentification',
+    'auth.secure.appText':
+      'Un code à 6 chiffres d’une application sur votre téléphone, comme Google Authenticator ou Microsoft Authenticator.',
+    'auth.secure.continue': 'Continuer',
+    'auth.secure.back': 'Choisir une autre méthode',
+    'auth.secure.passkeyHow':
+      'Votre appareil demandera votre empreinte, votre visage ou le verrouillage de l’écran. La clé reste sur l’appareil ; HK Solutions ne garde qu’une clé publique.',
+    'auth.secure.passkeyName': 'Nommer cette clé (facultatif)',
+    'auth.secure.passkeyNameHint':
+      'Pour distinguer vos clés plus tard, par exemple « Portable du bureau ».',
+    'auth.secure.passkeyAdd': 'Ajouter une clé d’accès',
+    'auth.secure.passkeyClosed':
+      'La fenêtre de la clé d’accès a été fermée. Ajoutez-la quand vous êtes prêt.',
+    'auth.secure.passkeyExists':
+      'Cet appareil a déjà une clé d’accès pour votre compte. Utilisez un autre appareil, ou l’application d’authentification.',
+    'auth.secure.passkeyAdded': 'Clé d’accès « {name} » ajoutée',
+    'auth.secure.passkeyAddedText':
+      'La prochaine fois, connectez-vous avec elle : pas besoin de mot de passe.',
+    'auth.secure.appSteps': 'Configuration de l’application d’authentification',
+    'auth.secure.step.scan': 'Scanner',
+    'auth.secure.step.check': 'Saisir un code',
+    'auth.secure.step.save': 'Garder les codes de secours',
+    'auth.secure.scanText':
+      'Ouvrez votre application d’authentification, ajoutez un compte et scannez ce code. Si vous ne pouvez pas scanner, tapez la clé.',
+    'auth.secure.qrLabel':
+      'Code QR à scanner avec votre application d’authentification',
+    'auth.secure.keyLabel': 'Clé',
+    'auth.secure.copyKey': 'Copier la clé',
+    'auth.secure.scanned': 'Je l’ai ajouté',
+    'auth.secure.appCode': 'Code de votre application d’authentification',
+    'auth.secure.codeRequired': 'Saisissez les 6 chiffres de l’application.',
+    'auth.secure.codeWrong':
+      'Ce code n’est pas le bon. Vérifiez l’heure de votre téléphone, et essayez le suivant.',
+    'auth.secure.codeWrongLeft':
+      '{left, plural, =0 {Ce code n’est pas le bon, et il ne reste plus d’essai.} one {Ce code n’est pas le bon. Il reste # essai.} other {Ce code n’est pas le bon. Il reste # essais.}}',
+    'auth.secure.setupExpired':
+      'Cette configuration a expiré. Recommencez pour obtenir un nouveau code à scanner.',
+    'auth.secure.turnOn': 'Activer',
+    'auth.secure.showQrAgain': 'Afficher à nouveau le code QR',
+    'auth.secure.appOn': 'L’application d’authentification est activée',
+    'auth.secure.codesText':
+      'Si vous perdez votre téléphone, chacun de ces codes vous connecte une fois. Gardez-les en lieu sûr, loin de votre téléphone. Vous ne les reverrez pas.',
+    'auth.secure.codesLabel': 'Codes de secours',
+    'auth.secure.codesFile':
+      'Codes de secours HK Solutions. Chacun ne sert qu’une fois.',
+    'auth.secure.copyCodes': 'Copier les codes',
+    'auth.secure.downloadCodes': 'Télécharger',
+    'auth.secure.saved': 'J’ai enregistré mes codes de secours',
+    'problem.IDENTITY_PASSKEYS_OFF':
+      'Les clés d’accès ne sont pas encore disponibles. Utilisez l’application d’authentification.',
+    'problem.IDENTITY_PASSKEY_LIMIT':
+      'Vous avez le nombre maximal de clés d’accès. Retirez-en une dans vos paramètres d’abord.',
+    'problem.IDENTITY_PASSKEY_ALREADY_REGISTERED':
+      'Cette clé d’accès est déjà ajoutée.',
+    'problem.IDENTITY_AUTHENTICATOR_CODE_INVALID': 'Ce code n’est pas le bon.',
     'auth.stepUp.title': 'Confirmez que c’est vous',
     'auth.stepUp.codeSentTo': 'Nous avons envoyé un code au {destination}.',
     'auth.stepUp.password': 'Mot de passe',

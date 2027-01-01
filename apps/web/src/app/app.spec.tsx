@@ -1,3 +1,4 @@
+import { FAKE_AUTHENTICATOR_CODE } from '@hk/client/data-client';
 import { checkCatalogs } from '@hk/client/i18n';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import {
@@ -232,8 +233,33 @@ describe('the web app', () => {
     expect(store.getState().status).toBe('signed_out');
   });
 
-  it('keeps a session that must set up a strong factor at that step', async () => {
-    await renderApp({ signedInAs: SETUP_FIRST, path: `/b/${PORT_ID}` });
+  it('keeps a session that must set up a strong factor at that step, until one is on', async () => {
+    const { user, router, security } = await renderApp({
+      signedInAs: SETUP_FIRST,
+      path: `/b/${PORT_ID}`,
+    });
+    await heading('Secure your account first');
+    // jsdom has no passkeys: the authenticator app it is.
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'I’ve added it' }),
+    );
+    await user.type(
+      screen.getByLabelText(/Code from your authenticator app/),
+      FAKE_AUTHENTICATOR_CODE,
+    );
+    await user.click(await screen.findByText('I have saved my backup codes'));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Boutique du Port');
+    expect(at(router)).toBe(`/b/${PORT_ID}`);
+    expect((await security.authenticatorStatus()).on).toBe(true);
+  });
+
+  it('shows that step when core refuses for want of a strong factor', async () => {
+    const { store } = await renderApp({ signedInAs: ADA, path: '/' });
+    await heading('Boutique du Port');
+    // What the data client does on that refusal (its own tests show it).
+    store.strongFactorRequired();
     await heading('Secure your account first');
   });
 

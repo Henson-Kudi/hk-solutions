@@ -6,6 +6,7 @@ import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
 import { cmPack } from '@hk/country-packs/cm';
 import { createDatabase, type Database } from '@hk/platform/db';
+import { Secret, TOTP } from 'otpauth';
 import { coreOnStack, lastCode } from './core-on-stack';
 import { startStack, type Stack } from './stack';
 import { serveWeb, type Web } from './web';
@@ -25,6 +26,9 @@ const PASSWORD = 'Meadow46-violet'; // gitleaks:allow (made up for the tests)
 /** The national part, as a person types it with Cameroon chosen. */
 const NATIONAL = '671234590';
 const PHONE = `+237${NATIONAL}`;
+/** A member whose role asks for a passkey or the authenticator (ADR 0094). */
+const MEMBER_NATIONAL = '671234591';
+const MEMBER_PHONE = `+237${MEMBER_NATIONAL}`;
 
 describe('the web app on the Compose stack (plan row 4.2)', () => {
   let stack: Stack | undefined;
@@ -96,6 +100,31 @@ describe('the web app on the Compose stack (plan row 4.2)', () => {
       country: cmPack.code,
     });
     atelierId = atelier.business.id;
+
+    // A member of the boutique whose role needs a strong factor, with none
+    // yet: they sign in to a session that may only set one up.
+    const member = await core.accounts.signUp({
+      name: 'Dede Example',
+      phone: MEMBER_PHONE,
+      password: PASSWORD,
+    });
+    await core.accounts.verifyCode({
+      identifier: MEMBER_PHONE,
+      code: lastCode(sms),
+    });
+    const role = await core.access.createRole({
+      scope,
+      actorUserId: userId,
+      name: 'Back office',
+      permissions: ['invoices:view'],
+      requiresStrongFactor: true,
+    });
+    await core.access.addMember({
+      scope,
+      actorUserId: userId,
+      userId: member.userId,
+      roleId: role.id,
+    });
 
     web = await serveWeb();
     browser = await chromium.launch();
@@ -180,5 +209,45 @@ describe('the web app on the Compose stack (plan row 4.2)', () => {
     await page.goto(at(`/b/${boutiqueId}`));
     await page.waitForURL(at('/sign-in'));
     await heading('Sign in');
+  });
+
+  it('holds a member who needs a strong factor at securing their account, and lets them in once the app is on (part 4.3b)', async () => {
+    await page.goto(at('/sign-in'));
+    await page
+      .getByRole('textbox', { name: /Phone number/ })
+      .fill(MEMBER_NATIONAL);
+    await page.getByLabel(/^Password/).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await heading('Secure your account first');
+
+    // A headless browser has no passkey to make: the authenticator app.
+    await page.getByText('Authenticator app', { exact: true }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page
+      .getByRole('img', { name: 'QR code to scan with your authenticator app' })
+      .waitFor();
+    // What a person types when they cannot scan: the key, in groups.
+    const key = (await page.locator('code').first().innerText()).replace(
+      /\s/g,
+      '',
+    );
+    await page.getByRole('button', { name: 'I’ve added it' }).click();
+    const code = new TOTP({ secret: Secret.fromBase32(key) }).generate();
+    await page.getByLabel(/Code from your authenticator app/).fill(code);
+
+    // Within ten minutes of signing in, core waives the step-up (ADR 0095).
+    await page.getByText('The authenticator app is on').waitFor();
+    expect(
+      await page
+        .getByRole('list', { name: 'Backup codes' })
+        .getByRole('listitem')
+        .count(),
+    ).toBe(10);
+    await page.getByText('I have saved my backup codes').click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    // Their one business opens: the session is a full one now.
+    await page.waitForURL(at(`/b/${boutiqueId}`));
+    await heading('Bola Boutique');
   });
 });

@@ -21,6 +21,14 @@ export {
   type ListedBusiness,
 } from './components/business-list';
 export { Dialog, type DialogProps } from './components/dialog';
+export { Checkbox, type CheckboxProps } from './components/checkbox';
+export {
+  ChoiceCards,
+  type ChoiceCard,
+  type ChoiceCardsProps,
+} from './components/choice-cards';
+export { CopyButton, type CopyButtonProps } from './components/copy-button';
+export { QrCode, type QrCodeProps } from './components/qr-code';
 export {
   SideNav,
   type NavGroup,
@@ -120,6 +128,7 @@ export {
   PasskeyIcon,
   PeopleIcon,
   PersonIcon,
+  PhoneIcon,
   SellIcon,
   TaxIcon,
   WalletIcon,
