@@ -19,7 +19,8 @@ import type { AuthPort } from './auth-port';
  * refresh token in the gateway's httpOnly cookie, so no answer this side
  * ever holds one. The auth routes are public: no access token, and no
  * Idempotency-Key, as core's auth writes are exempt (ADR 0079). Signing
- * out is the one that needs the access token, and it clears the cookie.
+ * out is the one that needs the access token, and it clears the cookie;
+ * the browser finishes it even if the page goes (ADR 0138).
  *
  * The transport must send cookies to the gateway: the page and the gateway
  * on one site, as the cookie is SameSite=Strict.
@@ -61,6 +62,9 @@ export function httpAuthPort(transport: Transport): AuthPort {
         method: 'POST',
         path: CORE_ME_ROUTES.signOut,
         headers: { ...cookie, authorization: `Bearer ${accessToken}` },
+        // The app shows sign-in at once; a page closed or left meanwhile
+        // must not leave the session alive at core (ADR 0138).
+        keepalive: true,
       }),
     requestPasswordReset: (request) =>
       post(CORE_AUTH_ROUTES.requestPasswordReset, request, codeSent),

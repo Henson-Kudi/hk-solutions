@@ -21,3 +21,16 @@ export function endsSession(thrown: unknown): boolean {
     (thrown.problem.status === 401 || thrown.problem.status === 403)
   );
 }
+
+/**
+ * Whether a refused refresh ends the session: a 401 or 403 as above, and
+ * any other 4xx but 408 and 429, which asking again would not change (an
+ * old gateway's 400, a 404). A 408, a 429, a 5xx or no answer is a
+ * moment's trouble (ADR 0138, in place of ADR 0132's 401 or 403 only).
+ */
+export function refreshRefused(thrown: unknown): boolean {
+  if (endsSession(thrown)) return true;
+  if (!(thrown instanceof ApiProblem)) return false;
+  const { status } = thrown.problem;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}

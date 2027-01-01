@@ -57,6 +57,8 @@ describe('the web’s sign-in over HTTP', () => {
       authorization: 'Bearer access-1',
       'x-hk-refresh': 'cookie',
     });
+    // Finished even if the page goes meanwhile (ADR 0138).
+    expect(asked[0]?.init.keepalive).toBe(true);
   });
 
   it('refuses in the errors the screens and the session know', async () => {

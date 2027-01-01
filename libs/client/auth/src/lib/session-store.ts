@@ -8,7 +8,7 @@ import type {
   CodeSent,
   VerifyCodeRequest,
 } from '@hk/contracts/core-api';
-import { endsSession } from './auth-errors';
+import { endsSession, refreshRefused } from './auth-errors';
 import type { AuthPort } from './auth-port';
 import {
   createSyncBus,
@@ -302,7 +302,7 @@ export class SessionStore {
         tokens = await this.port.refresh();
       } catch (thrown) {
         if (this.epoch !== epoch) return this.grant;
-        if (!endsSession(thrown)) throw thrown;
+        if (!refreshRefused(thrown)) throw thrown;
         this.end(held ? 'ended' : 'no_session', held !== null);
         return null;
       }

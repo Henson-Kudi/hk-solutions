@@ -16,6 +16,12 @@ export interface ApiRequest {
   readonly headers?: Readonly<Record<string, string>>;
   /** The caller's: a screen that closes stops its request. */
   readonly signal?: AbortSignal;
+  /**
+   * Finished by the browser even if the page goes meanwhile: for a request
+   * that must reach the server, such as signing out (ADR 0138). Only for
+   * a small body, as browsers cap these at 64 KiB.
+   */
+  readonly keepalive?: boolean;
 }
 
 export interface TransportOptions {
@@ -106,6 +112,7 @@ export function createTransport(options: TransportOptions): Transport {
               ? undefined
               : JSON.stringify(request.body),
           credentials: options.credentials ?? 'same-origin',
+          ...(request.keepalive === true ? { keepalive: true } : {}),
           signal,
         },
       );

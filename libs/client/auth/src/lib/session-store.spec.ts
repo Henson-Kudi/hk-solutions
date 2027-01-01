@@ -81,6 +81,46 @@ describe('starting', () => {
     expect(port.isLive(token as string)).toBe(true);
   });
 
+  it.each([
+    [400, 'REQUEST_INVALID'],
+    [404, 'GATEWAY_ROUTE_NOT_FOUND'],
+  ])(
+    'finds no session when the refresh is refused with a %i, which asking again would not change (ADR 0138)',
+    async (status, code) => {
+      const port = fakeBrowser();
+      await signInAda(storeOver(port));
+      port.failNext('refresh', { status, code });
+
+      const store = storeOver(port);
+      await Promise.all([store.start(), settle()]);
+      await settle(10 * MINUTE);
+
+      expect(store.getState()).toEqual({
+        status: 'signed_out',
+        reason: 'no_session',
+      });
+      expect(refreshes(port)).toBe(1);
+    },
+  );
+
+  it.each([
+    [429, 'GATEWAY_RATE_LIMITED'],
+    [408, 'REQUEST_TIMEOUT'],
+    [503, 'GATEWAY_SERVICE_UNAVAILABLE'],
+  ])('keeps trying after a %i, a moment’s trouble', async (status, code) => {
+    const port = fakeBrowser();
+    await signInAda(storeOver(port));
+    port.failNext('refresh', { status, code });
+
+    const store = storeOver(port);
+    await Promise.all([store.start(), settle()]);
+    expect(store.getState()).toEqual({ status: 'starting', retrying: true });
+
+    await settle(2_000);
+    expect(store.getState()).toMatchObject({ status: 'signed_in' });
+    expect(refreshes(port)).toBe(2);
+  });
+
   it('keeps trying when no answer comes, and says so', async () => {
     const port = fakeBrowser();
     await signInAda(storeOver(port));
@@ -286,6 +326,18 @@ describe('refreshing', () => {
     await settle(14 * MINUTE);
     expect(store.getState()).toEqual({ status: 'signed_out', reason: 'ended' });
     expect(await store.accessToken()).toBeNull();
+    await settle(30 * MINUTE);
+    expect(refreshes(port)).toBe(1);
+  });
+
+  it('signs the person out when a refresh is refused in a way that would not change (ADR 0138)', async () => {
+    const port = fakeBrowser();
+    const store = storeOver(port);
+    await signInAda(store);
+    port.failNext('refresh', { status: 400, code: 'REQUEST_INVALID' });
+
+    await settle(14 * MINUTE);
+    expect(store.getState()).toEqual({ status: 'signed_out', reason: 'ended' });
     await settle(30 * MINUTE);
     expect(refreshes(port)).toBe(1);
   });

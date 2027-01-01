@@ -136,12 +136,13 @@ these before proposing a change to how the repo is structured.
 | [0129](./0129-client-ui-stack-and-i18n.md)                                  | The client UI stack, and how the clients speak each language                    | Accepted                           |
 | [0130](./0130-client-forms.md)                                              | Client forms with React Hook Form and Zod                                       | Accepted                           |
 | [0131](./0131-web-refresh-token-cookie.md)                                  | The web client's refresh token, in a cookie the gateway sets                    | Accepted                           |
-| [0132](./0132-client-session.md)                                            | The client's session, shared by the tabs of a browser                           | Accepted                           |
+| [0132](./0132-client-session.md)                                            | The client's session, shared by the tabs of a browser                           | Partly superseded by 0138          |
 | [0133](./0133-verifying-a-sign-up-signs-in.md)                              | Verifying a sign-up's last code signs the person in                             | Accepted                           |
 | [0134](./0134-password-rule-in-the-contracts.md)                            | The password rule lives in the contracts                                        | Accepted                           |
 | [0135](./0135-what-a-person-may-do-in-a-business.md)                        | An app asks what a person may do in a business                                  | Accepted                           |
 | [0136](./0136-how-the-clients-talk-to-the-services.md)                      | How the clients talk to the services                                            | Accepted                           |
 | [0137](./0137-the-web-apps-shell.md)                                        | The web app’s shell                                                             | Accepted                           |
+| [0138](./0138-how-a-session-ends.md)                                        | How a client’s session ends                                                     | Accepted                           |
 
 ## Adding one
 
