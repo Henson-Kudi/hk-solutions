@@ -38,7 +38,9 @@ stricter limit, then 5 and 6.
   the next request.
 - **The service gets the gateway's token, not the client's**: who, which business and branch, and
   what they may do, as core answered. It is good for 60 seconds and for that one service.
-- **The body goes on as it came.** The gateway reads none.
+- **The body goes on as it came.** The gateway reads none, but for a web client's refresh token
+  (ADR 0131): with `X-HK-Refresh: cookie`, core's sign-in and refresh answers have the token moved
+  into an httpOnly cookie, a refresh sends core the cookie's token, and sign-out clears it.
 - **The gateway never sends a request twice.** After a 502 or 504 the client repeats it with the
   same idempotency key.
 

@@ -1,4 +1,8 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type {
+  IncomingHttpHeaders,
+  IncomingMessage,
+  ServerResponse,
+} from 'node:http';
 import { AppError } from '@hk/platform/errors';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 
@@ -24,7 +28,42 @@ export interface Forwarding {
   requestId?: string;
   /** Where the request came from, as the gateway found it (ADR 0071). */
   clientAddress?: string;
+  /**
+   * For the few routes whose answer the gateway must change (ADR 0131):
+   * the service's whole answer is read, and the client gets what this
+   * makes of it. Without it, the answer streams back as it comes.
+   */
+  exchange?: Exchange;
 }
+
+/** A service's answer, read whole. */
+export interface ServiceAnswer {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: Buffer;
+}
+
+/** What the client gets in its place: the status and headers stay. */
+export interface ExchangedAnswer {
+  body: Buffer;
+  /** Set-Cookie lines to add. */
+  setCookie?: readonly string[];
+}
+
+export interface Exchange {
+  /**
+   * Sent to the service in place of the client's body. The caller reads
+   * and drops the client's own first, so nothing else follows it.
+   */
+  body?: Buffer;
+  answer(answer: ServiceAnswer): ExchangedAnswer;
+}
+
+/**
+ * The most of an answer an exchange reads. The answers it is for are a few
+ * hundred bytes; anything past this is not one of them, and is a 502.
+ */
+export const EXCHANGE_LIMIT_BYTES = 64 * 1024;
 
 /** Sends a request on to a service, and its answer back, as they come. */
 export interface Forwarder {
@@ -54,6 +93,7 @@ export interface ForwarderOptions {
 interface InFlight {
   target: string;
   path: string;
+  exchange?: Exchange;
   timedOut: boolean;
   fail(error: Error): void;
 }
@@ -95,31 +135,48 @@ export const NOT_PASSED_ON: readonly string[] = [
 
 export const createForwarder = (options: ForwarderOptions): Forwarder => {
   const dropped = [...NOT_PASSED_ON, ...(options.alsoNotPassedOn ?? [])];
-  const proxy = createProxyMiddleware<IncomingMessage, ServerResponse>({
-    // The library's own answers to an error are plain text. Ours are below.
-    ejectPlugins: true,
-    plugins: [
-      (server) => {
-        server.on('proxyReq', (outgoing, request) => {
-          // Only to tell a silence from a broken connection: the library
-          // ends both the same way.
-          outgoing.once('timeout', () => {
-            const flight = flights.get(request);
-            if (flight !== undefined) flight.timedOut = true;
+  const proxyOf = (exchanging: boolean) =>
+    createProxyMiddleware<IncomingMessage, ServerResponse>({
+      // The library's own answers to an error are plain text. Ours are below.
+      ejectPlugins: true,
+      plugins: [
+        (server) => {
+          server.on('proxyReq', (outgoing, request) => {
+            // Only to tell a silence from a broken connection: the library
+            // ends both the same way.
+            outgoing.once('timeout', () => {
+              const flight = flights.get(request);
+              if (flight !== undefined) flight.timedOut = true;
+            });
+            const body = flights.get(request)?.exchange?.body;
+            if (body !== undefined) {
+              outgoing.setHeader('content-type', 'application/json');
+              outgoing.setHeader('content-length', body.length);
+              outgoing.write(body);
+            }
           });
-        });
-        server.on('error', (error, request) => {
-          // Without a request there is nobody to tell.
-          if (request !== undefined) flights.get(request)?.fail(error);
-        });
-      },
-    ],
-    router: (request) => flightOf(request).target,
-    pathRewrite: (_path, request) => flightOf(request).path,
-    // The Host the service sees is its own, not the public one.
-    changeOrigin: true,
-    proxyTimeout: options.timeoutMs,
-  });
+          server.on('error', (error, request) => {
+            // Without a request there is nobody to tell.
+            if (request !== undefined) flights.get(request)?.fail(error);
+          });
+          if (exchanging) {
+            server.on('proxyRes', (answer, request, response) => {
+              const flight = flights.get(request);
+              if (flight?.exchange !== undefined)
+                exchangeAnswer(answer, response, flight.exchange, flight.fail);
+            });
+          }
+        },
+      ],
+      router: (request) => flightOf(request).target,
+      pathRewrite: (_path, request) => flightOf(request).path,
+      // The Host the service sees is its own, not the public one.
+      changeOrigin: true,
+      proxyTimeout: options.timeoutMs,
+      selfHandleResponse: exchanging,
+    });
+  const streaming = proxyOf(false);
+  const exchanging = proxyOf(true);
 
   return {
     forward: (request, response, to) =>
@@ -127,6 +184,7 @@ export const createForwarder = (options: ForwarderOptions): Forwarder => {
         const flight: InFlight = {
           target: to.target,
           path: to.path,
+          ...(to.exchange === undefined ? {} : { exchange: to.exchange }),
           timedOut: false,
           fail: (error) => {
             if (response.headersSent) {
@@ -170,10 +228,75 @@ export const createForwarder = (options: ForwarderOptions): Forwarder => {
           request.headers['x-request-id'] = to.requestId;
         }
 
+        if (to.exchange?.body !== undefined) {
+          delete request.headers['content-length'];
+          delete request.headers['transfer-encoding'];
+        }
+
         response.once('close', resolve);
+        const proxy = to.exchange === undefined ? streaming : exchanging;
         proxy(request, response, (error) => {
           if (error instanceof Error) flight.fail(error);
         }).catch(flight.fail);
       }),
   };
 };
+
+/**
+ * Reads the service's answer whole, then sends the client what the
+ * exchange makes of it, with the service's status and headers. An answer
+ * past EXCHANGE_LIMIT_BYTES, or one the gateway cannot read as it is
+ * (compressed), is cut short as a failure.
+ */
+function exchangeAnswer(
+  answer: IncomingMessage,
+  response: ServerResponse,
+  exchange: Exchange,
+  fail: (error: Error) => void,
+): void {
+  const encoding = answer.headers['content-encoding'];
+  if (encoding !== undefined && encoding !== 'identity') {
+    answer.resume();
+    fail(new Error('An exchanged answer came compressed.'));
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  answer.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > EXCHANGE_LIMIT_BYTES) {
+      answer.destroy();
+      fail(new Error('An exchanged answer was too large.'));
+      return;
+    }
+    chunks.push(chunk);
+  });
+  answer.on('error', fail);
+  answer.on('end', () => {
+    if (size > EXCHANGE_LIMIT_BYTES) return;
+    let changed: ExchangedAnswer;
+    try {
+      changed = exchange.answer({
+        status: answer.statusCode ?? 502,
+        headers: answer.headers,
+        body: Buffer.concat(chunks),
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
+    for (const [name, value] of Object.entries(answer.headers)) {
+      if (value === undefined) continue;
+      if (['content-length', 'transfer-encoding', 'connection'].includes(name))
+        continue;
+      response.setHeader(name, value);
+    }
+    if (changed.setCookie !== undefined && changed.setCookie.length > 0) {
+      const earlier = answer.headers['set-cookie'] ?? [];
+      response.setHeader('set-cookie', [...earlier, ...changed.setCookie]);
+    }
+    response.setHeader('content-length', changed.body.length);
+    response.statusCode = answer.statusCode ?? 502;
+    response.end(changed.body);
+  });
+}

@@ -17,6 +17,8 @@ export interface Forwarded {
   method: string;
   url: string;
   headers: IncomingHttpHeaders;
+  /** The body as core received it, as text. */
+  body: string;
 }
 
 /** What the stand-in answers to one. A body that is not text is sent as JSON. */
@@ -47,6 +49,8 @@ export interface FakeCore {
    * that is not a question or its health. Answered 200 until a test says.
    */
   forwarded: Forwarded[];
+  /** What a forwarded request is answered. Until a test says, 200 { from: 'core' }. */
+  answerForwarded: (forwarded: Forwarded) => AdmissionAnswer;
   /** The paths it was asked for, in order. */
   asked: string[];
   /** The admissions it was asked, in order. */
@@ -140,6 +144,7 @@ export const startFakeCore = async (): Promise<FakeCore> => {
     admissions: [],
     sessions: [],
     forwarded: [],
+    answerForwarded: () => ({ status: 200, body: { from: 'core' } }),
     dropped: 0,
     stop: () => Promise.resolve(),
   };
@@ -166,13 +171,14 @@ export const startFakeCore = async (): Promise<FakeCore> => {
         return core.authenticate(asked);
       }
       if (request.url !== '/health/ready') {
-        await read(request);
-        core.forwarded.push({
+        const forwarded: Forwarded = {
           method: request.method ?? '',
           url: request.url ?? '',
           headers: request.headers,
-        });
-        return { status: 200, body: { from: 'core' } };
+          body: (await read(request)).toString('utf8'),
+        };
+        core.forwarded.push(forwarded);
+        return core.answerForwarded(forwarded);
       }
       const status =
         typeof core.ready === 'number' ? core.ready : await core.ready();
