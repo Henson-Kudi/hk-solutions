@@ -17,9 +17,11 @@ export {
   FormDecimalField,
   FormSearchSelect,
   FormSelect,
+  FormPhoneField,
   FormTextField,
   type Bound,
   type FormDecimalFieldProps,
+  type FormPhoneFieldProps,
   type FormSearchSelectProps,
   type FormSelectProps,
   type FormTextFieldProps,
@@ -29,6 +31,7 @@ export {
   choice,
   decimal,
   optionalChoice,
+  phone,
   type DecimalOptions,
 } from './lib/schemas';
 export { formatDecimalInput, parseDecimalInput } from './lib/decimal-input';

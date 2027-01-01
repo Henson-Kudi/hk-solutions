@@ -1,3 +1,4 @@
+import { phoneProblem, type PhoneProblem } from '@hk/client/design-system';
 import { Decimal, currencyCode, minorUnitsOf } from '@hk/platform/universal';
 import { z } from 'zod';
 import { DECIMAL_PATTERN } from './decimal-input';
@@ -13,7 +14,8 @@ export type FormRule =
   | { readonly [FORM_RULE]: 'decimals'; readonly scale: number }
   | { readonly [FORM_RULE]: 'atLeast'; readonly minimum: string }
   | { readonly [FORM_RULE]: 'moreThan'; readonly minimum: string }
-  | { readonly [FORM_RULE]: 'atMost'; readonly maximum: string };
+  | { readonly [FORM_RULE]: 'atMost'; readonly maximum: string }
+  | { readonly [FORM_RULE]: 'phone'; readonly problem: PhoneProblem };
 
 export interface DecimalOptions {
   /** The most decimal places allowed; trailing zeros do not count. */
@@ -80,4 +82,26 @@ export function choice() {
 /** Like choice, for a pick that may be left empty. */
 export function optionalChoice() {
   return z.string().nullable();
+}
+
+/**
+ * A phone number from a PhoneField, kept as E.164 ("+237671234567") and
+ * checked as core checks it: the country's length and leading digits
+ * (libphonenumber-js, its small data set). Required: an empty field is
+ * refused. Use it with FormPhoneField.
+ */
+export function phone() {
+  return z
+    .string()
+    .trim()
+    .min(1, { abort: true })
+    .superRefine((value, context) => {
+      const problem = phoneProblem(value);
+      if (problem !== null)
+        context.addIssue({
+          code: 'custom',
+          input: value,
+          params: { [FORM_RULE]: 'phone', problem } satisfies FormRule,
+        });
+    });
 }

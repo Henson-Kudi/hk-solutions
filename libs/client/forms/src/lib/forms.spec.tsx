@@ -16,6 +16,7 @@ import { z } from 'zod';
 import {
   Form,
   FormDecimalField,
+  FormPhoneField,
   FormProblem,
   FormSearchSelect,
   FormSelect,
@@ -26,7 +27,7 @@ import {
   type ZodFormSchema,
 } from '../index';
 import { FORMS_MESSAGES } from './messages';
-import { amount, choice } from './schemas';
+import { amount, choice, phone } from './schemas';
 
 // A feature's own words: a rule of its schema, and a problem code.
 const FEATURE = defineCatalogs({
@@ -270,6 +271,75 @@ describe('forms', () => {
         expect(
           (box as HTMLInputElement).value.replace(/[\u00a0\u202f]/g, ' '),
         ).toBe('75 000'),
+      );
+    });
+  });
+
+  describe('a phone field', () => {
+    const schema = z.object({ phone: phone() });
+    const renderPhone = (submitted = vi.fn(), start = '') => {
+      let form: AnyForm | undefined;
+      renderFr(
+        <TestForm
+          schema={schema}
+          defaultValues={{ phone: start }}
+          onSubmit={submitted}
+        >
+          {(given) => {
+            form = given;
+            return (
+              <FormPhoneField
+                control={given.control}
+                name="phone"
+                label="Téléphone"
+                defaultCountry="CM"
+              />
+            );
+          }}
+        </TestForm>,
+      );
+      return {
+        box: screen.getByRole('textbox', { name: 'Téléphone' }),
+        form: () => form,
+      };
+    };
+
+    // Made-up numbers, in ranges the countries use.
+    it('gives the form E.164', async () => {
+      const user = userEvent.setup();
+      const submitted = vi.fn();
+      const { box } = renderPhone(submitted);
+      await user.type(box, '671234567{Enter}');
+      await waitFor(() =>
+        expect(submitted).toHaveBeenCalledWith({ phone: '+237671234567' }),
+      );
+    });
+
+    it('says what is wrong with the number', async () => {
+      const user = userEvent.setup();
+      const { box } = renderPhone();
+      await user.type(box, '6712');
+      await user.tab();
+      expect(
+        await screen.findByText(
+          'Ce numéro est trop court. Vérifiez qu’il a tous ses chiffres.',
+        ),
+      ).toBeTruthy();
+      await user.clear(box);
+      await user.type(box, '999999999');
+      expect(
+        await screen.findByText(
+          'Ce n’est pas un numéro du pays choisi. Vérifiez le numéro et le pays.',
+        ),
+      ).toBeTruthy();
+    });
+
+    it('shows a number the form was given from elsewhere', async () => {
+      const { box, form } = renderPhone(vi.fn(), '+237671234567');
+      expect((box as HTMLInputElement).value).toBe('6 71 23 45 67');
+      act(() => form()?.reset({ phone: '+971501234567' }));
+      await waitFor(() =>
+        expect((box as HTMLInputElement).value).toBe('050 123 4567'),
       );
     });
   });

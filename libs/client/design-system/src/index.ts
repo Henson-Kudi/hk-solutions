@@ -90,6 +90,17 @@ export {
 } from './components/text-link';
 export { AuthLayout, type AuthLayoutProps } from './components/auth-layout';
 export { BackIcon, PasskeyIcon } from './components/icons';
+export { PhoneField, type PhoneFieldProps } from './components/phone-field';
+export { Flag, preloadFlags } from './components/flag';
+export {
+  phoneCountries,
+  phoneProblem,
+  readPhone,
+  type CountryCode,
+  type PhoneCountry,
+  type PhoneProblem,
+  type TypedPhone,
+} from './lib/phone';
 export { DESIGN_SYSTEM_MESSAGES } from './messages';
 // Opens a Dialog or Sheet from the button inside it, with no state to keep.
 export { DialogTrigger } from 'react-aria-components';

@@ -15,6 +15,13 @@ function figure(intl: IntlShape, value: string | number | bigint): string {
 const isEmpty = (input: unknown): boolean =>
   input === undefined || input === null || input === '';
 
+const PHONE_MESSAGES = {
+  no_country: 'forms.error.phoneNoCountry',
+  too_short: 'forms.error.phoneTooShort',
+  too_long: 'forms.error.phoneTooLong',
+  invalid: 'forms.error.phoneInvalid',
+} as const;
+
 function ruleMessage(intl: IntlShape, rule: FormRule): string {
   const t = intl.formatMessage;
   switch (rule[FORM_RULE]) {
@@ -37,6 +44,8 @@ function ruleMessage(intl: IntlShape, rule: FormRule): string {
         { id: 'forms.error.atMost' },
         { maximum: figure(intl, rule.maximum) },
       );
+    case 'phone':
+      return t({ id: PHONE_MESSAGES[rule.problem] });
   }
 }
 
