@@ -136,6 +136,7 @@ these before proposing a change to how the repo is structured.
 | [0129](./0129-client-ui-stack-and-i18n.md)                                  | The client UI stack, and how the clients speak each language                    | Accepted                           |
 | [0130](./0130-client-forms.md)                                              | Client forms with React Hook Form and Zod                                       | Accepted                           |
 | [0131](./0131-web-refresh-token-cookie.md)                                  | The web client's refresh token, in a cookie the gateway sets                    | Accepted                           |
+| [0132](./0132-client-session.md)                                            | The client's session, shared by the tabs of a browser                           | Accepted                           |
 
 ## Adding one
 

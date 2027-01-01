@@ -46,6 +46,7 @@
       "@hk/contracts/permissions": [
         "./libs/contracts/permissions/src/index.ts"
       ],
+      "@hk/client/auth": ["./libs/client/auth/src/index.ts"],
       "@hk/client/design-system": ["./libs/client/design-system/src/index.ts"],
       "@hk/client/forms": ["./libs/client/forms/src/index.ts"],
       "@hk/client/i18n": ["./libs/client/i18n/src/index.ts"],
