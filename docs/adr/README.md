@@ -146,6 +146,7 @@ these before proposing a change to how the repo is structured.
 | [0139](./0139-registration-details-at-onboarding.md)                        | Registration details at onboarding                                              | Accepted                           |
 | [0140](./0140-what-home-is-arranged-around.md)                              | What a person’s Home is arranged around                                         | Accepted                           |
 | [0141](./0141-registration-numbers-across-accounts.md)                      | Registration numbers held in several accounts, for staff                        | Accepted                           |
+| [0142](./0142-starting-money.md)                                            | A new business’s starting money                                                 | Accepted                           |
 
 ## Adding one
 

@@ -49,6 +49,18 @@ export const LEDGER_ERRORS = {
   OPENING_BALANCES_EXIST: 'LEDGER_OPENING_BALANCES_EXIST',
   /** The opening balances have been replaced as often as is allowed. */
   OPENING_NOT_REPLACEABLE: 'LEDGER_OPENING_NOT_REPLACEABLE',
+  /**
+   * A business's starting money cannot be recorded as asked (ADR 0142).
+   * Details say why.
+   */
+  STARTING_MONEY_INVALID: 'LEDGER_STARTING_MONEY_INVALID',
+  /**
+   * The business already has its starting money, and the request does not
+   * name it as what it replaces. Details carry the journal's id.
+   */
+  STARTING_MONEY_EXISTS: 'LEDGER_STARTING_MONEY_EXISTS',
+  /** The starting money has been replaced as often as is allowed. */
+  STARTING_MONEY_NOT_REPLACEABLE: 'LEDGER_STARTING_MONEY_NOT_REPLACEABLE',
 } as const;
 
 export type LedgerErrorCode =

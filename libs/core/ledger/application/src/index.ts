@@ -7,6 +7,7 @@ export * from './lib/contact-balances-conformance';
 export * from './lib/in-memory';
 export * from './lib/ledger';
 export * from './lib/opening-balances';
+export * from './lib/starting-money';
 export * from './lib/pack-profiles';
 export * from './lib/ports';
 export * from './lib/reports';

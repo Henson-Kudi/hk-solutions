@@ -2,6 +2,7 @@ export * from './lib/contact-opening';
 export * from './lib/errors';
 export * from './lib/journal';
 export * from './lib/opening-balances';
+export * from './lib/starting-money';
 export * from './lib/periods';
 export * from './lib/posting';
 export * from './lib/reclass';
