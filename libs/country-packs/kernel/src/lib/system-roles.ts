@@ -77,6 +77,13 @@ export const SYSTEM_ROLES = {
   // Equity
   'equity.retained_earnings': 'Results of earlier years carried forward',
   'equity.current_year_result': 'Result of the year being closed',
+  // What the owners put in, by who owns the business (ADR 0142).
+  'equity.capital': 'A company’s capital, brought by its shareholders',
+  'equity.owner_capital': 'What a sole trader brings to the business for good',
+  'equity.owner_account':
+    'A sole trader’s current account: money they put in or take out for a time',
+  'shareholders.current_account':
+    'What a company owes its shareholders for money they paid for it',
 } as const;
 
 export type RegisteredSystemRole = keyof typeof SYSTEM_ROLES;

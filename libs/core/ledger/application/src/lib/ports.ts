@@ -1,5 +1,6 @@
 import type { Account } from '@hk/core/accounts/domain';
 import type {
+  BusinessOwnership,
   CollectiveAccounts,
   AccountOpening,
   AccountTotal,
@@ -242,6 +243,11 @@ export type Today = () => string | Promise<string>;
 export interface LedgerProfile {
   /** The currency the business keeps its books in. */
   functionalCurrency: string;
+  /**
+   * Who owns the business, as its legal form says: where its starting
+   * money goes (ADR 0142). Left out until the code of ADR 0142 gives it.
+   */
+  ownership?: BusinessOwnership;
   /** The business's posting rules: the pack's, with its own changes. */
   rules: readonly PostingRule[];
   /** Nothing is posted on or before this date. */
