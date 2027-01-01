@@ -156,6 +156,9 @@ export class FakeAuth implements AuthPort {
     await this.answer('signUp');
     const identifier = request.phone ?? request.email;
     if (!identifier) throw problem(422, 'IDENTITY_IDENTIFIER_REQUIRED');
+    for (const given of [request.phone, request.email])
+      if (given && this.accounts.has(given))
+        throw problem(409, 'IDENTITY_IDENTIFIER_TAKEN');
     const userId = this.id();
     this.pending.set(identifier, {
       userId,

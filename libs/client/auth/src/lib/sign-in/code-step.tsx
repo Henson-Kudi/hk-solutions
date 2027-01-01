@@ -1,44 +1,36 @@
-import { Button, CodeField, TextLink } from '@hk/client/design-system';
+import { Button, CodeField } from '@hk/client/design-system';
 import type { CodeSent } from '@hk/contracts/core-api';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
-import { useAuth } from '../auth-provider';
-import type { SignInStep } from '../session-store';
+import { ResendLink } from '../resend-link';
 import { codeOf, detailNumber, thrownMessage } from './problems';
 
 export interface CodeStepProps {
-  readonly identifier: string;
-  readonly deviceName: string | null;
+  /** Tries the code: signs in, or verifies a sign-up. Throws core's refusal. */
+  readonly verify: (code: string) => Promise<void>;
+  /** Asks for a new code to the same place. */
+  readonly resend: () => Promise<CodeSent>;
   readonly onSent: (sent: CodeSent) => void;
-  readonly onStep: (step: SignInStep) => void;
+  /** The button's words; "Continue" when left out. */
+  readonly submitLabel?: string;
 }
 
 const CODE_LENGTH = 6;
 
 /** The code that was sent: typed, pasted or filled from the SMS. */
 export function CodeStep({
-  identifier,
-  deviceName,
+  verify,
+  resend,
   onSent,
-  onStep,
+  submitLabel,
 }: CodeStepProps) {
   const intl = useIntl();
-  const store = useAuth();
   const t = (id: string, values?: Record<string, number>) =>
     intl.formatMessage({ id }, values);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
-  const [waitSeconds, setWaitSeconds] = useState(0);
   const sending = useRef(false);
-
-  useEffect(() => {
-    if (waitSeconds <= 0) return;
-    const timer = setTimeout(() => setWaitSeconds((left) => left - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [waitSeconds]);
 
   const submit = async (typed: string) => {
     if (sending.current) return;
@@ -50,9 +42,7 @@ export function CodeStep({
     setBusy(true);
     setError(undefined);
     try {
-      onStep(
-        await store.signInWithCode({ identifier, code: typed, deviceName }),
-      );
+      await verify(typed);
     } catch (thrown) {
       const attemptsLeft = detailNumber(thrown, 'attemptsLeft');
       setError(
@@ -64,23 +54,6 @@ export function CodeStep({
     } finally {
       sending.current = false;
       setBusy(false);
-    }
-  };
-
-  const resend = async () => {
-    setResending(true);
-    setResent(false);
-    setError(undefined);
-    try {
-      onSent(await store.port.requestSignInCode({ identifier, channel: null }));
-      setResent(true);
-      setCode('');
-    } catch (thrown) {
-      const retryAfter = detailNumber(thrown, 'retryAfterSeconds');
-      if (retryAfter !== undefined) setWaitSeconds(Math.ceil(retryAfter));
-      else setError(thrownMessage(intl, thrown));
-    } finally {
-      setResending(false);
     }
   };
 
@@ -107,19 +80,17 @@ export function CodeStep({
         autoFocus
       />
       <Button type="submit" variant="primary" block isPending={busy}>
-        {t('auth.code.submit')}
+        {submitLabel ?? t('auth.code.submit')}
       </Button>
-      <p className="m-0 text-body text-ink-muted" aria-live="polite">
-        {waitSeconds > 0 ? (
-          t('auth.code.wait', { seconds: waitSeconds })
-        ) : resent ? (
-          t('auth.code.resent')
-        ) : (
-          <TextLink onPress={() => void resend()} isDisabled={resending}>
-            {t('auth.code.resend')}
-          </TextLink>
-        )}
-      </p>
+      <ResendLink
+        resend={resend}
+        onSent={(sent) => {
+          setCode('');
+          setError(undefined);
+          onSent(sent);
+        }}
+        onProblem={setError}
+      />
     </form>
   );
 }

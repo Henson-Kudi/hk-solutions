@@ -192,6 +192,49 @@ describe('signing in', () => {
   });
 });
 
+describe('signing up (ADR 0133)', () => {
+  it('signs in on the last code, after the email’s', async () => {
+    const port = fakeBrowser();
+    const store = storeOver(port);
+    await Promise.all([store.start(), settle()]);
+    await port.signUp({
+      name: 'Dee Example',
+      phone: '+237600000009',
+      email: 'dee@example.com',
+    });
+
+    const first = await store.verifySignUp({
+      identifier: '+237600000009',
+      code: FAKE_CODE,
+    });
+    expect(first).toMatchObject({
+      outcome: 'next_code',
+      codeSent: { kind: 'email' },
+    });
+    expect(store.getState()).toMatchObject({ status: 'signed_out' });
+
+    await expect(
+      store.verifySignUp({ identifier: 'dee@example.com', code: FAKE_CODE }),
+    ).resolves.toEqual({ outcome: 'signed_in' });
+    expect(store.getState()).toMatchObject({
+      status: 'signed_in',
+      setupRequired: false,
+    });
+    expect(port.isLive((await store.accessToken()) as string)).toBe(true);
+  });
+
+  it('leaves the state alone when the code is wrong', async () => {
+    const port = fakeBrowser();
+    const store = storeOver(port);
+    await Promise.all([store.start(), settle()]);
+    await port.signUp({ name: 'Dee Example', phone: '+237600000009' });
+    await expect(
+      store.verifySignUp({ identifier: '+237600000009', code: '000000' }),
+    ).rejects.toMatchObject({ problem: { code: 'IDENTITY_OTP_INVALID' } });
+    expect(store.getState()).toMatchObject({ status: 'signed_out' });
+  });
+});
+
 describe('refreshing', () => {
   it('happens a minute before the token expires, and kills the old one', async () => {
     const port = fakeBrowser();

@@ -5,6 +5,8 @@ import type {
   SignInWithCodeRequest,
   SignInWithPasskeyRequest,
   SignInWithPasswordRequest,
+  CodeSent,
+  VerifyCodeRequest,
 } from '@hk/contracts/core-api';
 import { endsSession } from './auth-errors';
 import type { AuthPort } from './auth-port';
@@ -50,6 +52,16 @@ export type SecondStep = Extract<
 export type SignInStep =
   | { readonly outcome: 'signed_in' | 'setup_required' }
   | { readonly outcome: 'second_step'; readonly secondStep: SecondStep };
+
+/**
+ * Where a sign-up stands after a code (ADR 0133): the email's code to enter
+ * next, signed in, or verified without a session, which sends the person to
+ * sign in.
+ */
+export type SignUpStep =
+  | { readonly outcome: 'next_code'; readonly codeSent: CodeSent }
+  | { readonly outcome: 'signed_in' | 'setup_required' }
+  | { readonly outcome: 'verified' };
 
 export interface SessionStoreOptions {
   readonly port: AuthPort;
@@ -179,6 +191,17 @@ export class SessionStore {
 
   signInWithPasskey(request: SignInWithPasskeyRequest): Promise<SignInStep> {
     return this.port.signInWithPasskey(request).then(this.signedIn);
+  }
+
+  /** A sign-up's code. Its last one signs the person in, as a sign-in does. */
+  async verifySignUp(request: VerifyCodeRequest): Promise<SignUpStep> {
+    const result = await this.port.verifyCode(request);
+    if (result.outcome === 'next_code')
+      return { outcome: 'next_code', codeSent: result.codeSent };
+    if (result.outcome === 'verified') return { outcome: 'verified' };
+    this.epoch += 1;
+    this.take(grantOf(result, result.outcome === 'setup_required'), true);
+    return { outcome: result.outcome };
   }
 
   /** The second step always starts a full session (ADR 0088). */

@@ -10,6 +10,7 @@ export {
   type SessionState,
   type SessionStoreOptions,
   type SignInStep,
+  type SignUpStep,
   type SignedOutReason,
 } from './lib/session-store';
 export {
@@ -48,4 +49,24 @@ export {
   type KindStorage,
   type SignInScreenProps,
 } from './lib/sign-in/sign-in-screen';
+export {
+  SignUpScreen,
+  type SignUpScreenProps,
+} from './lib/sign-up/sign-up-screen';
+export {
+  ResetPasswordScreen,
+  type ResetPasswordScreenProps,
+} from './lib/reset/reset-password-screen';
+export {
+  IdentifierField,
+  identifierSchema,
+  type IdentifierFieldProps,
+  type IdentifierKind,
+} from './lib/identifier-field';
+export {
+  PasswordRules,
+  newPassword,
+  type PasswordRulesProps,
+} from './lib/password-rules';
+export { ResendLink, type ResendLinkProps } from './lib/resend-link';
 export { AUTH_MESSAGES } from './lib/messages';

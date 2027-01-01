@@ -20,6 +20,9 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.noMatches':
       'No matches. Check the spelling, or try fewer letters.',
     'ds.auth.brand': 'HK Solutions',
+    'ds.steps.done': 'done',
+    'ds.checklist.met': 'met',
+    'ds.checklist.unmet': 'not yet',
     'ds.phone.country': 'Country',
     'ds.phone.countryButton': 'Country: {name}, +{code}',
     'ds.phone.chooseCountry': 'Choose a country',
@@ -47,6 +50,9 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.noMatches':
       'Aucun résultat. Vérifiez l’orthographe ou tapez moins de lettres.',
     'ds.auth.brand': 'HK Solutions',
+    'ds.steps.done': 'terminé',
+    'ds.checklist.met': 'respectée',
+    'ds.checklist.unmet': 'pas encore',
     'ds.phone.country': 'Pays',
     'ds.phone.countryButton': 'Pays : {name}, +{code}',
     'ds.phone.chooseCountry': 'Choisir un pays',

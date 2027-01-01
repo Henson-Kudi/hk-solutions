@@ -209,4 +209,12 @@ describe('the fake of core and the gateway', () => {
       'requestSignInCode',
     ]);
   });
+
+  it('refuses a sign-up with a number an account already has, as core', async () => {
+    await expect(
+      fake().signUp({ name: 'Ada Again', phone: ADA.identifier }),
+    ).rejects.toMatchObject({
+      problem: { status: 409, code: 'IDENTITY_IDENTIFIER_TAKEN' },
+    });
+  });
 });

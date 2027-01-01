@@ -14,10 +14,10 @@ export const AUTH_MESSAGES = defineCatalogs({
       'Working offline? Signing in needs a connection. Once you’re in, sales and stock keep working without one.',
     'auth.signIn.title': 'Sign in',
     'auth.signIn.with': 'Sign in with',
-    'auth.signIn.phone': 'Phone',
-    'auth.signIn.email': 'Email',
-    'auth.signIn.phoneLabel': 'Phone number',
-    'auth.signIn.emailLabel': 'Email',
+    'auth.identifier.phone': 'Phone',
+    'auth.identifier.email': 'Email',
+    'auth.identifier.phoneLabel': 'Phone number',
+    'auth.identifier.emailLabel': 'Email',
     'auth.signIn.password': 'Password',
     'auth.signIn.forgot': 'Forgot it?',
     'auth.signIn.submit': 'Sign in',
@@ -63,6 +63,82 @@ export const AUTH_MESSAGES = defineCatalogs({
     'auth.second.submit': 'Sign in',
     'auth.second.back': 'Start again',
     'auth.second.required': 'Enter the code.',
+    'auth.signUp.panelTitle':
+      'Your books, your stock and your team in one place.',
+    'auth.signUp.panelText':
+      'Start with your number. A passkey or password comes next, then your business.',
+    'auth.signUp.title': 'Create your account',
+    'auth.signUp.with': 'Sign up with',
+    'auth.signUp.name': 'Your name',
+    'auth.signUp.nameRequired': 'Enter your name.',
+    'auth.signUp.nameTooLong': 'That name is too long. Shorten it.',
+    'auth.signUp.phoneHint': 'We’ll text you a 6-digit code.',
+    'auth.signUp.emailHint': 'We’ll email you a 6-digit code.',
+    'auth.signUp.submit': 'Send me a code',
+    'auth.signUp.terms':
+      'By creating an account you agree to the {terms} and the {privacy}.',
+    'auth.signUp.termsLink': 'terms of use',
+    'auth.signUp.privacyLink': 'privacy notice',
+    'auth.signUp.have': 'Already have an account?',
+    'auth.signUp.signIn': 'Sign in',
+    'auth.signUp.steps': 'Signing up',
+    'auth.signUp.step.details': 'Your details',
+    'auth.signUp.step.verify': 'Verify',
+    'auth.signUp.step.secure': 'Secure',
+    'auth.signUp.step.business': 'Your business',
+    'auth.signUp.verifyPanelTitle': 'Proving your number keeps it yours.',
+    'auth.signUp.verifyPanelText':
+      'Once it’s proved, only you can sign in with it or use it to get back in.',
+    'auth.signUp.changePhone': 'Change number',
+    'auth.signUp.changeEmail': 'Change email',
+    'auth.signUp.verify': 'Verify',
+    'auth.reset.panelTitle': 'Back in, in a minute.',
+    'auth.reset.panelText':
+      'A code to your phone or email, a new password, and you can sign in again.',
+    'auth.reset.title': 'Reset your password',
+    'auth.reset.intro':
+      'We’ll send a code to the phone number or email on your account.',
+    'auth.reset.with': 'Reset with',
+    'auth.reset.send': 'Send me a code',
+    'auth.reset.back': 'Back to sign in',
+    'auth.reset.sentTitle': 'Code sent',
+    'auth.reset.sent': 'It went to {destination}.',
+    'auth.reset.newPassword': 'New password',
+    'auth.reset.secondStep':
+      'Code from your authenticator app, or a backup code',
+    'auth.reset.secondStepHint':
+      'Your account has an authenticator app, so a reset needs its code too.',
+    'auth.reset.secondStepRequired':
+      'Enter the code from your authenticator app, or a backup code.',
+    'auth.reset.note':
+      'Resetting signs you out on your other devices, and lifts any pause on password sign-in.',
+    'auth.reset.submit': 'Reset password',
+    'auth.reset.change': 'Use another number or email',
+    'auth.reset.done': 'Your password is changed. Sign in with it.',
+    'auth.password.rules': 'Password rules',
+    'auth.password.rule.length': '{min} characters or more',
+    'auth.password.rule.upper': 'A capital letter',
+    'auth.password.rule.lower': 'A small letter',
+    'auth.password.rule.digit': 'A number',
+    'auth.password.too_short': 'That password is too short.',
+    'auth.password.too_long': 'That password is too long. Use a shorter one.',
+    'auth.password.no_uppercase': 'Add a capital letter.',
+    'auth.password.no_lowercase': 'Add a small letter.',
+    'auth.password.no_digit': 'Add a number.',
+    'auth.password.too_common':
+      'That’s one of the passwords people try first. Choose another.',
+    'auth.password.contains_identity':
+      'Don’t use your name, phone number or email in your password.',
+    'problem.IDENTITY_IDENTIFIER_TAKEN':
+      'An account already has this phone number or email. Sign in instead.',
+    'problem.IDENTITY_IDENTIFIER_INVALID': 'Check the phone number or email.',
+    'problem.IDENTITY_IDENTIFIER_REQUIRED': 'Enter a phone number or email.',
+    'problem.IDENTITY_NAME_INVALID': 'Check your name.',
+    'problem.IDENTITY_PASSWORD_WEAK': 'Choose a stronger password.',
+    'problem.IDENTITY_SECOND_STEP_REQUIRED':
+      'Enter the code from your authenticator app, or a backup code.',
+    'problem.IDENTITY_ACCOUNT_LOCKED':
+      'Too many wrong tries. Try again in {retryAfterSeconds, plural, one {# second} other {# seconds}}.',
     'problem.IDENTITY_CREDENTIALS_INVALID':
       'That phone number or email and password don’t match.',
     'problem.IDENTITY_OTP_INVALID': 'That code isn’t right.',
@@ -92,10 +168,10 @@ export const AUTH_MESSAGES = defineCatalogs({
       'Hors ligne ? La connexion demande Internet. Une fois connecté, les ventes et le stock continuent de fonctionner sans.',
     'auth.signIn.title': 'Connexion',
     'auth.signIn.with': 'Se connecter avec',
-    'auth.signIn.phone': 'Téléphone',
-    'auth.signIn.email': 'E-mail',
-    'auth.signIn.phoneLabel': 'Numéro de téléphone',
-    'auth.signIn.emailLabel': 'E-mail',
+    'auth.identifier.phone': 'Téléphone',
+    'auth.identifier.email': 'E-mail',
+    'auth.identifier.phoneLabel': 'Numéro de téléphone',
+    'auth.identifier.emailLabel': 'E-mail',
     'auth.signIn.password': 'Mot de passe',
     'auth.signIn.forgot': 'Oublié ?',
     'auth.signIn.submit': 'Se connecter',
@@ -143,6 +219,86 @@ export const AUTH_MESSAGES = defineCatalogs({
     'auth.second.submit': 'Se connecter',
     'auth.second.back': 'Recommencer',
     'auth.second.required': 'Saisissez le code.',
+    'auth.signUp.panelTitle':
+      'Vos comptes, votre stock et votre équipe au même endroit.',
+    'auth.signUp.panelText':
+      'Commencez par votre numéro. Une clé d’accès ou un mot de passe vient ensuite, puis votre entreprise.',
+    'auth.signUp.title': 'Créer votre compte',
+    'auth.signUp.with': 'S’inscrire avec',
+    'auth.signUp.name': 'Votre nom',
+    'auth.signUp.nameRequired': 'Saisissez votre nom.',
+    'auth.signUp.nameTooLong': 'Ce nom est trop long. Raccourcissez-le.',
+    'auth.signUp.phoneHint':
+      'Nous vous enverrons un code à 6 chiffres par SMS.',
+    'auth.signUp.emailHint':
+      'Nous vous enverrons un code à 6 chiffres par e-mail.',
+    'auth.signUp.submit': 'Recevoir un code',
+    'auth.signUp.terms':
+      'En créant un compte, vous acceptez les {terms} et la {privacy}.',
+    'auth.signUp.termsLink': 'conditions d’utilisation',
+    'auth.signUp.privacyLink': 'politique de confidentialité',
+    'auth.signUp.have': 'Vous avez déjà un compte ?',
+    'auth.signUp.signIn': 'Se connecter',
+    'auth.signUp.steps': 'Inscription',
+    'auth.signUp.step.details': 'Vous',
+    'auth.signUp.step.verify': 'Vérification',
+    'auth.signUp.step.secure': 'Sécurité',
+    'auth.signUp.step.business': 'Entreprise',
+    'auth.signUp.verifyPanelTitle':
+      'Prouver votre numéro, c’est le garder à vous.',
+    'auth.signUp.verifyPanelText':
+      'Une fois prouvé, vous seul pouvez vous connecter avec lui ou l’utiliser pour retrouver l’accès.',
+    'auth.signUp.changePhone': 'Changer de numéro',
+    'auth.signUp.changeEmail': 'Changer d’e-mail',
+    'auth.signUp.verify': 'Vérifier',
+    'auth.reset.panelTitle': 'De retour en une minute.',
+    'auth.reset.panelText':
+      'Un code sur votre téléphone ou par e-mail, un nouveau mot de passe, et vous pouvez vous reconnecter.',
+    'auth.reset.title': 'Réinitialiser le mot de passe',
+    'auth.reset.intro':
+      'Nous enverrons un code au numéro ou à l’e-mail de votre compte.',
+    'auth.reset.with': 'Réinitialiser avec',
+    'auth.reset.send': 'Recevoir un code',
+    'auth.reset.back': 'Retour à la connexion',
+    'auth.reset.sentTitle': 'Code envoyé',
+    'auth.reset.sent': 'Il a été envoyé au {destination}.',
+    'auth.reset.newPassword': 'Nouveau mot de passe',
+    'auth.reset.secondStep':
+      'Code de votre application d’authentification, ou code de secours',
+    'auth.reset.secondStepHint':
+      'Votre compte a une application d’authentification : une réinitialisation demande aussi son code.',
+    'auth.reset.secondStepRequired':
+      'Saisissez le code de votre application d’authentification, ou un code de secours.',
+    'auth.reset.note':
+      'La réinitialisation vous déconnecte de vos autres appareils et lève toute suspension de la connexion par mot de passe.',
+    'auth.reset.submit': 'Réinitialiser le mot de passe',
+    'auth.reset.change': 'Utiliser un autre numéro ou e-mail',
+    'auth.reset.done': 'Votre mot de passe est changé. Connectez-vous avec.',
+    'auth.password.rules': 'Règles du mot de passe',
+    'auth.password.rule.length': '{min} caractères ou plus',
+    'auth.password.rule.upper': 'Une majuscule',
+    'auth.password.rule.lower': 'Une minuscule',
+    'auth.password.rule.digit': 'Un chiffre',
+    'auth.password.too_short': 'Ce mot de passe est trop court.',
+    'auth.password.too_long':
+      'Ce mot de passe est trop long. Choisissez-en un plus court.',
+    'auth.password.no_uppercase': 'Ajoutez une majuscule.',
+    'auth.password.no_lowercase': 'Ajoutez une minuscule.',
+    'auth.password.no_digit': 'Ajoutez un chiffre.',
+    'auth.password.too_common':
+      'C’est l’un des mots de passe que l’on essaie en premier. Choisissez-en un autre.',
+    'auth.password.contains_identity':
+      'N’utilisez pas votre nom, votre numéro ou votre e-mail dans le mot de passe.',
+    'problem.IDENTITY_IDENTIFIER_TAKEN':
+      'Un compte a déjà ce numéro ou cet e-mail. Connectez-vous plutôt.',
+    'problem.IDENTITY_IDENTIFIER_INVALID': 'Vérifiez le numéro ou l’e-mail.',
+    'problem.IDENTITY_IDENTIFIER_REQUIRED': 'Saisissez un numéro ou un e-mail.',
+    'problem.IDENTITY_NAME_INVALID': 'Vérifiez votre nom.',
+    'problem.IDENTITY_PASSWORD_WEAK': 'Choisissez un mot de passe plus solide.',
+    'problem.IDENTITY_SECOND_STEP_REQUIRED':
+      'Saisissez le code de votre application d’authentification, ou un code de secours.',
+    'problem.IDENTITY_ACCOUNT_LOCKED':
+      'Trop d’essais erronés. Réessayez dans {retryAfterSeconds, plural, one {# seconde} other {# secondes}}.',
     'problem.IDENTITY_CREDENTIALS_INVALID':
       'Ce numéro de téléphone ou cet e-mail et ce mot de passe ne correspondent pas.',
     'problem.IDENTITY_OTP_INVALID': 'Ce code n’est pas le bon.',

@@ -1,6 +1,7 @@
 import {
   amount,
   choice,
+  code,
   decimal,
   FORM_RULE,
   optionalChoice,
@@ -107,5 +108,14 @@ describe('phone', () => {
     expect(problemOf('+2376712345678901')).toBe('too_long');
     expect(problemOf('+237999999999')).toBe('invalid');
     expect(problemOf('671234567')).toBe('no_country');
+  });
+});
+
+describe('code', () => {
+  it('takes all the digits, and nothing short or mixed', () => {
+    expect(code().safeParse('123456').success).toBe(true);
+    expect(code().safeParse('12345').success).toBe(false);
+    expect(code().safeParse('12345a').success).toBe(false);
+    expect(code(8).safeParse('12345678').success).toBe(true);
   });
 });

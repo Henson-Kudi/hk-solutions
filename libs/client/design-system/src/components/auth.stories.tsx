@@ -4,7 +4,9 @@ import { useSample } from '../../.storybook/sample';
 import { AuthLayout } from './auth-layout';
 import { Button } from './button';
 import { CodeField } from './code-field';
+import { Checklist } from './checklist';
 import { Divider } from './divider';
+import { Steps } from './steps';
 import { BackIcon, PasskeyIcon } from './icons';
 import { TextField } from './text-field';
 import { Destination, TextLink } from './text-link';
@@ -76,6 +78,56 @@ function AllPieces() {
           })}
         </TextLink>
       </p>
+      <Steps
+        label={t({ en: 'Signing up', fr: 'Inscription', ar: 'التسجيل' })}
+        current={1}
+        steps={[
+          t({ en: 'Your details', fr: 'Vos informations', ar: 'بياناتك' }),
+          t({ en: 'Verify', fr: 'Vérification', ar: 'التحقق' }),
+          t({ en: 'Secure', fr: 'Sécurité', ar: 'الأمان' }),
+        ]}
+      />
+      <Checklist
+        label={t({
+          en: 'Password rules',
+          fr: 'Règles du mot de passe',
+          ar: 'قواعد كلمة المرور',
+        })}
+        items={[
+          {
+            id: 'length',
+            label: t({
+              en: '8 characters or more',
+              fr: '8 caractères ou plus',
+              ar: '8 أحرف أو أكثر',
+            }),
+            met: true,
+          },
+          {
+            id: 'upper',
+            label: t({
+              en: 'A capital letter',
+              fr: 'Une majuscule',
+              ar: 'حرف كبير',
+            }),
+            met: true,
+          },
+          {
+            id: 'lower',
+            label: t({
+              en: 'A small letter',
+              fr: 'Une minuscule',
+              ar: 'حرف صغير',
+            }),
+            met: false,
+          },
+          {
+            id: 'digit',
+            label: t({ en: 'A number', fr: 'Un chiffre', ar: 'رقم' }),
+            met: false,
+          },
+        ]}
+      />
       <div>
         <Button variant="ghost" size="sm">
           <BackIcon />

@@ -26,6 +26,7 @@ export const FORMS_MESSAGES = defineCatalogs({
     'forms.error.decimals':
       '{scale, plural, =0 {Enter a whole number, with no decimals.} one {Use at most # decimal place.} other {Use at most # decimal places.}}',
     'forms.error.email': 'Enter an email address, like name@example.com.',
+    'forms.error.code': 'Enter every digit of the code.',
     'forms.error.phoneNoCountry': 'Choose the country of this number.',
     'forms.error.phoneTooShort':
       'This number is too short. Check that it has every digit.',
@@ -65,6 +66,7 @@ export const FORMS_MESSAGES = defineCatalogs({
     'forms.error.decimals':
       '{scale, plural, =0 {Saisissez un nombre entier, sans décimales.} one {Utilisez au plus # décimale.} other {Utilisez au plus # décimales.}}',
     'forms.error.email': 'Saisissez une adresse e-mail, comme nom@exemple.com.',
+    'forms.error.code': 'Saisissez tous les chiffres du code.',
     'forms.error.phoneNoCountry': 'Choisissez le pays de ce numéro.',
     'forms.error.phoneTooShort':
       'Ce numéro est trop court. Vérifiez qu’il a tous ses chiffres.',
