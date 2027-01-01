@@ -3,9 +3,11 @@ export {
   SOURCE_LANGUAGE,
   applyLocale,
   directionOf,
+  inLanguage,
   languageOf,
   matchLocale,
   type Direction,
+  type InLanguages,
   type Language,
 } from './lib/locales';
 export {

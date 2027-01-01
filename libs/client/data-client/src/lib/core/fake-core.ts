@@ -1,6 +1,7 @@
 import type {
   BranchView,
   EntitlementView,
+  HomeFocusKey,
   MyAccess,
   MyBusiness,
 } from '@hk/contracts/core-api';
@@ -58,6 +59,22 @@ export class FakeCore implements CorePort {
         (branch) => allowed === null || allowed.includes(branch.id),
       ),
     };
+  }
+
+  async setHomeFocus(place: Place, focus: HomeFocusKey) {
+    this.calls.push('setHomeFocus');
+    const found = this.find(place);
+    this.add({ ...found, access: { ...found.access, homeFocus: focus } });
+  }
+
+  /** Adds a business, or replaces the one with its id: as core starts one. */
+  add(business: FakeBusiness): void {
+    this.businesses.set(business.business.businessId, business);
+  }
+
+  /** The business as the fake holds it now, for a test to look at. */
+  held(businessId: string): FakeBusiness | undefined {
+    return this.businesses.get(businessId);
   }
 
   private find(place: Place): FakeBusiness {

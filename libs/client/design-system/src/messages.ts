@@ -25,6 +25,7 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.auth.brand': 'HK Solutions',
     'ds.steps.done': 'done',
     'ds.copy.done': 'Copied',
+    'ds.onboarding.stepOf': 'Step {current} of {total}',
     'ds.copy.refused':
       'This browser would not copy it. Select it and copy it yourself.',
     'ds.checklist.met': 'met',
@@ -61,6 +62,7 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.auth.brand': 'HK Solutions',
     'ds.steps.done': 'terminé',
     'ds.copy.done': 'Copié',
+    'ds.onboarding.stepOf': 'Étape {current} sur {total}',
     'ds.copy.refused':
       'Ce navigateur refuse de le copier. Sélectionnez-le et copiez-le vous-même.',
     'ds.checklist.met': 'respectée',

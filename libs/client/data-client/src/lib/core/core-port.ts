@@ -8,6 +8,7 @@ import {
   myAccess,
   myBusinesses,
   type BranchList,
+  type HomeFocusKey,
   type EntitlementList,
   type MyAccess,
   type MyBusinesses,
@@ -33,6 +34,8 @@ export interface CorePort {
   entitlements(place: Place, signal?: AbortSignal): Promise<EntitlementList>;
   /** The branches the person may work in (ADR 0100). */
   branches(place: Place, signal?: AbortSignal): Promise<BranchList>;
+  /** What the person's Home is arranged around, in this business (ADR 0140). */
+  setHomeFocus(place: Place, focus: HomeFocusKey): Promise<void>;
 }
 
 /** The port over the gateway, for the web. */
@@ -59,5 +62,15 @@ export function httpCore(client: ApiClient): CorePort {
       client.call(get(CORE_BRANCH_ROUTES.branches, signal), branchList, {
         place,
       }),
+    setHomeFocus: (place, focus) =>
+      client.call(
+        {
+          method: 'PUT',
+          path: CORE_BUSINESS_ROUTES.homeFocus,
+          body: { focus },
+        },
+        undefined,
+        { place },
+      ),
   };
 }

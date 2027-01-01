@@ -1,4 +1,10 @@
-import { applyLocale, directionOf, languageOf, matchLocale } from './locales';
+import {
+  applyLocale,
+  directionOf,
+  inLanguage,
+  languageOf,
+  matchLocale,
+} from './locales';
 
 describe('the languages', () => {
   it('reads the language of a locale tag, region or not', () => {
@@ -28,5 +34,20 @@ describe('the languages', () => {
     expect(root).toEqual({ lang: 'ar-AE', dir: 'rtl' });
     applyLocale(root, 'fr-CM');
     expect(root).toEqual({ lang: 'fr-CM', dir: 'ltr' });
+  });
+});
+
+describe('inLanguage', () => {
+  const sarl = {
+    en: 'Limited company',
+    fr: 'Société à responsabilité limitée',
+  };
+
+  it('gives the name in the locale’s language, and English where there is none', () => {
+    expect(inLanguage(sarl, 'fr-CM')).toBe('Société à responsabilité limitée');
+    expect(inLanguage(sarl, 'en-AE')).toBe('Limited company');
+    expect(inLanguage(sarl, 'ar-AE')).toBe('Limited company');
+    expect(inLanguage({ ...sarl, ar: 'شركة' }, 'ar-AE')).toBe('شركة');
+    expect(inLanguage(sarl, 'not a locale')).toBe('Limited company');
   });
 });

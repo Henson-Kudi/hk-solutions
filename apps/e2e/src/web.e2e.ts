@@ -187,10 +187,11 @@ describe('the web app on the Compose stack (plan row 4.2)', () => {
     await heading('Bola Atelier');
   });
 
-  it('opens the business last opened, from the start page', async () => {
+  it('opens the business last opened, from the start page, at its setup', async () => {
+    // The atelier is only just opened: its owner picks up where it stands.
     await page.goto(at('/'));
-    await page.waitForURL(at(`/b/${atelierId}`));
-    await heading('Bola Atelier');
+    await page.waitForURL(at(`/b/${atelierId}/setup`));
+    await heading('What do you do in this business?');
   });
 
   it('signs out, and a page opened next does not sign back in', async () => {

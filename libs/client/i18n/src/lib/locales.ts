@@ -67,3 +67,19 @@ export function applyLocale(
   root.lang = locale;
   root.dir = directionOf(locale);
 }
+
+/**
+ * A name given in each language, as a country pack gives its legal forms:
+ * English and French always, Arabic where given.
+ */
+export interface InLanguages {
+  readonly en: string;
+  readonly fr: string;
+  readonly ar?: string;
+}
+
+/** The name in the locale's language, or in English where it has none. */
+export function inLanguage(text: InLanguages, locale: string): string {
+  const language = languageOf(locale);
+  return (language === null ? undefined : text[language]) ?? text.en;
+}

@@ -6,6 +6,7 @@ const config: StorybookConfig = {
     '../src/**/*.stories.tsx',
     '../../forms/src/**/*.stories.tsx',
     '../../auth/src/**/*.stories.tsx',
+    '../../onboarding/src/**/*.stories.tsx',
   ],
   framework: { name: '@storybook/react-vite', options: {} },
   core: { disableTelemetry: true },

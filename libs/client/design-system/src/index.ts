@@ -30,6 +30,10 @@ export {
 export { CopyButton, type CopyButtonProps } from './components/copy-button';
 export { QrCode, type QrCodeProps } from './components/qr-code';
 export {
+  OnboardingLayout,
+  type OnboardingLayoutProps,
+} from './components/onboarding-layout';
+export {
   SideNav,
   type NavGroup,
   type NavItem,
