@@ -137,10 +137,19 @@ describeWithPostgres('signing up and signing in', () => {
         code: lastCode(),
       });
       expect(verified.status).toBe(200);
-      expect(codeVerified.parse(verified.body)).toEqual({
+      // The last code verified signs the person in (ADR 0133).
+      const started = codeVerified.parse(verified.body);
+      expect(started).toMatchObject({
+        outcome: 'signed_in',
         userId: answer.userId,
         complete: true,
         codeSent: null,
+      });
+      if (started.outcome !== 'signed_in') throw new Error('not signed in');
+      expect((await whose(started.accessToken)).body).toMatchObject({
+        userId: answer.userId,
+        sessionId: started.sessionId,
+        method: 'otp',
       });
 
       const signedIn = await post(CORE_AUTH_ROUTES.signInWithPassword, {

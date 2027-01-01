@@ -1,7 +1,7 @@
 import type {
   CodeRequest,
   CodeSent,
-  CodeVerified,
+  CookieCodeVerified,
   CookieSessionTokens,
   CookieSignInResult,
   FinishSignInRequest,
@@ -29,7 +29,8 @@ import type {
  */
 export interface AuthPort {
   signUp(request: SignUpRequest): Promise<SignedUp>;
-  verifyCode(request: VerifyCodeRequest): Promise<CodeVerified>;
+  /** The last code verified signs the person in (ADR 0133). */
+  verifyCode(request: VerifyCodeRequest): Promise<CookieCodeVerified>;
   resendCode(request: CodeRequest): Promise<CodeSent>;
 
   signInWithPassword(

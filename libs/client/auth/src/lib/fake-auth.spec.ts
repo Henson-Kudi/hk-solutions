@@ -159,11 +159,37 @@ describe('the fake of core and the gateway', () => {
     ).rejects.toMatchObject({ problem: { code: 'IDENTITY_OTP_INVALID' } });
     await expect(
       port.verifyCode({ identifier: 'cal@example.com', code: FAKE_CODE }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
+      outcome: 'signed_in',
       userId: signedUp.userId,
       complete: true,
       codeSent: null,
     });
+    // Signed in, as core does (ADR 0133), and the account is known after.
+    expect(port.hasCookie).toBe(true);
+    await expect(
+      port.requestSignInCode({ identifier: 'cal@example.com' }),
+    ).resolves.toMatchObject({ kind: 'email' });
+  });
+
+  it('verifies the phone, then the email, then signs in', async () => {
+    const port = fake();
+    await port.signUp({
+      name: 'Cal Example',
+      phone: '+237671234568',
+      email: 'cal@example.com',
+    });
+    await expect(
+      port.verifyCode({ identifier: '+237671234568', code: FAKE_CODE }),
+    ).resolves.toMatchObject({
+      outcome: 'next_code',
+      codeSent: { kind: 'email', destination: 'c•••@example.com' },
+    });
+    expect(port.hasCookie).toBe(false);
+    await expect(
+      port.verifyCode({ identifier: 'cal@example.com', code: FAKE_CODE }),
+    ).resolves.toMatchObject({ outcome: 'signed_in' });
+    expect(port.hasCookie).toBe(true);
   });
 
   it('fails a call when told to, and only that call', async () => {

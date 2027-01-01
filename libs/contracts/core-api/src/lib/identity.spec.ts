@@ -250,8 +250,18 @@ describe('the answers', () => {
       codeSent: sent,
     });
     expect(
-      codeVerified.parse({ userId: USER, complete: true, codeSent: null }),
-    ).toEqual({ userId: USER, complete: true, codeSent: null });
+      codeVerified.parse({
+        outcome: 'verified',
+        userId: USER,
+        complete: true,
+        codeSent: null,
+      }),
+    ).toEqual({
+      outcome: 'verified',
+      userId: USER,
+      complete: true,
+      codeSent: null,
+    });
   });
 
   it('give a session its two tokens and when each ends', () => {

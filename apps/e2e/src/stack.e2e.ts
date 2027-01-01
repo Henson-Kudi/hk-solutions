@@ -353,7 +353,9 @@ describe('the Compose stack (plan row 3.11)', () => {
       code,
     });
     expect(verified.status).toBe(200);
-    expect(codeVerified.parse(await verified.json()).complete).toBe(true);
+    // The last code verified signs the person in (ADR 0133).
+    const answer = codeVerified.parse(await verified.json());
+    expect(answer).toMatchObject({ outcome: 'signed_in', complete: true });
   };
 
   const signInThrough = async (identifier: string) => {

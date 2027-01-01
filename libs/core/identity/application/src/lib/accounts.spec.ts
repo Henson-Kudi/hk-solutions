@@ -32,7 +32,9 @@ import {
 import {
   InMemoryOtpRepository,
   InMemoryUserRepository,
+  createFixedStrongFactors,
   createInMemoryIdentityStore,
+  createTestTokenCodec,
   createTestOtpCodec,
   insecureTestPasswordHasher,
   type InMemoryIdentityStore,
@@ -380,6 +382,7 @@ describe('accounts', () => {
         code: lastCode(),
       });
       expect(result).toEqual({
+        outcome: 'next_code',
         userId,
         complete: false,
         codeSent: {
@@ -403,7 +406,13 @@ describe('accounts', () => {
         identifier: EMAIL,
         code: lastCode(),
       });
-      expect(result).toEqual({ userId, complete: true, codeSent: null });
+      // Built without verifySignIn: verified, and no session.
+      expect(result).toEqual({
+        outcome: 'verified',
+        userId,
+        complete: true,
+        codeSent: null,
+      });
       const user = await store.users.findById(userId);
       expect(user?.identifiers.every((item) => item.verifiedAt !== null)).toBe(
         true,
@@ -553,6 +562,134 @@ describe('accounts', () => {
       store.users.setStatus(userId, 'suspended');
       await accounts.verifyCode({ identifier: PHONE, code: lastCode() });
       expect((await store.users.findById(userId))?.status).toBe('suspended');
+    });
+  });
+
+  describe('a completed sign-up signs in (ADR 0133)', () => {
+    let strongFactors: ReturnType<typeof createFixedStrongFactors>;
+    let holdsAuthenticator: Set<string>;
+
+    const build = () => {
+      strongFactors = createFixedStrongFactors();
+      holdsAuthenticator = new Set<string>();
+      accounts = createAccounts({
+        users: store.users,
+        otps: store.otps,
+        sessions: store.sessions,
+        passwordAttempts: store.passwordAttempts,
+        identifierChanges: store.identifierChanges,
+        unitOfWork: store.unitOfWork,
+        passwordHasher: insecureTestPasswordHasher,
+        otpCodec: codec,
+        messenger: createMessenger({ sms, whatsapp, email: mail }),
+        clock,
+        newId: sequentialIds(500),
+        appName: 'HK',
+        authenticators: {
+          hasAuthenticator: async ({ userId }) =>
+            holdsAuthenticator.has(userId),
+          prove: async () => {
+            throw new Error('not used here');
+          },
+        },
+        verifySignIn: { tokenCodec: createTestTokenCodec(), strongFactors },
+      });
+    };
+
+    beforeEach(build);
+
+    it('starts a session when the last code is verified', async () => {
+      const { userId } = await signUp({ email: null });
+      const result = await accounts.verifyCode({
+        identifier: PHONE,
+        code: lastCode(),
+        deviceName: 'Ada’s phone',
+      });
+      expect(result).toMatchObject({
+        outcome: 'signed_in',
+        userId,
+        complete: true,
+        codeSent: null,
+        accessToken: 'test-access-token-0001',
+        refreshToken: 'test-refresh-token-0002',
+      });
+      if (result.outcome !== 'signed_in') throw new Error('not signed in');
+      const session = await store.sessions.findById(result.sessionId);
+      expect(session).toMatchObject({
+        userId,
+        method: 'otp',
+        deviceName: 'Ada’s phone',
+        revokedAt: null,
+      });
+    });
+
+    it('starts none while another phone number or email is left to verify', async () => {
+      const { userId } = await signUp();
+      const first = await accounts.verifyCode({
+        identifier: PHONE,
+        code: lastCode(),
+      });
+      expect(first.outcome).toBe('next_code');
+      expect(first).not.toHaveProperty('accessToken');
+      const second = await accounts.verifyCode({
+        identifier: EMAIL,
+        code: lastCode(),
+      });
+      expect(second).toMatchObject({ outcome: 'signed_in', userId });
+    });
+
+    it('says a setup-only session is one (ADR 0094)', async () => {
+      const { userId } = await signUp({ email: null });
+      strongFactors.setupOnly.add(userId);
+      const result = await accounts.verifyCode({
+        identifier: PHONE,
+        code: lastCode(),
+      });
+      expect(result.outcome).toBe('setup_required');
+    });
+
+    it('never signs in past a second step: a person with an authenticator signs in with it', async () => {
+      // Phone verified and signed in with it; the authenticator set up;
+      // then the email's code comes in.
+      const { userId } = await signUp();
+      await accounts.verifyCode({ identifier: PHONE, code: lastCode() });
+      holdsAuthenticator.add(userId);
+      const result = await accounts.verifyCode({
+        identifier: EMAIL,
+        code: lastCode(),
+      });
+      expect(result).toEqual({
+        outcome: 'verified',
+        userId,
+        complete: true,
+        codeSent: null,
+      });
+    });
+
+    it('starts none for an account that may not sign in', async () => {
+      const { userId } = await signUp({ email: null });
+      store.users.setStatus(userId, 'suspended');
+      const result = await accounts.verifyCode({
+        identifier: PHONE,
+        code: lastCode(),
+      });
+      expect(result.outcome).toBe('verified');
+    });
+
+    it('starts none for a wrong code, and the right one still signs in once', async () => {
+      await signUp({ email: null });
+      const code = lastCode();
+      expect(
+        await codeOf(() =>
+          accounts.verifyCode({ identifier: PHONE, code: '000000' }),
+        ),
+      ).toBe(IDENTITY_ERRORS.OTP_INVALID);
+      const result = await accounts.verifyCode({ identifier: PHONE, code });
+      expect(result.outcome).toBe('signed_in');
+      // Used up, and the session with it: a second try starts nothing.
+      expect(
+        await codeOf(() => accounts.verifyCode({ identifier: PHONE, code })),
+      ).toBe(IDENTITY_ERRORS.OTP_EXPIRED);
     });
   });
 

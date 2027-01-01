@@ -407,6 +407,13 @@ describeWithPostgres('from sign-up to a business on trial', () => {
             kind: fixture.signUpBy,
           }),
         },
+        // The last code verified signed them in (ADR 0133).
+        {
+          action: 'login',
+          entity_type: 'core.session',
+          actor_id: userId,
+          details: { method: 'otp' },
+        },
       ]);
 
       await sessions.signInWithPassword({
@@ -416,6 +423,7 @@ describeWithPostgres('from sign-up to a business on trial', () => {
 
       expect((await trail()).map((event) => event.action)).toEqual([
         'update',
+        'login',
         'login',
       ]);
       // Never the phone number or the email itself.

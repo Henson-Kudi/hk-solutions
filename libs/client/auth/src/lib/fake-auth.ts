@@ -3,7 +3,7 @@ import {
   REFRESH_COOKIE_MISSING,
   type CodeRequest,
   type CodeSent,
-  type CodeVerified,
+  type CookieCodeVerified,
   type CookieSessionTokens,
   type CookieSignInResult,
   type FinishSignInRequest,
@@ -58,9 +58,14 @@ interface FakeSession {
   ended: boolean;
 }
 
+/** A sign-up waiting for its codes: the phone's first, then the email's. */
 interface Pending {
   readonly userId: string;
   readonly identifier: string;
+  readonly name: string;
+  readonly password?: string;
+  /** The email, when the phone is verified first. */
+  readonly then?: string;
 }
 
 const problem = (status: number, code: string): AuthProblem =>
@@ -152,20 +157,49 @@ export class FakeAuth implements AuthPort {
     const identifier = request.phone ?? request.email;
     if (!identifier) throw problem(422, 'IDENTITY_IDENTIFIER_REQUIRED');
     const userId = this.id();
-    this.pending.set(identifier, { userId, identifier });
+    this.pending.set(identifier, {
+      userId,
+      identifier,
+      name: request.name,
+      ...(request.password ? { password: request.password } : {}),
+      ...(request.phone && request.email ? { then: request.email } : {}),
+    });
     return {
       userId,
       codeSent: this.sent(identifier, request.preferredChannel),
     };
   }
 
-  async verifyCode(request: VerifyCodeRequest): Promise<CodeVerified> {
+  /** As core: the last code verified signs the person in (ADR 0133). */
+  async verifyCode(request: VerifyCodeRequest): Promise<CookieCodeVerified> {
     await this.answer('verifyCode');
     const found = this.pending.get(request.identifier);
     if (!found || request.code !== this.code)
       throw problem(422, 'IDENTITY_OTP_INVALID');
     this.pending.delete(request.identifier);
-    return { userId: found.userId, complete: true, codeSent: null };
+    const account = {
+      name: found.name,
+      identifier: found.identifier,
+      ...(found.password ? { password: found.password } : {}),
+      userId: found.userId,
+    };
+    this.accounts.set(found.identifier, account);
+    if (found.then !== undefined) {
+      const { then, ...rest } = found;
+      this.pending.set(then, { ...rest, identifier: then });
+      return {
+        outcome: 'next_code',
+        userId: found.userId,
+        complete: false,
+        codeSent: this.sent(then, null),
+      };
+    }
+    return {
+      ...this.startSession(found.userId),
+      outcome: 'signed_in',
+      complete: true,
+      codeSent: null,
+    };
   }
 
   async resendCode(request: CodeRequest): Promise<CodeSent> {
