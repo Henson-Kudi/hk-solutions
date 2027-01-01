@@ -1,0 +1,14 @@
+{
+  "name": "@hk/client/auth",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@hk/client/forms": "0.0.1",
+    "@hk/contracts/core-api": "0.0.1",
+    "react": "^19.0.0",
+    "zod": "^4.6.7"
+  }
+}

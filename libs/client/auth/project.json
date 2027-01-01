@@ -1,0 +1,7 @@
+{
+  "name": "client-auth",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/client/auth/src",
+  "projectType": "library",
+  "tags": ["scope:client"]
+}
