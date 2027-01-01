@@ -12,6 +12,7 @@ import {
   canEnterBranch,
   canSignIn,
   grantedBy,
+  isHomeFocus,
   isOwnerRole,
   judgeMemberChange,
   parseBranchScope,
@@ -20,12 +21,13 @@ import {
   permissionsHeld,
   roleNameKey,
   type Access,
+  type HomeFocus,
   type MemberChange,
   type MemberStatus,
   type Membership,
   type Role,
 } from '@hk/core/identity/domain';
-import type { Clock } from '@hk/platform/universal';
+import { DomainError, type Clock } from '@hk/platform/universal';
 import {
   conflict,
   createAccessCore,
@@ -61,6 +63,11 @@ export const ACCESS_USE_CASES = {
   },
   authorize: { name: 'core.identity.authorize', offline: false },
   listBusinesses: { name: 'core.identity.list_businesses', offline: false },
+  homeFocus: { name: 'core.identity.home_focus', offline: false },
+  chooseHomeFocus: {
+    name: 'core.identity.choose_home_focus',
+    offline: false,
+  },
   listRoles: { name: 'core.identity.list_roles', offline: false },
   createRole: { name: 'core.identity.create_role', offline: false },
   updateRole: { name: 'core.identity.update_role', offline: false },
@@ -136,6 +143,25 @@ export interface AccessService {
   }): Promise<Access>;
   /** The businesses a person may enter now. */
   listBusinesses(input: { userId: string }): Promise<BusinessScope[]>;
+  /**
+   * What the person's Home in the business is arranged around, or null
+   * until they say (ADR 0140). Their own, as an active member.
+   */
+  homeFocus(input: {
+    userId: string;
+    businessId: string;
+  }): Promise<HomeFocus | null>;
+  /**
+   * Keeps what the person said they do in the business, for Home. Any
+   * active member sets their own, and only their own; it grants nothing,
+   * so it is not audited. Refuses a value that is not one of
+   * HOME_FOCUSES with IDENTITY_HOME_FOCUS_INVALID.
+   */
+  chooseHomeFocus(input: {
+    userId: string;
+    businessId: string;
+    focus: unknown;
+  }): Promise<void>;
 
   listRoles(acting: Acting): Promise<Role[]>;
   createRole(
@@ -693,10 +719,47 @@ export const createAccess = (options: AccessOptions): AccessService => {
       memberships.update({ ...target, status: 'removed' }),
     );
 
+  /** The person's own membership, as an active member, in its business. */
+  const ownMembership = async <T>(
+    input: { userId: string; businessId: string },
+    use: (membership: Membership) => Promise<T>,
+  ): Promise<T> => {
+    const access = await authorize(input);
+    return unitOfWork.tenant(
+      { tenantId: access.tenantId, businessId: access.businessId },
+      async () => {
+        const membership = await memberships.findById(access.membershipId);
+        if (!membership) throw denied();
+        return use(membership);
+      },
+    );
+  };
+
+  const homeFocus: AccessService['homeFocus'] = (input) =>
+    ownMembership(input, async (membership) => membership.homeFocus ?? null);
+
+  const chooseHomeFocus: AccessService['chooseHomeFocus'] = async (input) => {
+    const { focus } = input;
+    if (!isHomeFocus(focus)) {
+      throw new DomainError(
+        IDENTITY_ERRORS.HOME_FOCUS_INVALID,
+        'That is not something Home can be arranged around.',
+        { kind: 'validation' },
+      );
+    }
+    await ownMembership(input, async (membership) => {
+      // The same again changes nothing.
+      if (membership.homeFocus === focus) return;
+      await memberships.update({ ...membership, homeFocus: focus });
+    });
+  };
+
   return {
     provisionBusiness,
     authorize,
     listBusinesses,
+    homeFocus,
+    chooseHomeFocus,
     listRoles,
     createRole,
     updateRole,

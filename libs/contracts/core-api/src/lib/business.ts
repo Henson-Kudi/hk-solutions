@@ -33,9 +33,26 @@ export const CORE_BUSINESS_ROUTES = {
    * (ADR 0135): for an app to hide what they cannot use. Every member.
    */
   access: '/business/access',
+  /**
+   * PUT: what the person does in the business, for Home to be arranged
+   * around (ADR 0140). Their own; it grants nothing. Every member.
+   */
+  homeFocus: '/business/home-focus',
 } as const;
 
 export const CORE_COUNTRY_ROUTES = { countries: '/countries' } as const;
+
+/**
+ * What a person can say they do in a business, at onboarding or later, for
+ * Home to be arranged around (ADR 0140). It grants and limits nothing.
+ */
+export const HOME_FOCUSES = [
+  'owner',
+  'accountant',
+  'manager',
+  'other',
+] as const;
+export type HomeFocusKey = (typeof HOME_FOCUSES)[number];
 
 const text = (max: number) => z.string().max(max);
 
@@ -55,8 +72,15 @@ export const myAccess = z.object({
   permissions: z.array(z.string()),
   /** The branches they may work in, or null for every branch. */
   branchIds: z.array(z.uuid()).nullable(),
+  /** What their Home is arranged around, or null until they say (ADR 0140). */
+  homeFocus: z.enum(HOME_FOCUSES).nullable(),
 });
 export type MyAccess = z.infer<typeof myAccess>;
+
+export const homeFocusRequest = z.strictObject({
+  focus: z.enum(HOME_FOCUSES),
+});
+export type HomeFocusRequest = z.infer<typeof homeFocusRequest>;
 
 /** A request to change something says at least one thing to change. */
 const saysSomething = (value: object): boolean =>

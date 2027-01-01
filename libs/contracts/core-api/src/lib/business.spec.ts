@@ -3,6 +3,7 @@ import {
   COUNTRIES_PREFIX,
   CORE_BUSINESS_ROUTES,
   changeLegalDetailsRequest,
+  homeFocusRequest,
   myAccess,
   updateBusinessRequest,
 } from './business';
@@ -75,6 +76,7 @@ describe('what a person may do in a business (ADR 0135)', () => {
       isOwner: false,
       roleKey: 'cashier',
       permissions: ['sales:sell'],
+      homeFocus: null,
     };
     expect(myAccess.parse({ ...base, branchIds: null }).branchIds).toBeNull();
     expect(
@@ -84,5 +86,27 @@ describe('what a person may do in a business (ADR 0135)', () => {
       }).branchIds,
     ).toHaveLength(1);
     expect(myAccess.safeParse({ ...base }).success).toBe(false);
+  });
+
+  it('says what Home is arranged around, one of four or nothing yet (ADR 0140)', () => {
+    const base = {
+      businessId: '01940000-0000-7000-8000-000000000001',
+      isOwner: true,
+      roleKey: 'owner',
+      permissions: [],
+      branchIds: null,
+    };
+    expect(myAccess.parse({ ...base, homeFocus: null }).homeFocus).toBeNull();
+    expect(myAccess.parse({ ...base, homeFocus: 'accountant' }).homeFocus).toBe(
+      'accountant',
+    );
+    expect(myAccess.safeParse({ ...base, homeFocus: 'boss' }).success).toBe(
+      false,
+    );
+    expect(homeFocusRequest.safeParse({ focus: 'manager' }).success).toBe(true);
+    expect(homeFocusRequest.safeParse({ focus: 'boss' }).success).toBe(false);
+    expect(
+      homeFocusRequest.safeParse({ focus: 'owner', extra: 1 }).success,
+    ).toBe(false);
   });
 });

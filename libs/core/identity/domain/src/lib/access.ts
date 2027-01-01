@@ -50,6 +50,24 @@ export const MEMBER_STATUSES = ['active', 'suspended', 'removed'] as const;
 
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
+/**
+ * What a person said they do in a business, at onboarding or later: Home is
+ * arranged around it (ADR 0140). It grants and limits nothing; the role
+ * does that.
+ */
+export const HOME_FOCUSES = [
+  'owner',
+  'accountant',
+  'manager',
+  'other',
+] as const;
+
+export type HomeFocus = (typeof HOME_FOCUSES)[number];
+
+export const isHomeFocus = (value: unknown): value is HomeFocus =>
+  typeof value === 'string' &&
+  (HOME_FOCUSES as readonly string[]).includes(value);
+
 /** One person's place in one business. */
 export interface Membership {
   id: string;
@@ -60,6 +78,8 @@ export interface Membership {
   status: MemberStatus;
   /** ISO 8601 instant the person joined. */
   joinedAt: string;
+  /** What Home is arranged around (ADR 0140). Absent until the person says. */
+  homeFocus?: HomeFocus;
   version: number;
 }
 

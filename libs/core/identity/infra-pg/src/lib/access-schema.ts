@@ -108,6 +108,12 @@ export const accessTables = (schema: PgSchema) => {
         withTimezone: true,
         precision: 3,
       }).notNull(),
+      /**
+       * What Home is arranged around, as the person said (ADR 0140): "owner",
+       * "accountant", "manager" or "other". Null until they say. It grants
+       * nothing.
+       */
+      homeFocus: text('home_focus'),
     },
     (table) => [
       // A person has one membership in a business, whatever its status.
@@ -119,6 +125,10 @@ export const accessTables = (schema: PgSchema) => {
       check(
         'memberships_status',
         sql`${table.status} in ('active', 'suspended', 'removed')`,
+      ),
+      check(
+        'memberships_home_focus',
+        sql`${table.homeFocus} is null or ${table.homeFocus} in ('owner', 'accountant', 'manager', 'other')`,
       ),
       // "No branch at all" is not a limit; that is what suspending is for.
       check(

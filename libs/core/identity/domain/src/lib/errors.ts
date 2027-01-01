@@ -85,6 +85,8 @@ export const IDENTITY_ERRORS = {
   MEMBER_NOT_FOUND: 'IDENTITY_MEMBER_NOT_FOUND',
   /** The person is already a member of the business. */
   MEMBER_EXISTS: 'IDENTITY_MEMBER_EXISTS',
+  /** Not one of the things Home can be arranged around (ADR 0140). */
+  HOME_FOCUS_INVALID: 'IDENTITY_HOME_FOCUS_INVALID',
   /** The owner's membership cannot be changed, suspended or removed. */
   OWNER_PROTECTED: 'IDENTITY_OWNER_PROTECTED',
   /** Nobody changes their own membership. */

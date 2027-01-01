@@ -5,6 +5,7 @@ import {
   changeBusinessDetailsRequest,
   changeLegalDetailsRequest,
   detailsView,
+  homeFocusRequest,
   myAccess,
   updateBusinessRequest,
   type BusinessView,
@@ -12,6 +13,7 @@ import {
   type ChangeLegalDetailsRequest,
   type Countries,
   type DetailsView,
+  type HomeFocusRequest,
   type MyAccess,
   type UpdateBusinessRequest,
 } from '@hk/contracts/core-api';
@@ -24,8 +26,20 @@ import {
   RequireStepUp,
   type UserPrincipal,
 } from '@hk/platform/internal-auth';
-import { Idempotent, ZodValidationPipe } from '@hk/platform/nest';
-import { Body, Controller, Get, HttpCode, Inject, Patch } from '@nestjs/common';
+import {
+  Idempotent,
+  IdempotencyExempt,
+  ZodValidationPipe,
+} from '@hk/platform/nest';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Patch,
+  Put,
+} from '@nestjs/common';
 import { CORE } from '../app/tokens';
 import { inBusiness } from './in-business';
 
@@ -63,12 +77,37 @@ export class BusinessController {
       userId: user.userId,
       businessId: user.businessId,
     });
+    const homeFocus = await this.core.access.homeFocus({
+      userId: user.userId,
+      businessId: user.businessId,
+    });
     return myAccess.parse({
       businessId: access.businessId,
       isOwner: access.isOwner,
       roleKey: access.roleKey,
       permissions: access.permissions,
       branchIds: access.branchIds,
+      homeFocus,
+    });
+  }
+
+  /**
+   * The person's own, so it names no permission (ADR 0140). Saying the same
+   * thing twice leaves it as it is, so a repeat needs no key.
+   */
+  @Put(CORE_BUSINESS_ROUTES.homeFocus)
+  @HttpCode(204)
+  @IdempotencyExempt(
+    'it sets a value: the same request again leaves it as it is',
+  )
+  async chooseHomeFocus(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(homeFocusRequest)) input: HomeFocusRequest,
+  ): Promise<void> {
+    await this.core.access.chooseHomeFocus({
+      userId: user.userId,
+      businessId: user.businessId,
+      focus: input.focus,
     });
   }
 

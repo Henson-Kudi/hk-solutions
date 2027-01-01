@@ -144,6 +144,7 @@ these before proposing a change to how the repo is structured.
 | [0137](./0137-the-web-apps-shell.md)                                        | The web app’s shell                                                             | Accepted                           |
 | [0138](./0138-how-a-session-ends.md)                                        | How a client’s session ends                                                     | Accepted                           |
 | [0139](./0139-registration-details-at-onboarding.md)                        | Registration details at onboarding                                              | Accepted                           |
+| [0140](./0140-what-home-is-arranged-around.md)                              | What a person’s Home is arranged around                                         | Accepted                           |
 
 ## Adding one
 

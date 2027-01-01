@@ -317,6 +317,35 @@ export const membershipRepositoryConformance: readonly AccessCase[] = [
     },
   },
   {
+    name: 'keeps what Home is arranged around, and its absence (ADR 0140)',
+    run: async ({ memberships, unitOfWork }) => {
+      const chosen = memberOf(1, { homeFocus: 'accountant' });
+      const silent = memberOf(2);
+      await unitOfWork.tenant(A, async () => {
+        await memberships.create(chosen);
+        await memberships.create(silent);
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          await memberships.findById(chosen.id),
+          chosen,
+          'chosen at the start',
+        );
+        const found = await memberships.findById(silent.id);
+        expectEqual(found, silent, 'not chosen');
+        if (!found) return;
+        await memberships.update({ ...found, homeFocus: 'manager' });
+      });
+      await unitOfWork.tenant(A, async () => {
+        expectEqual(
+          (await memberships.findById(silent.id))?.homeFocus,
+          'manager',
+          'chosen later',
+        );
+      });
+    },
+  },
+  {
     name: 'a person has one membership in a business, whatever its status',
     run: async ({ memberships, unitOfWork }) => {
       await unitOfWork.tenant(A, () =>
