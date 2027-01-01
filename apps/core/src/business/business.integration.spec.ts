@@ -8,6 +8,7 @@ import {
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
   businessView,
+  myAccess,
   countries,
   detailsView,
   signedUp,
@@ -38,7 +39,11 @@ const PASSWORD = 'Harbour73-green'; // gitleaks:allow (made up for the tests)
 const NIU = 'M012345678901A';
 const NEW_NIU = 'M012345678901B';
 const ACTION = 'core.business.change_legal_details';
-const { business: BUSINESS, legalDetails: LEGAL } = CORE_BUSINESS_ROUTES;
+const {
+  business: BUSINESS,
+  legalDetails: LEGAL,
+  access: ACCESS,
+} = CORE_BUSINESS_ROUTES;
 
 describe('test setup', () => {
   it('has a PostgreSQL to test against when running in CI', () => {
@@ -221,6 +226,51 @@ describeWithPostgres('a business', () => {
       hiddenFields: ['niu'],
     });
     expect(JSON.stringify(seen)).not.toContain(NIU);
+  });
+
+  describe('what a person may do in it (ADR 0135)', () => {
+    const accessOf = async (who: Person) => {
+      // The token's permissions are not what is answered: the membership is.
+      const answer = await send(who, 'get', ACCESS, { permissions: [] });
+      expect(answer.status).toBe(200);
+      return myAccess.parse(answer.body);
+    };
+
+    it('tells the owner they may do everything, in every branch', async () => {
+      const mine = await accessOf(owner);
+      expect(mine).toMatchObject({
+        businessId: scope.businessId,
+        isOwner: true,
+        roleKey: 'owner',
+        branchIds: null,
+      });
+      expect(mine.permissions).toContain('business:update');
+      expect(mine.permissions).toContain('members:invite');
+    });
+
+    it('tells a cashier what their role grants, and no more', async () => {
+      await open();
+      const theirs = await accessOf(cashier);
+      expect(theirs).toMatchObject({ isOwner: false, roleKey: 'cashier' });
+      expect(theirs.permissions).not.toContain('business:update');
+      expect(theirs.permissions).not.toContain('members:invite');
+      const { access } = server.parts.core;
+      expect(theirs.permissions).toEqual(
+        (
+          await access.authorize({
+            userId: cashier.userId,
+            businessId: scope.businessId,
+          })
+        ).permissions,
+      );
+    });
+
+    it('is refused to someone who is not in it', async () => {
+      const stranger = await person('Di Example');
+      const answer = await send(stranger, 'get', ACCESS);
+      expect(answer.status).toBe(403);
+      expect(answer.body.code).toBe(IDENTITY_ERRORS.ACCESS_DENIED);
+    });
   });
 
   it('is not shown to someone who is not in it', async () => {

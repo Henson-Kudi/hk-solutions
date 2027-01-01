@@ -3,6 +3,7 @@ import {
   COUNTRIES_PREFIX,
   CORE_BUSINESS_ROUTES,
   changeLegalDetailsRequest,
+  myAccess,
   updateBusinessRequest,
 } from './business';
 import { CORE_PUBLIC_ROUTES } from './gateway';
@@ -64,5 +65,24 @@ describe('a change to the legal details', () => {
     ['a number that is not text', { registration: { niu: 1 } }],
   ])('refuses %s', (_what, body) => {
     expect(changeLegalDetailsRequest.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('what a person may do in a business (ADR 0135)', () => {
+  it('names every branch with null, and a few by id', () => {
+    const base = {
+      businessId: '01940000-0000-7000-8000-000000000001',
+      isOwner: false,
+      roleKey: 'cashier',
+      permissions: ['sales:sell'],
+    };
+    expect(myAccess.parse({ ...base, branchIds: null }).branchIds).toBeNull();
+    expect(
+      myAccess.parse({
+        ...base,
+        branchIds: ['01940000-0000-7000-8000-000000000002'],
+      }).branchIds,
+    ).toHaveLength(1);
+    expect(myAccess.safeParse({ ...base }).success).toBe(false);
   });
 });
