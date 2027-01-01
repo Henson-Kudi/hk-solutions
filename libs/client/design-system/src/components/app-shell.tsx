@@ -9,6 +9,8 @@ export interface AppShellProps {
   readonly navigation: ReactNode;
   /** The top bar's start, as the BusinessSwitcher. */
   readonly topBarStart?: ReactNode;
+  /** After it, as the BranchSwitcher. */
+  readonly topBarMiddle?: ReactNode;
   /** Its end, as the SyncStatus and the account menu. */
   readonly topBarEnd?: ReactNode;
   readonly children: ReactNode;
@@ -26,6 +28,7 @@ export interface AppShellProps {
 export function AppShell({
   navigation,
   topBarStart,
+  topBarMiddle,
   topBarEnd,
   children,
   isNavigationOpen,
@@ -61,7 +64,10 @@ export function AppShell({
             <MenuIcon />
           </Button>
         </span>
-        <div className="flex min-w-0 items-center gap-3">{topBarStart}</div>
+        <div className="flex min-w-0 items-center gap-3">
+          {topBarStart}
+          {topBarMiddle}
+        </div>
         <div className="ms-auto flex shrink-0 items-center gap-3">
           {topBarEnd}
         </div>

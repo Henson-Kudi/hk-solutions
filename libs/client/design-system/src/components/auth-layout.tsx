@@ -75,7 +75,8 @@ export function AuthLayout({
   );
 }
 
-function Brand({
+/** HK's mark and name; the navy panel's version when `inverse`. */
+export function Brand({
   name,
   inverse = false,
 }: {

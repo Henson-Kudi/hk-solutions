@@ -1,0 +1,263 @@
+import { checkCatalogs } from '@hk/client/i18n';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  ADA,
+  ATELIER,
+  ATELIER_ID,
+  PASSWORD,
+  PORT,
+  PORT_ID,
+  SECOND_ID,
+  SETUP_FIRST,
+  memoryStorage,
+  renderApp,
+} from '../testing';
+import { WEB_MESSAGES } from './messages';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const heading = (name: string | RegExp) =>
+  screen.findByRole('heading', { level: 1, name });
+
+const at = (router: { state: { location: { pathname: string } } }) =>
+  router.state.location.pathname;
+
+describe('the web app', () => {
+  it('has every message in French, with the English arguments', () => {
+    expect(checkCatalogs(WEB_MESSAGES)).toEqual([]);
+  });
+
+  it('sends someone signed out to sign in, then into their only business', async () => {
+    const { router, user } = await renderApp();
+    await heading('Sign in');
+    expect(at(router)).toBe('/sign-in');
+
+    await user.type(
+      screen.getByRole('textbox', { name: /Phone number/ }),
+      '671234567',
+    );
+    await user.type(screen.getByLabelText(/^Password/), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await heading('Boutique du Port');
+    expect(at(router)).toBe(`/b/${PORT_ID}`);
+  });
+
+  it('comes back to the page asked for after signing in', async () => {
+    const { router, user } = await renderApp({
+      path: `/b/${PORT_ID}/contacts`,
+    });
+    await heading('Sign in');
+    await user.type(
+      screen.getByRole('textbox', { name: /Phone number/ }),
+      '671234567',
+    );
+    await user.type(screen.getByLabelText(/^Password/), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await heading('Contacts');
+    expect(at(router)).toBe(`/b/${PORT_ID}/contacts`);
+  });
+
+  it('lists several businesses, opens the one chosen, and opens it next time', async () => {
+    const storage = memoryStorage();
+    const first = await renderApp({
+      signedInAs: ADA,
+      businesses: [PORT, ATELIER],
+      storage,
+    });
+    await heading('Choose a business');
+    expect(at(first.router)).toBe('/businesses');
+    const list = screen.getByRole('list', { name: 'Your businesses' });
+    expect(
+      within(list)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual([
+      'BPBoutique du PortCameroonOwner',
+      'AEAtelier ExampleUnited Arab EmiratesCashier',
+    ]);
+
+    await first.user.click(
+      within(list).getByRole('link', { name: /Atelier Example/ }),
+    );
+    await heading('Atelier Example');
+    expect(at(first.router)).toBe(`/b/${ATELIER_ID}`);
+    cleanup();
+
+    const again = await renderApp({
+      signedInAs: ADA,
+      businesses: [PORT, ATELIER],
+      storage,
+    });
+    await heading('Atelier Example');
+    expect(at(again.router)).toBe(`/b/${ATELIER_ID}`);
+  });
+
+  it('says so when the person is in no business', async () => {
+    await renderApp({ signedInAs: ADA, businesses: [] });
+    await heading('You are not in a business yet');
+  });
+
+  it('shows the owner every section, and the ones not in the plan locked', async () => {
+    await renderApp({ signedInAs: ADA, path: `/b/${PORT_ID}` });
+    await heading('Boutique du Port');
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    const links = within(menu).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Home',
+      'Sell',
+      'Sales',
+      'Purchases',
+      'Banking',
+      'Inventory',
+      'Contacts',
+      'Accounting',
+      'Reports',
+      'Tax',
+    ]);
+    // Accounting is in the plan, on trial; Sales is not.
+    const described = (name: string) =>
+      within(menu).getByRole('link', { name }).getAttribute('aria-describedby');
+    expect(described('Accounting')).toBeNull();
+    expect(described('Sales')).not.toBeNull();
+    expect(
+      within(menu)
+        .getByRole('link', { name: 'Home' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+  });
+
+  it('shows a member only what their permissions reach', async () => {
+    await renderApp({
+      signedInAs: ADA,
+      businesses: [ATELIER],
+      path: `/b/${ATELIER_ID}`,
+    });
+    await heading('Atelier Example');
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    expect(
+      within(menu)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Contacts']);
+    // One branch, theirs: nothing to switch.
+    expect(screen.queryByRole('button', { name: /Switch branch/ })).toBeNull();
+  });
+
+  it('leads a section the person may not see back home', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      businesses: [ATELIER],
+      path: `/b/${ATELIER_ID}/accounting`,
+    });
+    await heading('Atelier Example');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}`);
+  });
+
+  it('says a section is not in the plan', async () => {
+    await renderApp({ signedInAs: ADA, path: `/b/${PORT_ID}/sales` });
+    await heading('Sales');
+    // The menu says it too, to screen readers; this is the page's.
+    const page = screen.getByRole('main');
+    expect(within(page).getByText('Not in your plan')).toBeTruthy();
+    expect(
+      within(page).getByText(
+        'Sales is not in this business’s plan. The owner can add it.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('switches business from the top bar', async () => {
+    const { router, user } = await renderApp({
+      signedInAs: ADA,
+      businesses: [PORT, ATELIER],
+      path: `/b/${PORT_ID}`,
+    });
+    await heading('Boutique du Port');
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Boutique du Port: switch business',
+      }),
+    );
+    await user.click(
+      screen.getByRole('menuitemradio', { name: /Atelier Example/ }),
+    );
+    await heading('Atelier Example');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}`);
+  });
+
+  it('works in all branches, or in one chosen and remembered', async () => {
+    const storage = memoryStorage();
+    const { user } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}`,
+      storage,
+    });
+    await heading('Boutique du Port');
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Branch: All branches. Switch branch',
+      }),
+    );
+    await user.click(screen.getByRole('menuitemradio', { name: 'Yaoundé' }));
+    await screen.findByRole('button', {
+      name: 'Branch: Yaoundé. Switch branch',
+    });
+    expect(storage.items[`hk.web.branch.${PORT_ID}`]).toBe(SECOND_ID);
+  });
+
+  it('sends the person back to the list from a business they are not in', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      businesses: [PORT, ATELIER],
+      path: '/b/01940000-0000-7000-8000-0000000000ff',
+    });
+    await heading('Choose a business');
+    expect(at(router)).toBe('/businesses');
+  });
+
+  it('signs out from the account menu, back to sign in', async () => {
+    const { router, user, store } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}`,
+    });
+    await heading('Boutique du Port');
+    await user.click(screen.getByRole('button', { name: 'Your account' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await heading('Sign in');
+    expect(at(router)).toBe('/sign-in');
+    expect(store.getState().status).toBe('signed_out');
+  });
+
+  it('keeps a session that must set up a strong factor at that step', async () => {
+    await renderApp({ signedInAs: SETUP_FIRST, path: `/b/${PORT_ID}` });
+    await heading('Secure your account first');
+  });
+
+  it('keeps someone signed in away from the sign-in page', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      path: '/sign-in',
+    });
+    await heading('Boutique du Port');
+    expect(at(router)).toBe(`/b/${PORT_ID}`);
+  });
+
+  it('says a page does not exist', async () => {
+    await renderApp({ signedInAs: ADA, path: '/nowhere' });
+    await heading('This page does not exist');
+  });
+
+  it('speaks French', async () => {
+    await renderApp({
+      signedInAs: ADA,
+      locale: 'fr-CM',
+      businesses: [PORT, ATELIER],
+    });
+    await heading('Choisissez une entreprise');
+    await waitFor(() => expect(document.documentElement.lang).toBe('fr-CM'));
+  });
+});
