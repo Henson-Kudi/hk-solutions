@@ -1,4 +1,4 @@
-import { useAuth, useSession } from '@hk/client/auth';
+import { SecureAccount, useAuth, useSession } from '@hk/client/auth';
 import {
   ActionMenu,
   Avatar,
@@ -18,6 +18,7 @@ import {
   useNavigate,
   type NavigateOptions,
 } from 'react-router';
+import { useServices } from './services';
 
 /** What a redirect to sign-in carries, to come back and to say why. */
 export interface SignInState {
@@ -111,14 +112,32 @@ export function SignedInOnly() {
   return <Outlet />;
 }
 
+/**
+ * A passkey or the authenticator app first (ADR 0094, ADR 0095): for a
+ * session that may only set one up, and for an owner about to open their
+ * first business. Once one is on, the session is a full one again, on the
+ * next request: nothing to refresh, and whatever was refused is asked again.
+ */
 function SetupRequired() {
   const intl = useIntl();
+  const auth = useAuth();
+  const queries = useQueryClient();
+  const { security, passkeys } = useServices();
   return (
     <PlainLayout
       title={intl.formatMessage({ id: 'web.setup.title' })}
       description={intl.formatMessage({ id: 'web.setup.body' })}
       topBarEnd={<AccountMenu />}
-    />
+    >
+      <SecureAccount
+        security={security}
+        passkeys={passkeys}
+        onDone={() => {
+          auth.setSetupRequired(false);
+          void queries.invalidateQueries();
+        }}
+      />
+    </PlainLayout>
   );
 }
 

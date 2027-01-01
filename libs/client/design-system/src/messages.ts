@@ -24,6 +24,9 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
       'No matches. Check the spelling, or try fewer letters.',
     'ds.auth.brand': 'HK Solutions',
     'ds.steps.done': 'done',
+    'ds.copy.done': 'Copied',
+    'ds.copy.refused':
+      'This browser would not copy it. Select it and copy it yourself.',
     'ds.checklist.met': 'met',
     'ds.checklist.unmet': 'not yet',
     'ds.phone.country': 'Country',
@@ -57,6 +60,9 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
       'Aucun résultat. Vérifiez l’orthographe ou tapez moins de lettres.',
     'ds.auth.brand': 'HK Solutions',
     'ds.steps.done': 'terminé',
+    'ds.copy.done': 'Copié',
+    'ds.copy.refused':
+      'Ce navigateur refuse de le copier. Sélectionnez-le et copiez-le vous-même.',
     'ds.checklist.met': 'respectée',
     'ds.checklist.unmet': 'pas encore',
     'ds.phone.country': 'Pays',

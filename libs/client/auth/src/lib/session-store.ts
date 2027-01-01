@@ -222,6 +222,11 @@ export class SessionStore {
     this.take({ ...held, setupRequired: required }, true, this.takenAt);
   }
 
+  /** For the data client (TokenSource): core said a strong factor comes first. */
+  strongFactorRequired(): void {
+    this.setSetupRequired(true);
+  }
+
   /**
    * Ends the session in every tab at once, then tells core. `ended` is false
    * when core could not be told: on the web the cookie then still holds the

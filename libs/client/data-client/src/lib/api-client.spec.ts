@@ -37,6 +37,27 @@ const refused401 = () =>
   json(401, { status: 401, code: 'IDENTITY_SESSION_INVALID' });
 
 describe('the API client', () => {
+  it('tells the session when core wants a strong factor first (ADR 0095)', async () => {
+    const { fetch } = recordingFetch(
+      json(403, { status: 403, code: 'IDENTITY_STRONG_FACTOR_REQUIRED' }),
+      json(403, { status: 403, code: 'IDENTITY_ACCESS_DENIED' }),
+    );
+    const told = vi.fn();
+    const client = createApiClient({
+      transport: createTransport({ baseUrl: '', fetch }),
+      session: { ...session('token-1'), strongFactorRequired: told },
+    });
+    const ask = () =>
+      client.call({ method: 'GET', path: '/me/businesses' }, myBusinesses);
+    await expect(ask()).rejects.toMatchObject({
+      problem: { code: 'IDENTITY_STRONG_FACTOR_REQUIRED' },
+    });
+    expect(told).toHaveBeenCalledTimes(1);
+    // Any other refusal is the caller's alone.
+    await expect(ask()).rejects.toBeInstanceOf(ApiProblem);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the token, and the business and branch for a request in one', async () => {
     const { fetch, asked } = recordingFetch(json(200, { businesses: [] }));
     const client = createApiClient({

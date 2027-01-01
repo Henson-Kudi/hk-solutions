@@ -17,7 +17,15 @@ export interface TokenSource {
   accessToken(): Promise<string | null>;
   /** After a 401 with `rejected`: a newer token, or null if the session is over. */
   renew(rejected: string): Promise<string | null>;
+  /**
+   * Core refused with IDENTITY_STRONG_FACTOR_REQUIRED: the person must set
+   * up a passkey or the authenticator first (ADR 0094, ADR 0095). The
+   * session shows that screen.
+   */
+  strongFactorRequired?(): void;
 }
+
+const STRONG_FACTOR_REQUIRED = 'IDENTITY_STRONG_FACTOR_REQUIRED';
 
 /** The business a request is in, and its branch when it is for one. */
 export interface Place {
@@ -103,13 +111,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const token = await options.session.accessToken();
     if (token === null) throw new ApiProblem(SIGNED_OUT);
     try {
-      return await sendWith(token);
+      try {
+        return await sendWith(token);
+      } catch (thrown) {
+        if (!(thrown instanceof ApiProblem) || thrown.problem.status !== 401)
+          throw thrown;
+        const newer = await options.session.renew(token);
+        if (newer === null || newer === token) throw thrown;
+        return await sendWith(newer);
+      }
     } catch (thrown) {
-      if (!(thrown instanceof ApiProblem) || thrown.problem.status !== 401)
-        throw thrown;
-      const newer = await options.session.renew(token);
-      if (newer === null || newer === token) throw thrown;
-      return sendWith(newer);
+      if (
+        thrown instanceof ApiProblem &&
+        thrown.problem.code === STRONG_FACTOR_REQUIRED
+      )
+        options.session.strongFactorRequired?.();
+      throw thrown;
     }
   }
 

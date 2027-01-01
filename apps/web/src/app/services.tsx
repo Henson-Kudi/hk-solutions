@@ -9,7 +9,9 @@ import {
   createApiClient,
   createTransport,
   httpCore,
+  httpSecurity,
   type CorePort,
+  type SecurityPort,
 } from '@hk/client/data-client';
 import { createContext, useContext, type ReactNode } from 'react';
 
@@ -22,12 +24,14 @@ export interface ChoiceStorage {
 
 /**
  * What the screens talk to. The browser gets the real ones over the
- * gateway; the tests give fakes (FakeAuth, FakeCore), so every screen runs
+ * gateway; the tests give fakes (FakeAuth, FakeCore, FakeSecurity), so every screen runs
  * without a server.
  */
 export interface Services {
   readonly auth: SessionStore;
   readonly core: CorePort;
+  /** The person's passkeys, authenticator and step-ups. */
+  readonly security: SecurityPort;
   readonly passkeys?: PasskeyDevice;
   readonly storage: ChoiceStorage | null;
 }
@@ -79,6 +83,7 @@ export function browserServices(): Services {
   return {
     auth,
     core: httpCore(client),
+    security: httpSecurity(client),
     passkeys: browserPasskeyDevice(),
     storage: browserStorage(),
   };

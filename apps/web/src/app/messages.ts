@@ -27,7 +27,7 @@ export const WEB_MESSAGES = defineCatalogs({
 
     'web.setup.title': 'Secure your account first',
     'web.setup.body':
-      'Your role asks for a passkey or an authenticator app before you can open a business. Add one on a device where you already have it set up, or ask the owner.',
+      'Your account opens businesses and their money. Add a passkey or the authenticator app, so a password alone is never enough to get in.',
 
     'web.role.owner': 'Owner',
     'web.role.manager': 'Manager',
@@ -114,7 +114,7 @@ export const WEB_MESSAGES = defineCatalogs({
 
     'web.setup.title': 'Sécurisez d’abord votre compte',
     'web.setup.body':
-      'Votre rôle demande une clé d’accès ou une application d’authentification avant d’ouvrir une entreprise. Ajoutez-en une depuis un appareil où elle est déjà configurée, ou demandez au propriétaire.',
+      'Votre compte ouvre des entreprises et leur argent. Ajoutez une clé d’accès ou l’application d’authentification, pour qu’un mot de passe seul ne suffise jamais à entrer.',
 
     'web.role.owner': 'Propriétaire',
     'web.role.manager': 'Gérant',

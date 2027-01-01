@@ -1,5 +1,10 @@
 import { FakeAuth, SessionStore, type FakeAccount } from '@hk/client/auth';
-import { FakeCore, type FakeBusiness } from '@hk/client/data-client';
+import {
+  FakeCore,
+  FakeSecurity,
+  type FakeBusiness,
+  type FakeSecurityOptions,
+} from '@hk/client/data-client';
 import type {
   BranchView,
   EntitlementView,
@@ -127,6 +132,8 @@ export interface RenderAppOptions {
   readonly signedInAs?: FakeAccount;
   readonly storage?: ReturnType<typeof memoryStorage>;
   readonly locale?: string;
+  /** How core answers the person's security calls: a step-up, passkeys off. */
+  readonly security?: FakeSecurityOptions;
 }
 
 /**
@@ -143,6 +150,7 @@ export async function renderApp(options: RenderAppOptions = {}) {
       password: PASSWORD,
     });
   const core = new FakeCore(options.businesses ?? [PORT]);
+  const security = new FakeSecurity(options.security);
   const storage = options.storage ?? memoryStorage();
   const router = createMemoryRouter(ROUTES, {
     initialEntries: [options.path ?? '/'],
@@ -150,11 +158,11 @@ export async function renderApp(options: RenderAppOptions = {}) {
   const user = userEvent.setup();
   render(
     <App
-      services={{ auth: store, core, storage }}
+      services={{ auth: store, core, security, storage }}
       queryClient={createQueryClient()}
       router={router}
       locale={options.locale ?? 'en'}
     />,
   );
-  return { auth, store, core, storage, router, user };
+  return { auth, store, core, security, storage, router, user };
 }
