@@ -1,7 +1,9 @@
 import {
+  PhoneField,
   SearchSelect,
   Select,
   TextField,
+  type PhoneFieldProps,
   type SearchSelectItem,
   type SearchSelectProps,
   type SelectProps,
@@ -184,6 +186,39 @@ export function FormSelect<Values extends FieldValues, Output>({
       onSelect={field.onChange}
       onBlur={field.onBlur}
       triggerRef={field.ref}
+      isDisabled={field.disabled ?? props.isDisabled}
+      error={errorText(intl, fieldState.error)}
+    />
+  );
+}
+
+export type FormPhoneFieldProps<Values extends FieldValues, Output> = Bound<
+  Values,
+  Output,
+  string
+> &
+  Omit<PhoneFieldProps, Unbound | 'inputRef' | 'onBlur'>;
+
+/**
+ * A PhoneField whose number lives in the form as E.164. Pair it with
+ * phone() in the schema, which says what is wrong: no country, too short,
+ * too long, or not a number of that country.
+ */
+export function FormPhoneField<Values extends FieldValues, Output>({
+  control,
+  name,
+  ...props
+}: FormPhoneFieldProps<Values, Output>) {
+  const intl = useIntl();
+  const { field, fieldState } = useController({ control, name });
+  return (
+    <PhoneField
+      {...props}
+      name={field.name}
+      value={field.value}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      inputRef={field.ref}
       isDisabled={field.disabled ?? props.isDisabled}
       error={errorText(intl, fieldState.error)}
     />

@@ -26,6 +26,12 @@ export const FORMS_MESSAGES = defineCatalogs({
     'forms.error.decimals':
       '{scale, plural, =0 {Enter a whole number, with no decimals.} one {Use at most # decimal place.} other {Use at most # decimal places.}}',
     'forms.error.email': 'Enter an email address, like name@example.com.',
+    'forms.error.phoneNoCountry': 'Choose the country of this number.',
+    'forms.error.phoneTooShort':
+      'This number is too short. Check that it has every digit.',
+    'forms.error.phoneTooLong': 'This number has too many digits.',
+    'forms.error.phoneInvalid':
+      'This isn’t a phone number in the country chosen. Check the number and the country.',
     'forms.error.url': 'Enter a web address, like https://example.com.',
     'forms.error.format': 'Check the format of this value.',
     'forms.error.choice': 'Choose one of the options.',
@@ -59,6 +65,12 @@ export const FORMS_MESSAGES = defineCatalogs({
     'forms.error.decimals':
       '{scale, plural, =0 {Saisissez un nombre entier, sans décimales.} one {Utilisez au plus # décimale.} other {Utilisez au plus # décimales.}}',
     'forms.error.email': 'Saisissez une adresse e-mail, comme nom@exemple.com.',
+    'forms.error.phoneNoCountry': 'Choisissez le pays de ce numéro.',
+    'forms.error.phoneTooShort':
+      'Ce numéro est trop court. Vérifiez qu’il a tous ses chiffres.',
+    'forms.error.phoneTooLong': 'Ce numéro a trop de chiffres.',
+    'forms.error.phoneInvalid':
+      'Ce n’est pas un numéro du pays choisi. Vérifiez le numéro et le pays.',
     'forms.error.url': 'Saisissez une adresse web, comme https://exemple.com.',
     'forms.error.format': 'Vérifiez le format de cette valeur.',
     'forms.error.choice': 'Choisissez l’une des options.',

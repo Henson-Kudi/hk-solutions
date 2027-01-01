@@ -16,7 +16,12 @@ const stories = Object.values(
     string,
     { id: string; type: string; tags?: string[] }
   >,
-).filter(({ type }) => type === 'story');
+)
+  // A story tagged "interactive" opens something in its play function, which
+  // the screenshot does not wait for: it is looked at in Storybook instead.
+  .filter(
+    ({ type, tags }) => type === 'story' && !tags?.includes('interactive'),
+  );
 
 const LOOKS = [
   { name: 'light', locale: 'en', theme: 'light' },

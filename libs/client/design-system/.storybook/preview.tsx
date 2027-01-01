@@ -1,6 +1,6 @@
 import { COMMON_MESSAGES, mergeCatalogs, type Catalogs } from '@hk/client/i18n';
 import type { Decorator, Preview } from '@storybook/react-vite';
-import { ClientProvider, DESIGN_SYSTEM_MESSAGES } from '../src';
+import { ClientProvider, DESIGN_SYSTEM_MESSAGES, preloadFlags } from '../src';
 
 const CATALOGS = mergeCatalogs(COMMON_MESSAGES, DESIGN_SYSTEM_MESSAGES);
 const withStoryCatalogs = new Map<readonly Catalogs[], Catalogs>();
@@ -38,6 +38,8 @@ const withClient: Decorator = (Story, context) => {
 
 const preview: Preview = {
   decorators: [withClient],
+  // The flags load after the page in an app; here first, so screenshots hold still.
+  loaders: [async () => ({ flags: await preloadFlags() })],
   globalTypes: {
     locale: {
       description: 'Language and region',

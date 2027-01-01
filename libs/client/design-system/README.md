@@ -18,8 +18,13 @@ HK's reusable components and design tokens (ADR 0129), from the design canvas.
   `CodeField` (one text box drawn as a box per digit, so paste and "fill from SMS" work),
   `Divider`, `TextLink`, `Destination` (where a code went, left to right) and `PasskeyIcon`. A
   screen composes them; a need they do not meet becomes a variant here, reviewed here.
-- A phone number, an email or a code takes `dir="ltr"` on its `TextField`: it reads left to right
-  in every language.
+- A phone number is a `PhoneField`: a country picker with flags and search (by name, letters or
+  calling code) beside the number, formatted as its country writes it. The app passes
+  `defaultCountry` and `preferredCountries` from its country packs; the component names none. It
+  gives E.164 ("+237671234567"), and `phoneProblem()` checks it with libphonenumber-js and the
+  small data set, as core does. The flags (58 KB) load after the page, in their own file.
+- An email or a code takes `dir="ltr"` on its `TextField`: it reads left to right in every
+  language. A story tagged `interactive` (it opens something in `play`) has no screenshot.
 - Classes can only name tokens: Tailwind's own palette and sizes are removed. Use logical
   utilities (`ms-*`, `pe-*`, `start-*`) so screens mirror in Arabic.
 - Fields take a ref to their input (`inputRef`, or `triggerRef` on `Select`) and an `onBlur`, so

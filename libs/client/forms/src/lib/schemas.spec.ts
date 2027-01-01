@@ -1,4 +1,11 @@
-import { amount, choice, decimal, FORM_RULE, optionalChoice } from './schemas';
+import {
+  amount,
+  choice,
+  decimal,
+  FORM_RULE,
+  optionalChoice,
+  phone,
+} from './schemas';
 
 /** The rule each issue breaks, by its marker or its Zod code. */
 const rulesOf = (result: {
@@ -74,5 +81,31 @@ describe('choice', () => {
 
   it('may be left empty when optional', () => {
     expect(optionalChoice().parse(null)).toBeNull();
+  });
+});
+
+describe('phone', () => {
+  const problemOf = (value: string) =>
+    (
+      phone().safeParse(value).error?.issues[0] as
+        { params?: { problem?: string } } | undefined
+    )?.params?.problem;
+
+  // Made-up numbers, in ranges the countries use.
+  it('takes a number core would take, as E.164', () => {
+    expect(phone().parse('+237671234567')).toBe('+237671234567');
+    expect(phone().parse('+971501234567')).toBe('+971501234567');
+  });
+
+  it('refuses an empty field as missing', () => {
+    expect(rulesOf(phone().safeParse(''))).toEqual(['too_small']);
+  });
+
+  it('names what is wrong', () => {
+    expect(rulesOf(phone().safeParse('+2376712'))).toEqual(['phone']);
+    expect(problemOf('+2376712')).toBe('too_short');
+    expect(problemOf('+2376712345678901')).toBe('too_long');
+    expect(problemOf('+237999999999')).toBe('invalid');
+    expect(problemOf('671234567')).toBe('no_country');
   });
 });

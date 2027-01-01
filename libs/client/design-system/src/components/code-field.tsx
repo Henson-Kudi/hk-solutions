@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { Input, TextField as AriaTextField } from 'react-aria-components';
 import { cx } from '../lib/cx';
+import { latinDigits } from '../lib/digits';
 import { FieldHint, FieldLabel, FieldProblem } from './field';
 
 export interface CodeFieldProps {
@@ -25,18 +26,12 @@ export interface CodeFieldProps {
   readonly inputRef?: Ref<HTMLInputElement>;
 }
 
-/** Arabic-Indic and extended Arabic-Indic digits, as a phone set to Arabic types them. */
-const ARABIC_DIGITS = /[\u0660-\u0669\u06f0-\u06f9]/g;
-
 /**
  * The digits of what was typed or pasted: "123 456", "123-456" and "١٢٣٤٥٦"
  * are all 123456.
  */
 export function codeDigits(text: string, length: number): string {
-  return text
-    .replace(ARABIC_DIGITS, (digit) => String(digit.charCodeAt(0) & 0xf))
-    .replace(/\D/g, '')
-    .slice(0, length);
+  return latinDigits(text).replace(/\D/g, '').slice(0, length);
 }
 
 /**

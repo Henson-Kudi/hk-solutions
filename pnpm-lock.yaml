@@ -217,6 +217,9 @@ importers:
       bullmq:
         specifier: ^6.7.10
         version: 6.7.10(ioredis@6.1.0(supports-color@8.1.1))(pg@8.23.1)
+      country-flag-icons:
+        specifier: 1.6.22
+        version: 1.6.22
       decimal.js:
         specifier: ^10.6.0
         version: 10.6.0
@@ -5433,6 +5436,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  country-flag-icons@1.6.22:
+    resolution: {integrity: sha512-yCKhjLWS/LOzwhhowiMDdjKqhCdWZSoF59NallmQdwqnidhmrrlFrPFgbu2GzhnuKqDtVhfFPwk14suoomsNvg==}
 
   cpu-features@0.0.10:
     resolution: {integrity: sha512-9IkYqtX3YHPCzoVg1Py+o9057a3i0fp7S530UWokCSaFVTc7CwXPRiOjRjBQQ18ZCNafx78YfnG+HALxtVmOGA==}
@@ -14377,6 +14383,8 @@ snapshots:
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 6.0.3
+
+  country-flag-icons@1.6.22: {}
 
   cpu-features@0.0.10:
     dependencies:

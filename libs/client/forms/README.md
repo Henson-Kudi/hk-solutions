@@ -30,10 +30,12 @@ function RecordPayment() {
 - `useZodForm` takes the schema, often the one the API checks the request with. A field is checked
   when the person leaves it, then on every change; a failed submit puts focus on the first wrong
   field. The submit handler gets the schema's output.
-- `name` only accepts a field whose value fits the component: text for `FormTextField` and
-  `FormDecimalField`, an id or null for `FormSearchSelect` and `FormSelect`.
+- `name` only accepts a field whose value fits the component: text for `FormTextField`,
+  `FormDecimalField` and `FormPhoneField`, an id or null for `FormSearchSelect` and `FormSelect`.
 - Money and quantities are decimal strings: `FormDecimalField` reads "1 500,50" in French and keeps
   "1500.50"; check it with `decimal()` or `amount(currency)`. Never a JS number.
+- A phone number is E.164 in the form: `FormPhoneField` with `phone()`, which says what is wrong
+  (no country, too short, too long, not a number of that country) in the person's language.
 - `choice()` is a required pick (null until chosen), `optionalChoice()` one that may stay empty.
 - Messages: the lib words Zod's own checks. For a rule of your own, give a catalog id from your lib
   as the message, `refine(check, { error: 'sales.invoice.dueAfterIssue' })`, with its English and

@@ -20,6 +20,14 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.noMatches':
       'No matches. Check the spelling, or try fewer letters.',
     'ds.auth.brand': 'HK Solutions',
+    'ds.phone.country': 'Country',
+    'ds.phone.countryButton': 'Country: {name}, +{code}',
+    'ds.phone.chooseCountry': 'Choose a country',
+    'ds.phone.search': 'Search countries',
+    'ds.phone.suggested': 'Suggested',
+    'ds.phone.all': 'All countries',
+    'ds.phone.noMatches':
+      'No country matches. Try its name or its code, like 237.',
   },
   fr: {
     'ds.shell.skipToContent': 'Aller au contenu',
@@ -39,6 +47,14 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.noMatches':
       'Aucun résultat. Vérifiez l’orthographe ou tapez moins de lettres.',
     'ds.auth.brand': 'HK Solutions',
+    'ds.phone.country': 'Pays',
+    'ds.phone.countryButton': 'Pays : {name}, +{code}',
+    'ds.phone.chooseCountry': 'Choisir un pays',
+    'ds.phone.search': 'Rechercher un pays',
+    'ds.phone.suggested': 'Suggestions',
+    'ds.phone.all': 'Tous les pays',
+    'ds.phone.noMatches':
+      'Aucun pays trouvé. Essayez son nom ou son indicatif, comme 237.',
   },
   ar: {},
 });
