@@ -41,4 +41,30 @@ function App() {
   statuses, a refresh that kills the token before it, and `failNext`, `endEverySession`, `isLive`
   and `calls` to drive and inspect it. Every code it sends is `FAKE_CODE`.
 
+## Signing in
+
+```tsx
+<SignInScreen
+  defaultCountry={pack.country} // from the app's country packs
+  preferredCountries={servedCountries}
+  passkeyDevice={browserPasskeyDevice()}
+  onForgotPassword={(typed) => navigate('/reset', { typed })}
+  onCreateAccount={() => navigate('/sign-up')}
+/>
+```
+
+- **`SignInScreen`** signs in with a passkey, or a phone number or email with a password or a code,
+  then the authenticator's code (or a backup code) for a person who has one. Phone or email is
+  remembered on this device; the number or address is not. It shows how long password sign-in is
+  paused after too many wrong passwords, the tries left after a wrong code, the wait before a new
+  one, and hides the passkey button where passkeys are off (404 `IDENTITY_PASSKEYS_OFF`). The app
+  routes on `useSession()`; `onSignedIn` is there if it needs to know.
+- **`PasskeyDevice`** is the device's side of a passkey: `browserPasskeyDevice()` wraps
+  `navigator.credentials.get` and turns core's JSON options into bytes and the answer back into
+  JSON. `fakePasskeyDevice(id)` signs as a passkey `FakeAuth` knows; with no id it acts as a
+  person who closed the prompt.
+- **`AUTH_MESSAGES`** are the screens' words in en and fr, and core's refusals as `problem.<code>`.
+  Put them in the app's catalogs with the design system's and the forms'.
+- The stories ("Screens/Sign in") run on `FakeAuth`; their file lists the made-up accounts.
+
 Run the tests with `nx test client-auth`.

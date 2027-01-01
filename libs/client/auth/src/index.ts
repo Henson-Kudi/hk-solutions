@@ -34,3 +34,18 @@ export {
   useSession,
   type AuthProviderProps,
 } from './lib/auth-provider';
+export {
+  PasskeyCancelled,
+  assertionToJson,
+  browserPasskeyDevice,
+  fakePasskeyDevice,
+  requestOptionsFromJson,
+  type PasskeyDevice,
+} from './lib/passkey-device';
+export {
+  SIGN_IN_KIND_KEY,
+  SignInScreen,
+  type KindStorage,
+  type SignInScreenProps,
+} from './lib/sign-in/sign-in-screen';
+export { AUTH_MESSAGES } from './lib/messages';
