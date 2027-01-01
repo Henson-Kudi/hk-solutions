@@ -138,6 +138,7 @@ these before proposing a change to how the repo is structured.
 | [0131](./0131-web-refresh-token-cookie.md)                                  | The web client's refresh token, in a cookie the gateway sets                    | Accepted                           |
 | [0132](./0132-client-session.md)                                            | The client's session, shared by the tabs of a browser                           | Accepted                           |
 | [0133](./0133-verifying-a-sign-up-signs-in.md)                              | Verifying a sign-up's last code signs the person in                             | Accepted                           |
+| [0134](./0134-password-rule-in-the-contracts.md)                            | The password rule lives in the contracts                                        | Accepted                           |
 
 ## Adding one
 
