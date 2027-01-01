@@ -97,6 +97,35 @@ export const onboardingProgress = z.object({
 });
 export type OnboardingProgress = z.infer<typeof onboardingProgress>;
 
+/** Registration numbers to check, as a person is about to save them. */
+export const registrationCheckRequest = z.strictObject({
+  /** ISO 3166-1 alpha-2: the country the numbers are of. */
+  country: z.string().length(2),
+  registration: z
+    .record(text(50), text(200))
+    .refine((value) => Object.keys(value).length <= 20, 'too many'),
+  /** The business being changed: it does not count against itself. */
+  businessId: z.uuid().optional(),
+});
+export type RegistrationCheckRequest = z.infer<typeof registrationCheckRequest>;
+
+/**
+ * The ID numbers given that another of the person's own businesses already
+ * has: a warning, never a refusal (ADR 0139). Only businesses the person
+ * owns are compared, and no number is sent back.
+ */
+export const registrationChecked = z.object({
+  shared: z.array(
+    z.object({
+      /** The field's key: "niu". */
+      field: z.string(),
+      businessId: z.uuid(),
+      businessName: z.string(),
+    }),
+  ),
+});
+export type RegistrationChecked = z.infer<typeof registrationChecked>;
+
 /** The business made. It is then in /me/businesses, for its owner to enter. */
 export const businessStarted = z.object({
   businessId: z.uuid(),

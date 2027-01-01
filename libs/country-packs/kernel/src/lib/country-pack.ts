@@ -144,6 +144,12 @@ export interface FieldDef {
   readonly key: string;
   readonly label: LocalizedText;
   readonly required: boolean;
+  /**
+   * When a required field must be there: when the business is started
+   * (the default), or before its first invoice, so that a person can start
+   * and fill it in later from Home (ADR 0139). Ignored when not required.
+   */
+  readonly requiredFrom?: 'start' | 'first_invoice';
   readonly kind: 'text' | 'select';
   /** The choices of a select field. */
   readonly options?: readonly FieldOption[];

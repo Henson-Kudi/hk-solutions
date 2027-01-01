@@ -148,6 +148,9 @@ export const AE_REGISTRATION_FIELDS: readonly FieldDef[] = [
     key: 'vat_status',
     label: localizedText('VAT registration', 'Immatriculation à la TVA'),
     required: true,
+    // It decides whether invoices charge VAT: asked for before the first
+    // one (ADR 0139).
+    requiredFrom: 'first_invoice',
     kind: 'select',
     // Only a registered business charges and recovers VAT: see
     // isLiableForAeVat in tax/engine.ts.

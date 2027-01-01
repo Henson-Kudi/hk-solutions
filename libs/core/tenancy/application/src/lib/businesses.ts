@@ -4,12 +4,17 @@ import {
   isBusinessSetupStep,
   MAIN_BRANCH,
   lockedIdentityChanges,
+  missingRegistration,
   parseBusinessIdentity,
   parseLocationName,
+  parseRegistration,
   parseTenancyName,
+  sharedRegistrationNumbers,
   withSetupStepDone,
   type Branch,
   type Business,
+  type RegisteredBusiness,
+  type SharedRegistrationNumber,
   type BusinessIdentity,
   type BusinessIdentityInput,
   type Tenant,
@@ -50,6 +55,10 @@ export const BUSINESS_USE_CASES = {
     offline: false,
   },
   businessName: { name: 'core.tenancy.business_name', offline: false },
+  findSharedRegistration: {
+    name: 'core.tenancy.find_shared_registration',
+    offline: false,
+  },
 } as const;
 
 export type { Actor } from './entry';
@@ -99,12 +108,14 @@ export interface BusinessesService {
   /**
    * The business as the person may see it. Its ID numbers are left out for
    * anyone who may not change them, and `hiddenFields` names those that
-   * are there but not shown.
+   * are there but not shown. `registrationMissing` names the required
+   * fields it has not filled in yet (ADR 0139): which ones, never a value.
    */
-  viewBusiness(input: {
-    scope: BusinessScope;
-    actor: Actor;
-  }): Promise<{ business: Business; hiddenFields: string[] }>;
+  viewBusiness(input: { scope: BusinessScope; actor: Actor }): Promise<{
+    business: Business;
+    hiddenFields: string[];
+    registrationMissing: string[];
+  }>;
   /**
    * Changes what the business is. Only what is given changes. The country
    * and the currency never change; the fiscal year and the accounting
@@ -132,6 +143,18 @@ export interface BusinessesService {
    * so it is not to be exposed as a route.
    */
   businessName(scope: BusinessScope): Promise<string | null>;
+  /**
+   * Which of the registration numbers given the other businesses already
+   * have (ADR 0139): a warning to give, never a refusal. The numbers are
+   * checked against the country's fields first, as when they are saved,
+   * but none is required. It reads nothing: the caller brings the other
+   * businesses, of one person, and may only bring those it may see.
+   */
+  findSharedRegistration(input: {
+    country: string;
+    registration: unknown;
+    others: readonly RegisteredBusiness[];
+  }): SharedRegistrationNumber[];
 }
 
 const mayUpdate = (actor: Actor): boolean =>
@@ -301,9 +324,14 @@ export const createBusinesses = (
 
   const viewBusiness: BusinessesService['viewBusiness'] = async (input) => {
     const business = await openBusiness(input);
-    if (mayUpdate(input.actor)) return { business, hiddenFields: [] };
     const pack = packs.find(business.country);
     if (!pack.ok) throw pack.error;
+    const registrationMissing = missingRegistration(
+      business.registration,
+      pack.value.business.registrationFields,
+    );
+    if (mayUpdate(input.actor))
+      return { business, hiddenFields: [], registrationMissing };
     // A value under a key the pack no longer has is hidden too.
     const shown = new Set(
       pack.value.business.registrationFields
@@ -321,6 +349,7 @@ export const createBusinesses = (
       hiddenFields: details
         .map(([key]) => key)
         .filter((key) => !shown.has(key)),
+      registrationMissing,
     };
   };
 
@@ -411,6 +440,22 @@ export const createBusinesses = (
       async () => (await businesses.find())?.name ?? null,
     );
 
+  const findSharedRegistration: BusinessesService['findSharedRegistration'] = (
+    input,
+  ) => {
+    const pack = packs.find(input.country);
+    if (!pack.ok) throw pack.error;
+    const fields = pack.value.business.registrationFields;
+    // Each number in its canonical form, as it would be saved; nothing is
+    // required, as only what was given is compared.
+    const given = parseRegistration(
+      input.registration,
+      fields.map((field) => ({ ...field, required: false })),
+    );
+    if (!given.ok) throw given.error;
+    return sharedRegistrationNumbers(given.value, input.others, fields);
+  };
+
   return {
     createBusiness,
     openBusiness,
@@ -418,5 +463,6 @@ export const createBusinesses = (
     updateBusiness,
     completeSetupStep,
     businessName,
+    findSharedRegistration,
   };
 };

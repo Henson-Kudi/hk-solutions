@@ -112,6 +112,12 @@ export const businessView = z.object({
   registration: z.record(z.string(), z.string()),
   /** ID numbers the business has and this person is not shown, by key. */
   hiddenFields: z.array(z.string()),
+  /**
+   * The required registration fields it has not filled in yet, by key: the
+   * ones it could start without, asked for before its first invoice
+   * (ADR 0139).
+   */
+  registrationMissing: z.array(z.string()),
   status: z.enum(['SETUP', 'ACTIVE']),
   /** ISO 8601. */
   createdAt: z.string(),
@@ -142,6 +148,11 @@ export const countryRequirements = z.object({
       key: z.string(),
       label: words,
       required: z.boolean(),
+      /**
+       * When a required field must be there: to start the business, or
+       * before its first invoice, so that it can wait (ADR 0139).
+       */
+      requiredFrom: z.enum(['start', 'first_invoice']),
       kind: z.enum(['text', 'select']),
       /** The choices of a select field; empty for a text one. */
       options: z.array(z.object({ key: z.string(), label: words })),

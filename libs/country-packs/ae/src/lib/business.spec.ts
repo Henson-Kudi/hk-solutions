@@ -90,6 +90,12 @@ describe('registration fields', () => {
     }
   });
 
+  it('asks for the emirate and where it is established to start, and the VAT status before the first invoice (ADR 0139)', () => {
+    expect(field('vat_status').requiredFrom).toBe('first_invoice');
+    expect(field('emirate').requiredFrom ?? 'start').toBe('start');
+    expect(field('establishment').requiredFrom ?? 'start').toBe('start');
+  });
+
   it('does not require a TRN, because a small business has none', () => {
     expect(field('trn').required).toBe(false);
   });

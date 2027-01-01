@@ -104,6 +104,7 @@ describe('what a country asks of a business', () => {
         key: 'tax_id',
         label: localizedText('Tax id', 'Identifiant fiscal'),
         required: true,
+        requiredFrom: 'start',
         kind: 'text',
         options: [],
         sensitive: true,

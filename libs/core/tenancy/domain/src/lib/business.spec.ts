@@ -5,12 +5,15 @@ import {
   isSetupComplete,
   lockedIdentityChanges,
   mayEnterBusiness,
+  missingRegistration,
   parseBusinessIdentity,
   parseRegistration,
   parseTenancyName,
+  sharedRegistrationNumbers,
   withSetupStepDone,
   type Business,
   type BusinessIdentityInput,
+  type RegisteredBusiness,
 } from './business';
 import { TENANCY_ERRORS } from './errors';
 import { createTestBusinessPack } from './test-pack';
@@ -61,6 +64,76 @@ describe('parseTenancyName', () => {
         TENANCY_ERRORS.NAME_INVALID,
       );
     }
+  });
+});
+
+/** The test pack, with its tax number asked for before the first invoice. */
+const later = fields.map((field) =>
+  field.key === 'tax_id'
+    ? { ...field, requiredFrom: 'first_invoice' as const }
+    : field,
+);
+
+describe('a field required before the first invoice (ADR 0139)', () => {
+  it('may be left out to start', () => {
+    expect(parseRegistration({ regime: 'small' }, later)).toEqual({
+      ok: true,
+      value: { regime: 'small' },
+    });
+  });
+
+  it('is still checked when given', () => {
+    expect(
+      failureOf(parseRegistration({ tax_id: '12345', regime: 'small' }, later))
+        ?.details,
+    ).toEqual({ field: 'tax_id', reason: 'invalid' });
+  });
+
+  it('is listed as missing until it is there, with any other required field', () => {
+    expect(missingRegistration({ regime: 'small' }, later)).toEqual(['tax_id']);
+    expect(missingRegistration({}, later)).toEqual(['tax_id', 'regime']);
+    expect(
+      missingRegistration({ tax_id: '123456', regime: 'small' }, later),
+    ).toEqual([]);
+  });
+});
+
+describe('sharedRegistrationNumbers', () => {
+  const others: RegisteredBusiness[] = [
+    {
+      businessId: 'b-1',
+      name: 'Ada Shop',
+      registration: { tax_id: '123456', reg_no: 'RC 12', regime: 'small' },
+    },
+    {
+      businessId: 'b-2',
+      name: 'Ada Workshop',
+      registration: { tax_id: '654321', regime: 'small' },
+    },
+  ];
+
+  it('finds the ID numbers another of the person’s businesses already has', () => {
+    expect(
+      sharedRegistrationNumbers(
+        { tax_id: '123456', reg_no: 'RC 99' },
+        others,
+        fields,
+      ),
+    ).toEqual([
+      { field: 'tax_id', businessId: 'b-1', businessName: 'Ada Shop' },
+    ]);
+  });
+
+  it('compares ID numbers only, never a choice such as the regime', () => {
+    expect(
+      sharedRegistrationNumbers({ regime: 'small' }, others, fields),
+    ).toEqual([]);
+  });
+
+  it('finds nothing when nothing is shared', () => {
+    expect(
+      sharedRegistrationNumbers({ tax_id: '111111' }, others, fields),
+    ).toEqual([]);
   });
 });
 

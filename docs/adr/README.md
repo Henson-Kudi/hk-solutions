@@ -143,6 +143,7 @@ these before proposing a change to how the repo is structured.
 | [0136](./0136-how-the-clients-talk-to-the-services.md)                      | How the clients talk to the services                                            | Accepted                           |
 | [0137](./0137-the-web-apps-shell.md)                                        | The web app’s shell                                                             | Accepted                           |
 | [0138](./0138-how-a-session-ends.md)                                        | How a client’s session ends                                                     | Accepted                           |
+| [0139](./0139-registration-details-at-onboarding.md)                        | Registration details at onboarding                                              | Accepted                           |
 
 ## Adding one
 

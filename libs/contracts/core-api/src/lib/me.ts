@@ -30,6 +30,12 @@ export const CORE_ME_ROUTES = {
    * one, with the person as its owner (ADR 0098).
    */
   businesses: '/me/businesses',
+  /**
+   * POST: which of the registration numbers given another of the person's
+   * own businesses already has, to warn before they are saved (ADR 0139).
+   * A POST, so the numbers never sit in an address. Stores nothing.
+   */
+  registrationCheck: '/me/registration-check',
   /** POST: takes up an invite, with the token from its link (ADR 0084). */
   acceptInvite: '/me/invites/accept',
   /** POST: starts adding a passkey: the options for the device (ADR 0085). */
