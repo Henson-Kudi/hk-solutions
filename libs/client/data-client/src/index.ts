@@ -23,4 +23,16 @@ export {
 } from './lib/api-client';
 export { httpCore, type CorePort } from './lib/core/core-port';
 export { FakeCore, type FakeBusiness } from './lib/core/fake-core';
+export {
+  httpSecurity,
+  type ActionAuth,
+  type SecurityPort,
+} from './lib/core/security-port';
+export {
+  FAKE_AUTHENTICATOR_CODE,
+  FAKE_PASSWORD,
+  FAKE_STEP_UP_CODE,
+  FakeSecurity,
+  type FakeSecurityOptions,
+} from './lib/core/fake-security';
 export { json, recordingFetch } from './lib/recording-fetch';

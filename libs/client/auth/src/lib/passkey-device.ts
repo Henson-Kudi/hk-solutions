@@ -15,6 +15,23 @@ export interface PasskeyDevice {
   sign(
     options: Readonly<Record<string, unknown>>,
   ): Promise<Record<string, unknown>>;
+  /**
+   * Makes a new passkey from core's registration options (ADR 0085), and
+   * answers with what the device made, as JSON for core to check. Rejects
+   * with a PasskeyCancelled when the person closed the prompt, and with a
+   * PasskeyExists when this device already holds one for the account.
+   */
+  register(
+    options: Readonly<Record<string, unknown>>,
+  ): Promise<Record<string, unknown>>;
+}
+
+/** The device already holds a passkey for this account (excludeCredentials). */
+export class PasskeyExists extends Error {
+  constructor() {
+    super('This device already has a passkey for the account');
+    this.name = 'PasskeyExists';
+  }
 }
 
 /** The person closed the prompt, or the device held no passkey to offer. */
@@ -63,6 +80,52 @@ export function requestOptionsFromJson(
   };
 }
 
+/** Registration options as JSON (base64url strings) into what the browser takes. */
+export function creationOptionsFromJson(
+  options: Readonly<Record<string, unknown>>,
+): PublicKeyCredentialCreationOptions {
+  const user = options['user'] as {
+    id: string;
+    name: string;
+    displayName: string;
+  };
+  const exclude = options['excludeCredentials'] as JsonDescriptor[] | undefined;
+  return {
+    ...(options as unknown as PublicKeyCredentialCreationOptions),
+    challenge: fromBase64Url(String(options['challenge'])),
+    user: { ...user, id: fromBase64Url(user.id) },
+    ...(exclude && {
+      excludeCredentials: exclude.map((descriptor) => ({
+        ...descriptor,
+        id: fromBase64Url(descriptor.id),
+      })),
+    }),
+  };
+}
+
+/** What the browser made, as JSON, in the shape core's checker reads. */
+export function attestationToJson(
+  credential: PublicKeyCredential,
+): Record<string, unknown> {
+  const response = credential.response as AuthenticatorAttestationResponse;
+  const transports =
+    typeof response.getTransports === 'function'
+      ? response.getTransports()
+      : undefined;
+  return {
+    id: credential.id,
+    rawId: toBase64Url(credential.rawId),
+    type: credential.type,
+    authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
+    clientExtensionResults: credential.getClientExtensionResults(),
+    response: {
+      clientDataJSON: toBase64Url(response.clientDataJSON),
+      attestationObject: toBase64Url(response.attestationObject),
+      ...(transports ? { transports } : {}),
+    },
+  };
+}
+
 /** The browser's answer as JSON, in the shape core's checker reads. */
 export function assertionToJson(
   credential: PublicKeyCredential,
@@ -91,8 +154,27 @@ export function browserPasskeyDevice(): PasskeyDevice {
     typeof window !== 'undefined' &&
     typeof window.PublicKeyCredential === 'function' &&
     typeof navigator.credentials?.get === 'function';
+  const closed = (error: unknown): boolean =>
+    error instanceof DOMException &&
+    (error.name === 'NotAllowedError' || error.name === 'AbortError');
   return {
     available,
+    async register(options) {
+      let credential: Credential | null;
+      try {
+        credential = await navigator.credentials.create({
+          publicKey: creationOptionsFromJson(options),
+        });
+      } catch (error) {
+        // This device already holds one of the account's passkeys.
+        if (error instanceof DOMException && error.name === 'InvalidStateError')
+          throw new PasskeyExists();
+        if (closed(error)) throw new PasskeyCancelled();
+        throw error;
+      }
+      if (credential === null) throw new PasskeyCancelled();
+      return attestationToJson(credential as PublicKeyCredential);
+    },
     async sign(options) {
       let credential: Credential | null;
       try {
@@ -123,6 +205,15 @@ export function browserPasskeyDevice(): PasskeyDevice {
 export function fakePasskeyDevice(passkeyId?: string): PasskeyDevice {
   return {
     available: true,
+    async register() {
+      if (passkeyId === undefined) throw new PasskeyCancelled();
+      return {
+        id: passkeyId,
+        rawId: passkeyId,
+        type: 'public-key',
+        response: { clientDataJSON: 'e30', attestationObject: 'o2M' },
+      };
+    },
     async sign() {
       if (passkeyId === undefined) throw new PasskeyCancelled();
       return {

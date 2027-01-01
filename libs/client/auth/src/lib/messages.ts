@@ -159,6 +159,31 @@ export const AUTH_MESSAGES = defineCatalogs({
     'problem.IDENTITY_SECOND_STEP_INVALID': 'That code isn’t right.',
     'problem.IDENTITY_SECOND_STEP_EXPIRED':
       'That took too long. Sign in again.',
+    'auth.stepUp.title': 'Confirm it’s you',
+    'auth.stepUp.codeSentTo': 'We sent a code to {destination}.',
+    'auth.stepUp.password': 'Password',
+    'auth.stepUp.sentCode': 'Code we sent',
+    'auth.stepUp.appCode': 'Code from your authenticator app',
+    'auth.stepUp.backupCode': 'Backup code',
+    'auth.stepUp.useBackup': 'Use a backup code instead',
+    'auth.stepUp.useApp': 'Use the authenticator app instead',
+    'auth.stepUp.usePasskey': 'Confirm with a passkey',
+    'auth.stepUp.passkeyClosed':
+      'The passkey prompt was closed. Try again when you’re ready.',
+    'auth.stepUp.required': 'Fill in each box to confirm.',
+    'auth.stepUp.wrong': 'That isn’t right. Check it and try again.',
+    'auth.stepUp.wrongLeft':
+      '{left, plural, =0 {That isn’t right, and no tries are left.} one {That isn’t right. # try left.} other {That isn’t right. # tries left.}}',
+    'auth.stepUp.confirm': 'Confirm',
+    'auth.stepUp.cancel': 'Cancel',
+    'problem.IDENTITY_STEP_UP_EXPIRED':
+      'This confirmation is no longer open. Close it and try again.',
+    'problem.IDENTITY_STEP_UP_LOCKED':
+      'Too many wrong answers. Wait a few minutes, then try again.',
+    'problem.IDENTITY_STEP_UP_PROOF_INVALID':
+      'That isn’t right. Check it and try again.',
+    'problem.STEP_UP_REQUIRED': 'Confirm it’s you to do this.',
+    'problem.STEP_UP_INVALID': 'That confirmation has run out. Try again.',
   },
   fr: {
     'auth.panel.title': 'Bon retour.',
@@ -319,6 +344,31 @@ export const AUTH_MESSAGES = defineCatalogs({
     'problem.IDENTITY_SECOND_STEP_INVALID': 'Ce code n’est pas le bon.',
     'problem.IDENTITY_SECOND_STEP_EXPIRED':
       'C’était trop long. Connectez-vous à nouveau.',
+    'auth.stepUp.title': 'Confirmez que c’est vous',
+    'auth.stepUp.codeSentTo': 'Nous avons envoyé un code au {destination}.',
+    'auth.stepUp.password': 'Mot de passe',
+    'auth.stepUp.sentCode': 'Code reçu',
+    'auth.stepUp.appCode': 'Code de votre application d’authentification',
+    'auth.stepUp.backupCode': 'Code de secours',
+    'auth.stepUp.useBackup': 'Utiliser plutôt un code de secours',
+    'auth.stepUp.useApp': 'Utiliser plutôt l’application d’authentification',
+    'auth.stepUp.usePasskey': 'Confirmer avec une clé d’accès',
+    'auth.stepUp.passkeyClosed':
+      'La fenêtre de la clé d’accès a été fermée. Réessayez quand vous êtes prêt.',
+    'auth.stepUp.required': 'Remplissez chaque case pour confirmer.',
+    'auth.stepUp.wrong': 'Ce n’est pas ça. Vérifiez et réessayez.',
+    'auth.stepUp.wrongLeft':
+      '{left, plural, =0 {Ce n’est pas ça, et il ne reste plus d’essai.} one {Ce n’est pas ça. Il reste # essai.} other {Ce n’est pas ça. Il reste # essais.}}',
+    'auth.stepUp.confirm': 'Confirmer',
+    'auth.stepUp.cancel': 'Annuler',
+    'problem.IDENTITY_STEP_UP_EXPIRED':
+      'Cette confirmation n’est plus ouverte. Fermez-la et réessayez.',
+    'problem.IDENTITY_STEP_UP_LOCKED':
+      'Trop de mauvaises réponses. Attendez quelques minutes, puis réessayez.',
+    'problem.IDENTITY_STEP_UP_PROOF_INVALID':
+      'Ce n’est pas ça. Vérifiez et réessayez.',
+    'problem.STEP_UP_REQUIRED': 'Confirmez que c’est vous pour faire ceci.',
+    'problem.STEP_UP_INVALID': 'Cette confirmation a expiré. Réessayez.',
   },
   ar: {},
 });

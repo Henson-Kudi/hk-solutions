@@ -38,8 +38,11 @@ export {
 } from './lib/auth-provider';
 export {
   PasskeyCancelled,
+  PasskeyExists,
   assertionToJson,
+  attestationToJson,
   browserPasskeyDevice,
+  creationOptionsFromJson,
   fakePasskeyDevice,
   requestOptionsFromJson,
   type PasskeyDevice,
@@ -71,3 +74,18 @@ export {
 } from './lib/password-rules';
 export { ResendLink, type ResendLinkProps } from './lib/resend-link';
 export { AUTH_MESSAGES } from './lib/messages';
+export {
+  StepUpDialog,
+  type StepUpDialogProps,
+} from './lib/step-up/step-up-dialog';
+export {
+  StepUpCancelled,
+  withStepUp,
+  type StepUpAction,
+  type WithStepUpOptions,
+} from './lib/step-up/with-step-up';
+export {
+  useStepUp,
+  type StepUp,
+  type UseStepUpOptions,
+} from './lib/step-up/use-step-up';
