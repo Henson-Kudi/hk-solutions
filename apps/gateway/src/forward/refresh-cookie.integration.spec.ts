@@ -86,6 +86,8 @@ describe('a web client’s refresh token (ADR 0131)', () => {
 
   describe('on a sign-in, with the header', () => {
     it.each([
+      // A completed sign-up signs in (ADR 0133).
+      CORE_AUTH_ROUTES.verifyCode,
       CORE_AUTH_ROUTES.signInWithPassword,
       CORE_AUTH_ROUTES.signInWithCode,
       CORE_AUTH_ROUTES.signInWithPasskey,
@@ -140,6 +142,26 @@ describe('a web client’s refresh token (ADR 0131)', () => {
       const answer = await post(CORE_AUTH_ROUTES.signInWithPassword, WEB);
 
       expect(answer.json()).toEqual(secondStep);
+      expect(cookieOf(answer)).toEqual([]);
+    });
+
+    it('leaves a sign-up with another code to verify, which has no session yet, as it came', async () => {
+      const nextCode = {
+        outcome: 'next_code',
+        userId: '0193a1f0-0000-7000-8000-0000000000a1',
+        complete: false,
+        codeSent: {
+          kind: 'email',
+          destination: 'a•••@example.com',
+          channel: 'email',
+          expiresAt: '2027-01-01T00:10:00Z',
+        },
+      };
+      core.answerForwarded = () => ({ status: 200, body: nextCode });
+
+      const answer = await post(CORE_AUTH_ROUTES.verifyCode, WEB);
+
+      expect(answer.json()).toEqual(nextCode);
       expect(cookieOf(answer)).toEqual([]);
     });
 

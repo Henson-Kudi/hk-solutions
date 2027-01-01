@@ -484,8 +484,14 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     makeBackupCode: secureBackupCodeMaker,
     strongFactors,
   });
-  const accounts = createAccounts({ ...identityParts, authenticators });
   const tokenCodec = createNodeTokenCodec();
+  // A completed sign-up signs in, with the same tokens as any sign-in
+  // (ADR 0133).
+  const accounts = createAccounts({
+    ...identityParts,
+    authenticators,
+    verifySignIn: { tokenCodec, strongFactors },
+  });
   // A sign-in with a strong factor cancels an open recovery (ADR 0090).
   // Recovery is made after tenancy, which it asks about owners, so it is
   // looked up when a sign-in happens. A failure is written down, never

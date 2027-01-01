@@ -85,7 +85,12 @@ export const signUpRequest = z.strictObject({
 });
 export type SignUpRequest = z.infer<typeof signUpRequest>;
 
-export const verifyCodeRequest = z.strictObject({ identifier, code });
+export const verifyCodeRequest = z.strictObject({
+  identifier,
+  code,
+  /** For the session a completed sign-up starts (ADR 0133). */
+  deviceName,
+});
 export type VerifyCodeRequest = z.infer<typeof verifyCodeRequest>;
 
 /** Asks for a code: again at sign-up, to sign in, or to reset a password. */
@@ -194,15 +199,6 @@ export const signedUp = z.object({
 });
 export type SignedUp = z.infer<typeof signedUp>;
 
-export const codeVerified = z.object({
-  userId: z.uuid(),
-  /** True when nothing is left to verify: the person may sign in. */
-  complete: z.boolean(),
-  /** The next code, when another phone number or email needs verifying. */
-  codeSent: codeSent.nullable(),
-});
-export type CodeVerified = z.infer<typeof codeVerified>;
-
 /**
  * A session's tokens. The access token goes in each request's
  * Authorization header; the refresh token only to /auth/refresh.
@@ -218,6 +214,40 @@ export const sessionTokens = z.object({
   refreshExpiresAt: z.string(),
 });
 export type SessionTokens = z.infer<typeof sessionTokens>;
+
+/**
+ * What verifying a sign-up code answers (ADR 0133). Once nothing is left to
+ * verify, the person is signed in, as a sign-in code would: `signed_in`, or
+ * `setup_required` (ADR 0094). `verified` has no session: the person signs
+ * in as usual, with the second step when they have an authenticator.
+ * `complete` and `codeSent` are kept for the clients that read them.
+ */
+export const codeVerified = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('next_code'),
+    userId: z.uuid(),
+    complete: z.literal(false),
+    /** The next code: another phone number or email needs verifying. */
+    codeSent,
+  }),
+  sessionTokens.extend({
+    outcome: z.literal('signed_in'),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+  sessionTokens.extend({
+    outcome: z.literal('setup_required'),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+  z.object({
+    outcome: z.literal('verified'),
+    userId: z.uuid(),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+]);
+export type CodeVerified = z.infer<typeof codeVerified>;
 
 /**
  * What a sign-in answers (ADR 0088): a session, or, for a person with an

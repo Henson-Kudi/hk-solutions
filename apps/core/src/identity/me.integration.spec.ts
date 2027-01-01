@@ -174,19 +174,23 @@ describeWithPostgres("a person's own account", () => {
 
       expect(answer.status).toBe(200);
       const { sessions } = mySessions.parse(answer.body);
+      const byDevice = (a: { deviceName: string | null }, b: typeof a) =>
+        (a.deviceName ?? '').localeCompare(b.deviceName ?? '');
       expect(
         sessions
           .map(({ id, deviceName, current }) => ({ id, deviceName, current }))
-          .sort((a, b) => a.id.localeCompare(b.id)),
+          .sort(byDevice),
       ).toEqual(
         [
+          // The one the sign-up's code started (ADR 0133), named by nobody.
+          { id: expect.any(String), deviceName: null, current: false },
           {
             id: phoneSession.sessionId,
             deviceName: 'Ada’s phone',
             current: false,
           },
           { id: laptop.sessionId, deviceName: 'Ada’s laptop', current: true },
-        ].sort((a, b) => a.id.localeCompare(b.id)),
+        ].sort(byDevice),
       );
     });
 
@@ -211,7 +215,8 @@ describeWithPostgres("a person's own account", () => {
       const answer = await asPerson(here, 'post', CORE_ME_ROUTES.signOutOthers);
 
       expect(answer.status).toBe(200);
-      expect(sessionsEnded.parse(answer.body)).toEqual({ ended: 2 });
+      // a, b and the one the sign-up's code started (ADR 0133).
+      expect(sessionsEnded.parse(answer.body)).toEqual({ ended: 3 });
       expect(await live(here.accessToken)).toBe(true);
       expect(await live(a.accessToken)).toBe(false);
       expect(await live(b.accessToken)).toBe(false);

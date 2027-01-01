@@ -2,6 +2,7 @@ import type { Messenger } from '@hk/core/comms/application';
 import type { Channel } from '@hk/core/comms/domain';
 import {
   IDENTITY_ERRORS,
+  canSignIn,
   checkPassword,
   judgePasswordAttempt,
   passwordAttemptsLeft,
@@ -15,6 +16,8 @@ import {
 } from '@hk/core/identity/domain';
 import type { Clock, DomainError } from '@hk/platform/universal';
 import type { Authenticators } from './authenticators';
+import { createSessionStarter, type SessionTokens } from './session-starter';
+import type { StrongFactors } from './strong-factors';
 import {
   KEEP_CODE,
   createOtpFlow,
@@ -31,6 +34,7 @@ import type {
   PasswordAttemptsRepository,
   PasswordHasher,
   SessionRepository,
+  TokenCodec,
   UserRepository,
 } from './ports';
 
@@ -69,12 +73,41 @@ export interface SignUpResult {
   codeSent: CodeSent;
 }
 
-export interface VerifyCodeResult {
-  userId: string;
-  /** True when nothing is left to verify. */
-  complete: boolean;
-  /** The next code, when another identifier still needs verifying. */
-  codeSent: CodeSent | null;
+/**
+ * What verifying a sign-up code answers (ADR 0133). Once nothing is left to
+ * verify, the person is signed in: the code just proved they hold the phone
+ * number or email, as a sign-in code would.
+ */
+export type VerifyCodeResult =
+  /** Another phone number or email still needs verifying: its code is sent. */
+  | {
+      outcome: 'next_code';
+      userId: string;
+      complete: false;
+      codeSent: CodeSent;
+    }
+  /** Verified and signed in; setup_required as a sign-in says it (ADR 0094). */
+  | (SessionTokens & {
+      outcome: 'signed_in' | 'setup_required';
+      complete: true;
+      codeSent: null;
+    })
+  /**
+   * Verified, with no session: the person signs in as usual. For a person
+   * with an authenticator, whose sign-in has a second step (ADR 0088), or an
+   * account that may not sign in.
+   */
+  | {
+      outcome: 'verified';
+      userId: string;
+      complete: true;
+      codeSent: null;
+    };
+
+/** What verifying needs to start the session it ends with (ADR 0133). */
+export interface VerifySignIn {
+  tokenCodec: TokenCodec;
+  strongFactors: Pick<StrongFactors, 'isSetupOnly'>;
 }
 
 export interface AccountsOptions {
@@ -105,6 +138,11 @@ export interface AccountsOptions {
    * its codes too (ADR 0087). Null only where the authenticator is not built in.
    */
   authenticators: Pick<Authenticators, 'hasAuthenticator' | 'prove'> | null;
+  /**
+   * Starts the session a completed sign-up ends with (ADR 0133). Without it,
+   * verifying answers `verified` and the person signs in as usual.
+   */
+  verifySignIn?: VerifySignIn | null;
 }
 
 export interface Accounts {
@@ -118,6 +156,8 @@ export interface Accounts {
   verifyCode(input: {
     identifier: string;
     code: string;
+    /** What the person calls this device, for the session it starts. */
+    deviceName?: string | null;
   }): Promise<VerifyCodeResult>;
   /**
    * Sends a new verification code. For an identifier that has no account, or
@@ -181,6 +221,14 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     authenticators,
   } = options;
   const { issueCode, pretendSend, redeemCode } = createOtpFlow(options);
+  const { verifySignIn } = options;
+  const sessionStarter =
+    verifySignIn == null
+      ? null
+      : createSessionStarter({
+          ...options,
+          tokenCodec: verifySignIn.tokenCodec,
+        });
 
   const nowIso = (): string => clock.now().toISOString();
 
@@ -274,6 +322,7 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
   const verifyCode = async (input: {
     identifier: string;
     code: string;
+    deviceName?: string | null;
   }): Promise<VerifyCodeResult> => {
     const identifier = parseIdentifier(input.identifier);
     if (!identifier.ok) throw identifier.error;
@@ -285,6 +334,8 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
     if (!user) throw expired();
 
     let verified = user;
+    // Set inside the unit of work; an object, so TypeScript reads it after.
+    const session: { tokens: SessionTokens | null } = { tokens: null };
     await redeemCode(
       user,
       identifier.value,
@@ -311,15 +362,60 @@ export const createAccounts = (options: AccountsOptions): Accounts => {
               user.status === 'pending' && verified.status === 'active',
           },
         });
+        // The session starts in the unit of work that uses the code up, as
+        // a sign-in's does: the code can never be spent for nothing, nor
+        // twice. Never past a second step: a person with an authenticator
+        // signs in with it.
+        if (
+          sessionStarter !== null &&
+          nextToVerify(verified) === undefined &&
+          canSignIn(verified) &&
+          !(
+            authenticators !== null &&
+            (await authenticators.hasAuthenticator({ userId: verified.id }))
+          )
+        )
+          session.tokens = await sessionStarter.startSession(
+            verified.id,
+            'otp',
+            input.deviceName ?? null,
+          );
       },
     );
 
     const next = nextToVerify(verified);
-    if (!next) {
-      return { userId: verified.id, complete: true, codeSent: null };
+    if (next) {
+      const codeSent = await issueCode(
+        verified,
+        next,
+        'verify_identifier',
+        null,
+      );
+      return {
+        outcome: 'next_code',
+        userId: verified.id,
+        complete: false,
+        codeSent,
+      };
     }
-    const codeSent = await issueCode(verified, next, 'verify_identifier', null);
-    return { userId: verified.id, complete: false, codeSent };
+    const started = session.tokens;
+    if (started === null || verifySignIn == null)
+      return {
+        outcome: 'verified',
+        userId: verified.id,
+        complete: true,
+        codeSent: null,
+      };
+    // Asked once the unit of work has committed, as a sign-in asks it.
+    const setupOnly = await verifySignIn.strongFactors.isSetupOnly(
+      started.userId,
+    );
+    return {
+      ...started,
+      outcome: setupOnly ? 'setup_required' : 'signed_in',
+      complete: true,
+      codeSent: null,
+    };
   };
 
   const resendCode = async (input: {

@@ -558,7 +558,12 @@ describeWithPostgres('identity on PostgreSQL', () => {
         identifier: PHONE,
         code: lastCode(),
       });
-      expect(result).toEqual({ userId, complete: true, codeSent: null });
+      expect(result).toEqual({
+        outcome: 'verified',
+        userId,
+        complete: true,
+        codeSent: null,
+      });
       const user = await within(() => users.findById(userId));
       expect(user).toMatchObject({
         status: 'active',

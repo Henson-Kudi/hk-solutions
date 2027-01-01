@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CORE_AUTH_ROUTES, secondStepMethod, sessionTokens } from './identity';
+import {
+  CORE_AUTH_ROUTES,
+  codeSent,
+  secondStepMethod,
+  sessionTokens,
+} from './identity';
 import { CORE_ME_ROUTES } from './me';
 
 /**
@@ -25,6 +30,8 @@ export const REFRESH_COOKIE_PATH = '/v1/auth';
  * gateway takes it out of the answer and sets the cookie in its place.
  */
 export const ISSUES_REFRESH_TOKEN: readonly string[] = [
+  // A completed sign-up signs in (ADR 0133).
+  CORE_AUTH_ROUTES.verifyCode,
   CORE_AUTH_ROUTES.signInWithPassword,
   CORE_AUTH_ROUTES.signInWithCode,
   CORE_AUTH_ROUTES.signInWithPasskey,
@@ -62,3 +69,30 @@ export const cookieSignInResult = z.discriminatedUnion('outcome', [
   }),
 ]);
 export type CookieSignInResult = z.infer<typeof cookieSignInResult>;
+
+/** What verifying a sign-up code answers a web client (ADR 0133). */
+export const cookieCodeVerified = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('next_code'),
+    userId: z.uuid(),
+    complete: z.literal(false),
+    codeSent,
+  }),
+  cookieSessionTokens.extend({
+    outcome: z.literal('signed_in'),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+  cookieSessionTokens.extend({
+    outcome: z.literal('setup_required'),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+  z.object({
+    outcome: z.literal('verified'),
+    userId: z.uuid(),
+    complete: z.literal(true),
+    codeSent: z.null(),
+  }),
+]);
+export type CookieCodeVerified = z.infer<typeof cookieCodeVerified>;
