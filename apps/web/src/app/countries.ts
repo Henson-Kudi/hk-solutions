@@ -1,4 +1,5 @@
 import type { CountryCode } from '@hk/client/design-system';
+import type { CountrySetup } from '@hk/client/onboarding';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
 
@@ -7,6 +8,9 @@ import { cmPack } from '@hk/country-packs/cm';
  * first. Adding a country is adding its pack here, as core does.
  */
 const PACKS = [cmPack, aePack];
+
+/** What setting a business up asks of each country: its pack. */
+export const SETUP_COUNTRIES: readonly CountrySetup[] = PACKS;
 
 export const SERVED_COUNTRIES: readonly CountryCode[] = PACKS.map(
   (pack) => pack.code,

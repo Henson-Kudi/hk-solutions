@@ -2,7 +2,7 @@ import { Badge, Banner, Card, PageHeader } from '@hk/client/design-system';
 import type { EntitlementView } from '@hk/contracts/core-api';
 import { useIntl } from 'react-intl';
 import { Navigate, useParams } from 'react-router';
-import { businessPath } from './choose-business';
+import { businessPath } from '../app/paths';
 import { useBusiness } from './business-layout';
 import { isSectionKey } from './sections';
 

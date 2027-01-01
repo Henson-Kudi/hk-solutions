@@ -97,9 +97,72 @@ describe('the web app', () => {
     expect(at(again.router)).toBe(`/b/${ATELIER_ID}`);
   });
 
-  it('says so when the person is in no business', async () => {
-    await renderApp({ signedInAs: ADA, businesses: [] });
+  it('starts a business for a person in none, and says so on the list', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      businesses: [],
+      secured: true,
+    });
+    await heading('Tell us about your business');
+    expect(at(router)).toBe('/new-business');
+    await router.navigate('/businesses');
     await heading('You are not in a business yet');
+    expect(screen.getByRole('button', { name: 'Add a business' })).toBeTruthy();
+  });
+
+  it('secures the account before the first question', async () => {
+    await renderApp({ signedInAs: ADA, businesses: [] });
+    await heading('First, secure your account');
+  });
+
+  it('starts a business, then asks the role and sets the books up', async () => {
+    const { router, onboarding, core, user } = await renderApp({
+      signedInAs: ADA,
+      businesses: [],
+      secured: true,
+    });
+    await heading('Tell us about your business');
+    await user.type(screen.getByLabelText(/Business name/), 'Ada Boutique');
+    await user.click(screen.getByRole('button', { name: /Legal form/ }));
+    await user.click(
+      await screen.findByRole('option', { name: 'Sole proprietorship' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await heading('What do you do in this business?');
+    const [started] = onboarding.started;
+    expect(started).toMatchObject({
+      country: 'CM',
+      name: 'Ada Boutique',
+      legalForm: 'ei',
+      currency: 'XAF',
+    });
+    const { businessId } = (await core.myBusinesses()).businesses[0] ?? {};
+    expect(at(router)).toBe(`/b/${businessId}/setup`);
+
+    await user.click(screen.getByRole('radio', { name: /I keep the books/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Ada Boutique');
+    expect(at(router)).toBe(`/b/${businessId}`);
+    expect(onboarding.books).toEqual([{ chart: { from: 'template' } }]);
+    expect(core.held(businessId ?? '')?.access.homeFocus).toBe('accountant');
+  });
+
+  it('opens a business still in setup at its next step', async () => {
+    const { router, onboarding, user } = await renderApp({
+      signedInAs: ADA,
+      secured: true,
+      // A page that lists nothing, so the list is asked for after.
+      path: '/nowhere',
+    });
+    const { businessId } = await onboarding.startBusiness(
+      { country: 'CM', name: 'Ada Nord', legalForm: 'ei' },
+      'key-1',
+    );
+    await router.navigate('/businesses');
+    await user.click(await screen.findByRole('link', { name: /Ada Nord/ }));
+    await heading('What do you do in this business?');
+    expect(at(router)).toBe(`/b/${businessId}/setup`);
   });
 
   it('shows the owner every section, and the ones not in the plan locked', async () => {

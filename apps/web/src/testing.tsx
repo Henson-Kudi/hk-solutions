@@ -1,8 +1,10 @@
 import { FakeAuth, SessionStore, type FakeAccount } from '@hk/client/auth';
 import {
   FakeCore,
+  FakeOnboarding,
   FakeSecurity,
   type FakeBusiness,
+  type FakeOnboardingOptions,
   type FakeSecurityOptions,
 } from '@hk/client/data-client';
 import type {
@@ -134,6 +136,10 @@ export interface RenderAppOptions {
   readonly locale?: string;
   /** How core answers the person's security calls: a step-up, passkeys off. */
   readonly security?: FakeSecurityOptions;
+  /** How core answers starting a business: a number another one has. */
+  readonly onboarding?: FakeOnboardingOptions;
+  /** The person has a passkey already: onboarding goes straight on. */
+  readonly secured?: boolean;
 }
 
 /**
@@ -151,6 +157,16 @@ export async function renderApp(options: RenderAppOptions = {}) {
     });
   const core = new FakeCore(options.businesses ?? [PORT]);
   const security = new FakeSecurity(options.security);
+  if (options.secured === true)
+    security.passkeyList.push({
+      id: '01940000-0000-7000-8000-0000000000aa',
+      name: 'Laptop',
+      createdAt: '2027-01-01T08:00:00.000Z',
+      lastUsedAt: null,
+      multiDevice: true,
+      backedUp: true,
+    });
+  const onboarding = new FakeOnboarding(core, options.onboarding);
   const storage = options.storage ?? memoryStorage();
   const router = createMemoryRouter(ROUTES, {
     initialEntries: [options.path ?? '/'],
@@ -158,11 +174,11 @@ export async function renderApp(options: RenderAppOptions = {}) {
   const user = userEvent.setup();
   render(
     <App
-      services={{ auth: store, core, security, storage }}
+      services={{ auth: store, core, security, onboarding, storage }}
       queryClient={createQueryClient()}
       router={router}
       locale={options.locale ?? 'en'}
     />,
   );
-  return { auth, store, core, security, storage, router, user };
+  return { auth, store, core, security, onboarding, storage, router, user };
 }

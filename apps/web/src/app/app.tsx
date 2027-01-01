@@ -4,6 +4,7 @@ import {
   DESIGN_SYSTEM_MESSAGES,
 } from '@hk/client/design-system';
 import { FORMS_MESSAGES } from '@hk/client/forms';
+import { ONBOARDING_MESSAGES } from '@hk/client/onboarding';
 import { COMMON_MESSAGES, mergeCatalogs } from '@hk/client/i18n';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
@@ -12,6 +13,7 @@ import { ResetPasswordPage, SignInPage, SignUpPage } from '../auth/auth-pages';
 import { BusinessLayout } from '../business/business-layout';
 import { HomePage, SectionPage } from '../business/business-pages';
 import { ChooseBusinessPage, StartPage } from '../business/choose-business';
+import { NewBusinessPage, SetupPage } from '../onboarding/onboarding-pages';
 import { NotFound, Root, SignedInOnly, SignedOutOnly } from './frame';
 import { WEB_MESSAGES } from './messages';
 import { ServicesProvider, type Services } from './services';
@@ -21,13 +23,15 @@ export const CATALOGS = mergeCatalogs(
   DESIGN_SYSTEM_MESSAGES,
   FORMS_MESSAGES,
   AUTH_MESSAGES,
+  ONBOARDING_MESSAGES,
   WEB_MESSAGES,
 );
 
 /**
  * The web app's addresses (row 4.2). Signed out: sign in, sign up, reset.
- * Signed in: "/" picks a business, /businesses lists them, and a business
- * lives under /b/:businessId, one address per menu section.
+ * Signed in: "/" picks a business, /businesses lists them, /new-business
+ * starts one, and a business lives under /b/:businessId, one address per
+ * menu section, with /b/:businessId/setup while it is being set up.
  */
 export const ROUTES: RouteObject[] = [
   {
@@ -46,6 +50,8 @@ export const ROUTES: RouteObject[] = [
         children: [
           { index: true, element: <StartPage /> },
           { path: 'businesses', element: <ChooseBusinessPage /> },
+          { path: 'new-business', element: <NewBusinessPage /> },
+          { path: 'b/:businessId/setup', element: <SetupPage /> },
           {
             path: 'b/:businessId',
             element: <BusinessLayout />,

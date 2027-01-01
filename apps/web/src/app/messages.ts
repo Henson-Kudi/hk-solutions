@@ -23,7 +23,8 @@ export const WEB_MESSAGES = defineCatalogs({
     'web.choose.setup': 'Setup not finished',
     'web.none.title': 'You are not in a business yet',
     'web.none.body':
-      'When a business owner invites you, the business appears here.',
+      'When a business owner invites you, the business appears here. Or start your own.',
+    'web.add': 'Add a business',
 
     'web.setup.title': 'Secure your account first',
     'web.setup.body':
@@ -110,7 +111,8 @@ export const WEB_MESSAGES = defineCatalogs({
     'web.choose.setup': 'Configuration à terminer',
     'web.none.title': 'Vous n’êtes dans aucune entreprise',
     'web.none.body':
-      'Quand le propriétaire d’une entreprise vous invite, elle apparaît ici.',
+      'Quand le propriétaire d’une entreprise vous invite, elle apparaît ici. Ou créez la vôtre.',
+    'web.add': 'Ajouter une entreprise',
 
     'web.setup.title': 'Sécurisez d’abord votre compte',
     'web.setup.body':

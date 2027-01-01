@@ -29,6 +29,14 @@ export {
   type SecurityPort,
 } from './lib/core/security-port';
 export {
+  httpOnboarding,
+  type OnboardingPort,
+} from './lib/core/onboarding-port';
+export {
+  FakeOnboarding,
+  type FakeOnboardingOptions,
+} from './lib/core/fake-onboarding';
+export {
   FAKE_AUTHENTICATOR_CODE,
   FAKE_PASSWORD,
   FAKE_STEP_UP_CODE,

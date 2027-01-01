@@ -33,7 +33,8 @@ import {
 } from 'react-router';
 import { AccountMenu, LoadFailedPage, Starting } from '../app/frame';
 import { useServices } from '../app/services';
-import { businessPath, initialsOf } from './choose-business';
+import { NEW_BUSINESS_PATH, businessPath } from '../app/paths';
+import { initialsOf } from './choose-business';
 import {
   chosenBranch,
   rememberBranch,
@@ -220,6 +221,7 @@ function Frame({
           }))}
           currentId={id}
           onSwitch={(next) => void navigate(businessPath(next))}
+          onAdd={() => void navigate(NEW_BUSINESS_PATH)}
         />
       }
       topBarMiddle={

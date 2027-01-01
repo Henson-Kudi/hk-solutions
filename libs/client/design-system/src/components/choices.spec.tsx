@@ -5,6 +5,7 @@ import { renderIn } from '../testing';
 import { Checkbox } from './checkbox';
 import { ChoiceCards } from './choice-cards';
 import { CopyButton } from './copy-button';
+import { OnboardingLayout } from './onboarding-layout';
 import { QrCode } from './qr-code';
 
 afterEach(cleanup);
@@ -120,5 +121,33 @@ describe('CopyButton', () => {
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toMatch(/refuse/),
     );
+  });
+});
+
+describe('OnboardingLayout', () => {
+  it('says which step of how many, and marks the current and the done ones', () => {
+    renderIn(
+      'fr',
+      <OnboardingLayout
+        stepsLabel="Configuration"
+        steps={['Entreprise', 'Votre rôle', 'Produits']}
+        current={1}
+        title="Quel est votre rôle ?"
+      >
+        <p>contenu</p>
+      </OnboardingLayout>,
+    );
+    expect(screen.getByText('Étape 2 sur 3')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Quel est votre rôle ?',
+    );
+    // The rail and the narrow bar both list the steps.
+    const lists = screen.getAllByRole('list', { name: 'Configuration' });
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      const here = list.querySelector('[aria-current="step"]');
+      expect(here?.textContent).toContain('Votre rôle');
+      expect(list.textContent).toContain('Entreprise, terminé');
+    }
   });
 });
