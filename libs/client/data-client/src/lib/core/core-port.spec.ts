@@ -39,6 +39,7 @@ describe('core over HTTP', () => {
       roleKey: 'cashier',
       permissions: ['sales:sell'],
       branchIds: [MAIN],
+      homeFocus: 'manager',
     };
     const { fetch, asked } = recordingFetch(
       json(200, { businesses: [boutique] }),
@@ -81,6 +82,7 @@ describe('the fake of core', () => {
           roleKey: 'cashier',
           permissions: ['sales:sell'],
           branchIds: [MAIN],
+          homeFocus: null,
         },
         entitlements: [],
         branches: [branch(MAIN, 'Main'), branch(OTHER, 'Other')],

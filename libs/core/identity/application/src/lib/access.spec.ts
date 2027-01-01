@@ -174,7 +174,7 @@ describe('access', () => {
       expect(useCase.offline).toBe(false);
       expect(useCase.name).toMatch(/^core\.identity\.[a-z_]+$/);
     }
-    expect(Object.keys(ACCESS_USE_CASES)).toHaveLength(14);
+    expect(Object.keys(ACCESS_USE_CASES)).toHaveLength(16);
   });
 
   describe('provisioning a business', () => {
@@ -458,6 +458,58 @@ describe('access', () => {
           access.authorize({ userId, businessId: SHOP.businessId }),
         ),
       ).toBe(IDENTITY_ERRORS.ACCESS_DENIED);
+    });
+  });
+
+  describe('what Home is arranged around (ADR 0140)', () => {
+    const inShop = (userId: string) => ({
+      userId,
+      businessId: SHOP.businessId,
+    });
+
+    it('is nothing until the person says, then what they said', async () => {
+      expect(await access.homeFocus(inShop(owner))).toBeNull();
+      await access.chooseHomeFocus({ ...inShop(owner), focus: 'accountant' });
+      expect(await access.homeFocus(inShop(owner))).toBe('accountant');
+      await access.chooseHomeFocus({ ...inShop(owner), focus: 'owner' });
+      expect(await access.homeFocus(inShop(owner))).toBe('owner');
+    });
+
+    it('is each member’s own, and grants nothing', async () => {
+      const { userId } = await member('Cy Cashier', 'cashier');
+      await access.chooseHomeFocus({ ...inShop(userId), focus: 'manager' });
+      expect(await access.homeFocus(inShop(userId))).toBe('manager');
+      expect(await access.homeFocus(inShop(owner))).toBeNull();
+      expect(
+        await access.authorize({ userId, businessId: SHOP.businessId }),
+      ).toMatchObject({ roleKey: 'cashier', isOwner: false });
+    });
+
+    it('records nothing, and changes nothing when said again', async () => {
+      const recorded = audit.events.length;
+      await access.chooseHomeFocus({ ...inShop(owner), focus: 'other' });
+      const once = await store.unitOfWork.tenant(SHOP, () =>
+        store.memberships.findByUser(owner),
+      );
+      await access.chooseHomeFocus({ ...inShop(owner), focus: 'other' });
+      const twice = await store.unitOfWork.tenant(SHOP, () =>
+        store.memberships.findByUser(owner),
+      );
+      expect(twice?.version).toBe(once?.version);
+      expect(audit.events).toHaveLength(recorded);
+    });
+
+    it('refuses what is not one of the choices, and a person who is not a member', async () => {
+      await expect(
+        access.chooseHomeFocus({ ...inShop(owner), focus: 'boss' }),
+      ).rejects.toMatchObject({ code: IDENTITY_ERRORS.HOME_FOCUS_INVALID });
+      const stranger = await person('Zed Stranger');
+      await expect(
+        access.chooseHomeFocus({ ...inShop(stranger), focus: 'owner' }),
+      ).rejects.toMatchObject({ code: IDENTITY_ERRORS.ACCESS_DENIED });
+      await expect(access.homeFocus(inShop(stranger))).rejects.toMatchObject({
+        code: IDENTITY_ERRORS.ACCESS_DENIED,
+      });
     });
   });
 

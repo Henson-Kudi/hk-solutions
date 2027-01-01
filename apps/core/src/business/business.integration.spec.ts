@@ -5,6 +5,7 @@ import {
   CORE_BUSINESS_ROUTES,
   CORE_COUNTRY_ROUTES,
   GATEWAY_FORWARD_SCOPE,
+  HOME_FOCUSES,
   STEP_UP_REFUSALS,
   STEP_UP_TOKEN_HEADER,
   businessView,
@@ -18,7 +19,10 @@ import {
   giveFakePasskey,
   type FakePasskeyDevice,
 } from '@hk/core/identity/application';
-import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
+import {
+  HOME_FOCUSES as DOMAIN_HOME_FOCUSES,
+  IDENTITY_ERRORS,
+} from '@hk/core/identity/domain';
 import { TENANCY_ERRORS } from '@hk/core/tenancy/domain';
 import { postgresTestUrl } from '@hk/platform/testing';
 import request from 'supertest';
@@ -110,7 +114,7 @@ describeWithPostgres('a business', () => {
 
   const send = async (
     who: Person,
-    method: 'get' | 'patch',
+    method: 'get' | 'patch' | 'put',
     route: string,
     options: {
       body?: object;
@@ -273,6 +277,54 @@ describeWithPostgres('a business', () => {
       const answer = await send(stranger, 'get', ACCESS);
       expect(answer.status).toBe(403);
       expect(answer.body.code).toBe(IDENTITY_ERRORS.ACCESS_DENIED);
+    });
+  });
+
+  describe('what the person’s Home is arranged around (ADR 0140)', () => {
+    const HOME_FOCUS = CORE_BUSINESS_ROUTES.homeFocus;
+    const focusOf = async (who: Person) => {
+      const answer = await send(who, 'get', ACCESS, { permissions: [] });
+      expect(answer.status).toBe(200);
+      return myAccess.parse(answer.body).homeFocus;
+    };
+
+    it('offers the same choices as the rule behind it', () => {
+      expect([...HOME_FOCUSES]).toEqual([...DOMAIN_HOME_FOCUSES]);
+    });
+
+    it('is nothing until said, then what each member said for themselves', async () => {
+      await open();
+      expect(await focusOf(owner)).toBeNull();
+      const said = await send(owner, 'put', HOME_FOCUS, {
+        body: { focus: 'accountant' },
+        permissions: [],
+      });
+      expect(said.status).toBe(204);
+      expect(await focusOf(owner)).toBe('accountant');
+
+      const theirs = await send(cashier, 'put', HOME_FOCUS, {
+        body: { focus: 'manager' },
+        permissions: [],
+      });
+      expect(theirs.status).toBe(204);
+      expect(await focusOf(cashier)).toBe('manager');
+      expect(await focusOf(owner)).toBe('accountant');
+    });
+
+    it('refuses what is not one of the choices', async () => {
+      const answer = await send(owner, 'put', HOME_FOCUS, {
+        body: { focus: 'boss' },
+      });
+      expect(answer.status).toBe(400);
+      expect(await focusOf(owner)).toBeNull();
+    });
+
+    it('is refused to someone who is not in it', async () => {
+      const stranger = await person('Di Example');
+      const answer = await send(stranger, 'put', HOME_FOCUS, {
+        body: { focus: 'owner' },
+      });
+      expect(answer.status).toBe(403);
     });
   });
 

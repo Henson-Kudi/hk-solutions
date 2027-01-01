@@ -15,6 +15,7 @@ import {
   type Invite,
   type InviteStatus,
   type MemberStatus,
+  type HomeFocus,
   type Membership,
   type Role,
   type SystemRoleKey,
@@ -86,6 +87,7 @@ const toMembership = (row: Row<MembershipsTable>): Membership => ({
   status: row.status as MemberStatus,
   joinedAt: row.joinedAt.toISOString(),
   version: row.version,
+  ...(row.homeFocus === null ? {} : { homeFocus: row.homeFocus as HomeFocus }),
 });
 
 class RoleRows extends ScopedRepository<RolesTable> {
@@ -204,6 +206,7 @@ class MembershipRows extends ScopedRepository<MembershipsTable> {
           membership.branchIds === null ? null : [...membership.branchIds],
         status: membership.status,
         joinedAt: new Date(membership.joinedAt),
+        homeFocus: membership.homeFocus ?? null,
       })
       // The unique index decides, so two additions of one person at the
       // same moment cannot both succeed.
@@ -221,6 +224,7 @@ class MembershipRows extends ScopedRepository<MembershipsTable> {
         membership.branchIds === null ? null : [...membership.branchIds],
       status: membership.status,
       joinedAt: new Date(membership.joinedAt),
+      homeFocus: membership.homeFocus ?? null,
     });
 }
 
