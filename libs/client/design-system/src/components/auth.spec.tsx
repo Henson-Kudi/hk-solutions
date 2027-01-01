@@ -1,10 +1,12 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { renderIn } from '../testing';
 import { AuthLayout } from './auth-layout';
 import { CodeField, codeDigits } from './code-field';
+import { Checklist } from './checklist';
 import { Divider } from './divider';
+import { Steps } from './steps';
 import { TextField } from './text-field';
 import { Destination, TextLink } from './text-link';
 
@@ -133,4 +135,57 @@ describe('the auth pieces', () => {
     expect(bdi?.getAttribute('dir')).toBe('ltr');
     expect(bdi?.textContent).toBe('+237•••••001');
   });
+});
+
+describe('Steps', () => {
+  it('marks the current step and says which are done', () => {
+    renderIn(
+      'en',
+      <Steps
+        label="Signing up"
+        current={1}
+        steps={['Your details', 'Verify', 'Secure']}
+      />,
+    );
+    const list = screen.getByRole('list', { name: 'Signing up' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0].textContent).toBe('Your details, done');
+    expect(items[1].getAttribute('aria-current')).toBe('step');
+    expect(items[1].textContent).toBe('Verify');
+    expect(items[2].getAttribute('aria-current')).toBeNull();
+  });
+});
+
+describe('Checklist', () => {
+  it('says of each rule whether it is met', () => {
+    renderIn(
+      'en',
+      <Checklist
+        label="Password rules"
+        items={[
+          { id: 'length', label: '8 characters or more', met: true },
+          { id: 'digit', label: 'A number', met: false },
+        ]}
+      />,
+    );
+    const items = within(
+      screen.getByRole('list', { name: 'Password rules' }),
+    ).getAllByRole('listitem');
+    expect(items[0].textContent).toBe('8 characters or more, met');
+    expect(items[1].textContent).toBe('A number, not yet');
+  });
+});
+
+it('says it in French too', () => {
+  renderIn(
+    'fr',
+    <Checklist
+      label="Règles"
+      items={[{ id: 'digit', label: 'Un chiffre', met: false }]}
+    />,
+  );
+  expect(screen.getByRole('listitem').textContent).toBe(
+    'Un chiffre, pas encore',
+  );
 });

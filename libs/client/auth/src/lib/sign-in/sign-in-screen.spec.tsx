@@ -83,6 +83,7 @@ function setup(
           {...props}
           storage={storage}
           passkeyDevice={options.passkeyDevice}
+          notice={options.notice}
           // The app passes its country; the tests pass the one of their numbers.
           defaultCountry={options.defaultCountry ?? 'CM'}
         />
@@ -104,6 +105,14 @@ async function signedOut() {
 describe('the sign-in screen', () => {
   it('has every message in French, with the English arguments', () => {
     expect(checkCatalogs(AUTH_MESSAGES)).toEqual([]);
+  });
+
+  it('opens with the notice the app gives, as after a reset', async () => {
+    setup({ notice: 'Your password is changed. Sign in with it.' });
+    await signedOut();
+    expect(
+      screen.getByText('Your password is changed. Sign in with it.'),
+    ).toBeTruthy();
   });
 
   it('signs in with a phone number and a password', async () => {

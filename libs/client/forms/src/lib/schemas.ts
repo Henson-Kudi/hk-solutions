@@ -105,3 +105,18 @@ export function phone() {
         });
     });
 }
+
+/**
+ * A code that was sent: all its digits, no more. CodeField keeps only
+ * digits, so anything else here means the code is not finished.
+ */
+export function code(length = 6) {
+  return z
+    .string()
+    .refine(
+      (value) =>
+        value.length === length &&
+        [...value].every((digit) => digit >= '0' && digit <= '9'),
+      { message: 'forms.error.code' },
+    );
+}

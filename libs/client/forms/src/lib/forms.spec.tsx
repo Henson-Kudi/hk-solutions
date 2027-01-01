@@ -16,6 +16,7 @@ import { z } from 'zod';
 import {
   Form,
   FormDecimalField,
+  FormCodeField,
   FormPhoneField,
   FormProblem,
   FormSearchSelect,
@@ -27,7 +28,7 @@ import {
   type ZodFormSchema,
 } from '../index';
 import { FORMS_MESSAGES } from './messages';
-import { amount, choice, phone } from './schemas';
+import { amount, choice, code, phone } from './schemas';
 
 // A feature's own words: a rule of its schema, and a problem code.
 const FEATURE = defineCatalogs({
@@ -271,6 +272,33 @@ describe('forms', () => {
         expect(
           (box as HTMLInputElement).value.replace(/[\u00a0\u202f]/g, ' '),
         ).toBe('75 000'),
+      );
+    });
+  });
+
+  describe('a code field', () => {
+    it('holds the digits with the other fields, and says when some are missing', async () => {
+      const user = userEvent.setup();
+      const submitted = vi.fn();
+      renderFr(
+        <TestForm
+          schema={z.object({ code: code() })}
+          defaultValues={{ code: '' }}
+          onSubmit={submitted}
+        >
+          {(given) => (
+            <FormCodeField control={given.control} name="code" label="Code" />
+          )}
+        </TestForm>,
+      );
+      const box = screen.getByRole('textbox', { name: 'Code' });
+      await user.type(box, '123{Enter}');
+      expect(
+        await screen.findByText('Saisissez tous les chiffres du code.'),
+      ).toBeTruthy();
+      await user.type(box, '456{Enter}');
+      await waitFor(() =>
+        expect(submitted).toHaveBeenCalledWith({ code: '123456' }),
       );
     });
   });

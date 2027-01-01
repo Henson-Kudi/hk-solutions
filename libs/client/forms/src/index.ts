@@ -14,12 +14,14 @@ export {
   type SubmitButtonProps,
 } from './lib/form';
 export {
+  FormCodeField,
   FormDecimalField,
   FormSearchSelect,
   FormSelect,
   FormPhoneField,
   FormTextField,
   type Bound,
+  type FormCodeFieldProps,
   type FormDecimalFieldProps,
   type FormPhoneFieldProps,
   type FormSearchSelectProps,
@@ -29,6 +31,7 @@ export {
 export {
   amount,
   choice,
+  code,
   decimal,
   optionalChoice,
   phone,

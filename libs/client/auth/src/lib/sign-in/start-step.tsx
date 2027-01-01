@@ -3,18 +3,15 @@ import {
   Button,
   Divider,
   PasskeyIcon,
-  SegmentedControl,
   TextLink,
   type CountryCode,
 } from '@hk/client/design-system';
 import {
   FORM_PROBLEM,
   Form,
-  FormPhoneField,
   FormProblem,
   FormTextField,
   SubmitButton,
-  phone,
   useZodForm,
 } from '@hk/client/forms';
 import { PASSKEYS_OFF, type CodeSent } from '@hk/contracts/core-api';
@@ -23,11 +20,14 @@ import { useIntl } from 'react-intl';
 import { z } from 'zod';
 import { AuthUnreachable } from '../auth-errors';
 import { useAuth } from '../auth-provider';
+import {
+  IdentifierField,
+  identifierSchema,
+  type IdentifierKind,
+} from '../identifier-field';
 import { PasskeyCancelled, type PasskeyDevice } from '../passkey-device';
 import type { SignInStep } from '../session-store';
 import { codeOf, detailNumber, thrownMessage } from './problems';
-
-export type IdentifierKind = 'phone' | 'email';
 
 export interface StartStepProps {
   readonly kind: IdentifierKind;
@@ -46,7 +46,7 @@ export interface StartStepProps {
 
 const schemaFor = (kind: IdentifierKind) =>
   z.object({
-    identifier: kind === 'phone' ? phone() : z.email(),
+    identifier: identifierSchema(kind),
     password: z.string().min(1, { message: 'auth.signIn.passwordRequired' }),
   });
 
@@ -200,36 +200,16 @@ function IdentifierForm({
           <Divider>{t('auth.signIn.or')}</Divider>
         </>
       )}
-      <SegmentedControl
-        label={t('auth.signIn.with')}
-        options={[
-          { id: 'phone', label: t('auth.signIn.phone') },
-          { id: 'email', label: t('auth.signIn.email') },
-        ]}
-        selectedId={kind}
-        onSelect={(id) => onKind(id === 'email' ? 'email' : 'phone')}
+      <IdentifierField
+        control={form.control}
+        name="identifier"
+        kind={kind}
+        onKind={onKind}
+        switchLabel={t('auth.signIn.with')}
+        defaultCountry={defaultCountry}
+        preferredCountries={preferredCountries}
+        autoComplete="username"
       />
-      {kind === 'phone' ? (
-        <FormPhoneField
-          control={form.control}
-          name="identifier"
-          label={t('auth.signIn.phoneLabel')}
-          defaultCountry={defaultCountry}
-          preferredCountries={preferredCountries}
-          isRequired
-        />
-      ) : (
-        <FormTextField
-          control={form.control}
-          name="identifier"
-          label={t('auth.signIn.emailLabel')}
-          type="email"
-          inputMode="email"
-          autoComplete="username"
-          dir="ltr"
-          isRequired
-        />
-      )}
       <div className="flex flex-col gap-1.5">
         <FormTextField
           control={form.control}

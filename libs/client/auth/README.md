@@ -65,6 +65,40 @@ function App() {
   person who closed the prompt.
 - **`AUTH_MESSAGES`** are the screens' words in en and fr, and core's refusals as `problem.<code>`.
   Put them in the app's catalogs with the design system's and the forms'.
-- The stories ("Screens/Sign in") run on `FakeAuth`; their file lists the made-up accounts.
+- The stories ("Screens/Sign in", "Screens/Sign up", "Screens/Reset password") run on
+  `FakeAuth`; their files list the made-up accounts.
+
+## Signing up and resetting a password
+
+```tsx
+<SignUpScreen
+  defaultCountry={pack.country}
+  termsHref="/terms"
+  privacyHref="/privacy"
+  onSignIn={() => navigate('/sign-in')}
+/>
+
+<ResetPasswordScreen
+  identifier={typed} // what was typed at sign-in, if anything
+  defaultCountry={pack.country}
+  onBack={() => navigate('/sign-in')}
+  onReset={() => navigate('/sign-in?reset=done')}
+/>
+
+// and there, in the words of AUTH_MESSAGES:
+<SignInScreen notice={reset ? intl.formatMessage({ id: 'auth.reset.done' }) : undefined} … />
+```
+
+- **`SignUpScreen`** takes a name and a phone number or email, then the code sent to it. The last
+  code verified signs the person in (ADR 0133), through `SessionStore.verifySignUp`, so the app
+  goes on to the strong-factor screens on `useSession()`. A number an account already has is
+  refused in core's words, beside "Sign in".
+- **`ResetPasswordScreen`** asks for a code, then takes the code and a new password together. The
+  password's rules tick as it is typed, from the rule core enforces (ADR 0134); a person with an
+  authenticator is asked for its code once core says so (ADR 0088). A reset ends every session,
+  so the app goes back to sign in: `SignInScreen`'s `notice` can say the password changed.
+- The pieces are shared: **`IdentifierField`** (the Phone/Email switch and its field),
+  **`PasswordRules`** with the **`newPassword()`** schema, and **`ResendLink`** (a new code, with
+  the wait core asks for).
 
 Run the tests with `nx test client-auth`.

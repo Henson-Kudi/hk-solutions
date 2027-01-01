@@ -83,6 +83,12 @@ export {
   type CodeFieldProps,
 } from './components/code-field';
 export { Divider } from './components/divider';
+export { Steps, type StepsProps } from './components/steps';
+export {
+  Checklist,
+  type ChecklistItem,
+  type ChecklistProps,
+} from './components/checklist';
 export {
   Destination,
   TextLink,

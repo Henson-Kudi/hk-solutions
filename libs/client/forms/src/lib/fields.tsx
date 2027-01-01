@@ -1,8 +1,10 @@
 import {
+  CodeField,
   PhoneField,
   SearchSelect,
   Select,
   TextField,
+  type CodeFieldProps,
   type PhoneFieldProps,
   type SearchSelectItem,
   type SearchSelectProps,
@@ -213,6 +215,39 @@ export function FormPhoneField<Values extends FieldValues, Output>({
   const { field, fieldState } = useController({ control, name });
   return (
     <PhoneField
+      {...props}
+      name={field.name}
+      value={field.value}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      inputRef={field.ref}
+      isDisabled={field.disabled ?? props.isDisabled}
+      error={errorText(intl, fieldState.error)}
+    />
+  );
+}
+
+export type FormCodeFieldProps<Values extends FieldValues, Output> = Bound<
+  Values,
+  Output,
+  string
+> &
+  Omit<CodeFieldProps, Unbound | 'inputRef' | 'onBlur'>;
+
+/**
+ * A CodeField whose digits live in the form, for a code that is one field
+ * among others, as when a password is reset. Pair it with code() in the
+ * schema.
+ */
+export function FormCodeField<Values extends FieldValues, Output>({
+  control,
+  name,
+  ...props
+}: FormCodeFieldProps<Values, Output>) {
+  const intl = useIntl();
+  const { field, fieldState } = useController({ control, name });
+  return (
+    <CodeField
       {...props}
       name={field.name}
       value={field.value}

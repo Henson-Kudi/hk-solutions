@@ -12,7 +12,9 @@ import type { PasskeyDevice } from '../passkey-device';
 import type { SecondStep, SignInStep } from '../session-store';
 import { CodeStep } from './code-step';
 import { SecondStepForm } from './second-step';
-import { StartStep, type IdentifierKind } from './start-step';
+import type { IdentifierKind } from '../identifier-field';
+import { useAuth } from '../auth-provider';
+import { StartStep } from './start-step';
 
 /** Where the last choice of phone or email is kept on this device. */
 export const SIGN_IN_KIND_KEY = 'hk.sign-in.kind';
@@ -39,6 +41,8 @@ export interface SignInScreenProps {
   readonly onSignedIn?: (outcome: 'signed_in' | 'setup_required') => void;
   /** Where phone or email is remembered; localStorage when left out. */
   readonly storage?: KindStorage | null;
+  /** Shown above the form when the screen opens: "Your password is changed." */
+  readonly notice?: string;
 }
 
 type Step =
@@ -84,14 +88,16 @@ export function SignInScreen({
   onCreateAccount,
   onSignedIn,
   storage,
+  notice,
 }: SignInScreenProps) {
   const intl = useIntl();
+  const auth = useAuth();
   const t = (id: string) => intl.formatMessage({ id });
   const [store] = useState(() =>
     storage === undefined ? browserStorage() : storage,
   );
   const [kind, setKind] = useState<IdentifierKind>(() => rememberedKind(store));
-  const [step, setStep] = useState<Step>({ at: 'start' });
+  const [step, setStep] = useState<Step>({ at: 'start', notice });
 
   const chooseKind = (next: IdentifierKind) => {
     setKind(next);
@@ -146,10 +152,22 @@ export function SignInScreen({
         back={back(t('auth.code.back'))}
       >
         <CodeStep
-          identifier={step.identifier}
-          deviceName={deviceName}
+          verify={async (code) =>
+            advance(
+              await auth.signInWithCode({
+                identifier: step.identifier,
+                code,
+                deviceName,
+              }),
+            )
+          }
+          resend={() =>
+            auth.port.requestSignInCode({
+              identifier: step.identifier,
+              channel: null,
+            })
+          }
           onSent={(sent) => setStep({ ...step, sent })}
-          onStep={advance}
         />
       </AuthLayout>
     );
