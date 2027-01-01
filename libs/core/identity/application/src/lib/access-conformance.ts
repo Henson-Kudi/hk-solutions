@@ -514,6 +514,35 @@ const entry = (
 
 export const membershipDirectoryConformance: readonly AccessCase[] = [
   {
+    name: 'every business is listed once, by id, a page at a time (ADR 0141)',
+    run: async ({ directory, unitOfWork }) => {
+      await unitOfWork.tenant(B, () => directory.set(entry(USER_1, B)));
+      await unitOfWork.tenant(A, () => directory.set(entry(USER_1, A)));
+      await unitOfWork.tenant(A, () => directory.set(entry(USER_2, A, false)));
+      await unitOfWork.tenant(C, () => directory.set(entry(USER_2, C, false)));
+      await unitOfWork.system(async () => {
+        expectEqual(
+          await directory.listBusinesses({ limit: 10 }),
+          [A, B, C],
+          'everything',
+        );
+        expectEqual(
+          await directory.listBusinesses({ limit: 2 }),
+          [A, B],
+          'the first page',
+        );
+        expectEqual(
+          await directory.listBusinesses({
+            afterBusinessId: B.businessId,
+            limit: 2,
+          }),
+          [C],
+          'the next page',
+        );
+      });
+    },
+  },
+  {
     name: 'a line written inside a business is read outside any business',
     run: async ({ directory, unitOfWork }) => {
       await unitOfWork.tenant(A, () => directory.set(entry(USER_1, A)));

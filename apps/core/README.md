@@ -40,6 +40,7 @@ INTERNAL_AUTH_TRUSTED_KEYS='{"gateway":[<the gateway's public key, as a JWK>]}' 
 IDENTITY_STEP_UP_SIGNING_KEY='<a private P-256 key of core's own, as a JWK with a kid>' \
 IDENTITY_TOTP_KEY="local-1:$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")" \
 REQUEST_FINGERPRINT_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))") \
+REGISTRATION_INDEX_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))") \
 BILLING_PRICE_MOVE_NOTICE_DAYS=30 BILLING_RENEWAL_LEAD_DAYS=7 BILLING_CHARGE_VALID_DAYS=7 \
 BILLING_EXPIRY_MARGIN_HOURS=48 \
 SMTP_URL=smtp://127.0.0.1:11025 SMTP_REQUIRE_TLS=false EMAIL_FROM='HK <no-reply@hk.localhost>' \
@@ -61,6 +62,7 @@ The email it sends, codes among them, shows in Mailpit at http://127.0.0.1:18025
 | `IDENTITY_STEP_UP_SIGNING_KEY`   | JSON: the private P-256 key, with a `kid`, core signs step-up tokens with (ADR 0086). Core's own, not the gateway's; a service with step-up actions is given its public half. A secret: never logged.                                                                                                                                    |
 | `IDENTITY_TOTP_KEY`              | The keys the authenticator apps' secrets are sealed with (ADR 0087): `id:base64` of 32 random bytes, separated by commas. The first seals, every one opens: to change key, put the new one first and keep the old one until no secret uses it. The same on every copy. A secret: never logged.                                           |
 | `REQUEST_FINGERPRINT_KEY`        | Keys the fingerprint of each request that the idempotency and step-up tables keep and a step-up token carries (ADR 0089): at least 32 random bytes, as base64. The same on every copy, and on every service that runs a step-up action. Changing it refuses, with 422, retries of requests made in the last day. A secret: never logged. |
+| `REGISTRATION_INDEX_KEY`         | Keys the fingerprints of the registration index, which HK's staff use to find an ID number held in several accounts (ADR 0141): at least 32 random bytes, as base64. The same on every copy. After changing it, run `node index-registrations.js` again. A secret: never logged.                                                         |
 | `BILLING_PRICE_MOVE_NOTICE_DAYS` | HK's own billing settings, in whole days. **No default:** they are decided, not assumed.                                                                                                                                                                                                                                                 |
 | `BILLING_RENEWAL_LEAD_DAYS`      |                                                                                                                                                                                                                                                                                                                                          |
 | `BILLING_CHARGE_VALID_DAYS`      |                                                                                                                                                                                                                                                                                                                                          |
@@ -93,6 +95,19 @@ It writes the link to the terminal and nowhere else; the log only learns the inv
 when it stops working. The link works once, for 72 hours. Run again before anyone joined, the
 command replaces it. Once there is staff, it refuses: everyone else is invited from the admin
 website. ADR 0087 asks that two operators run it together.
+
+## Filling the registration index
+
+HK's staff find an ID number held in several accounts through the registration index (ADR 0141).
+Saving a business keeps its lines up to date. Businesses saved before migration 0021, and every
+business after `REGISTRATION_INDEX_KEY` changes, need this once, after the migrations:
+
+```sh
+docker compose run --rm core node index-registrations.js
+```
+
+It visits every business in turn, each inside its own wall, and replaces its lines: running it
+again is safe. It writes counts only, never a number, a name or an id.
 
 ## What every request goes through
 

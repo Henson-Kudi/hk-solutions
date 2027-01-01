@@ -43,7 +43,11 @@ import {
   PgTenantRepository,
   createPgTenancyUnitOfWork,
 } from './pg-tenancy';
-import { tenancyTables, type TenancyTables } from './schema';
+import {
+  TENANCY_GLOBAL_TABLES,
+  tenancyTables,
+  type TenancyTables,
+} from './schema';
 
 // Every name, number and id in this file is invented.
 
@@ -155,7 +159,7 @@ describeWithPostgres('branches and warehouses on PostgreSQL', () => {
       const inDatabase = await withSystemTransaction(database, () =>
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
           // The accounts table is the one global table of tenancy.
-          exempt: [`${schema.name}.tenants`],
+          exempt: TENANCY_GLOBAL_TABLES.map((name) => `${schema.name}.${name}`),
         }),
       );
       expect(inDatabase).toEqual([]);

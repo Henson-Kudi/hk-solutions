@@ -28,6 +28,7 @@ const TOTP_KEY = `totp-1:${TOTP_KEY_MATERIAL}`;
 
 /** The key request fingerprints are made with, for this run (ADR 0089). Never in an error. */
 const FINGERPRINT_KEY = randomBytes(32).toString('base64');
+const REGISTRATION_KEY = randomBytes(32).toString('base64');
 
 const complete = {
   DATABASE_URL: `postgres://hk_core_app:${PASSWORD}@db.internal:5432/hk`,
@@ -36,6 +37,7 @@ const complete = {
   IDENTITY_STEP_UP_SIGNING_KEY: STEP_UP_KEY,
   IDENTITY_TOTP_KEY: TOTP_KEY,
   REQUEST_FINGERPRINT_KEY: FINGERPRINT_KEY,
+  REGISTRATION_INDEX_KEY: REGISTRATION_KEY,
   BILLING_PRICE_MOVE_NOTICE_DAYS: '30',
   BILLING_RENEWAL_LEAD_DAYS: '7',
   BILLING_CHARGE_VALID_DAYS: '7',
@@ -177,9 +179,25 @@ describe("core's configuration", () => {
       'INTERNAL_AUTH_TRUSTED_KEYS',
       'INVITE_LINK_BASE',
       'RECOVERY_LINK_BASE',
+      'REGISTRATION_INDEX_KEY',
       'REQUEST_FINGERPRINT_KEY',
       'STAFF_INVITE_LINK_BASE',
     ]);
+  });
+
+  it('takes a key of at least 32 bytes for the registration index, and never shows it (ADR 0141)', () => {
+    expect(readCoreConfig(complete).REGISTRATION_INDEX_KEY).toBe(
+      REGISTRATION_KEY,
+    );
+    const short = randomBytes(31).toString('base64');
+    for (const value of [short, 'not base64!']) {
+      const issues = issuesOf({ ...complete, REGISTRATION_INDEX_KEY: value });
+      expect(issues.map((issue) => issue.key)).toEqual([
+        'REGISTRATION_INDEX_KEY',
+      ]);
+      expect(JSON.stringify(issues)).toContain('at least 32 bytes');
+      expect(JSON.stringify(issues)).not.toContain(short);
+    }
   });
 
   it('takes a key of at least 32 bytes for request fingerprints, and never shows it (ADR 0089)', () => {

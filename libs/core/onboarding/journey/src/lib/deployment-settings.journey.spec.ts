@@ -64,6 +64,7 @@ describeWithPostgres('what a deployment decides', () => {
       database,
       tables: schema.tables,
       packs: createPackRegistry([cmPack, aePack]),
+      registrationIndexKey: randomBytes(32),
       clock,
       newId: createUuidV7Generator(),
       identity: {

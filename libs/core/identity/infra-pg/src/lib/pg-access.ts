@@ -4,6 +4,7 @@ import type {
   InvitePointer,
   InviteRepository,
   InviteTokenDirectory,
+  BusinessScope,
   MembershipDirectory,
   MembershipRepository,
   RoleRepository,
@@ -32,7 +33,7 @@ import {
   type Row,
 } from '@hk/platform/db';
 import { DomainError, isDomainError } from '@hk/platform/universal';
-import { and, asc, desc, eq, gte, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ne, sql, type SQL } from 'drizzle-orm';
 import type { AccessTables } from './access-schema';
 
 /**
@@ -366,6 +367,23 @@ export class PgMembershipDirectory implements MembershipDirectory {
       )
       .limit(1);
     return rows.length > 0;
+  }
+
+  async listBusinesses(input: {
+    afterBusinessId?: string | null;
+    limit: number;
+  }): Promise<BusinessScope[]> {
+    const { userBusinesses } = this.tables;
+    const after = input.afterBusinessId ?? null;
+    return requireSystemTransaction()
+      .selectDistinct({
+        tenantId: userBusinesses.tenantId,
+        businessId: userBusinesses.businessId,
+      })
+      .from(userBusinesses)
+      .where(after === null ? undefined : gt(userBusinesses.businessId, after))
+      .orderBy(userBusinesses.businessId)
+      .limit(input.limit);
   }
 }
 

@@ -23,3 +23,4 @@ export * from './lib/roles';
 export * from './lib/step-up';
 export * from './lib/staff';
 export * from './lib/staff-billing';
+export * from './lib/staff-registrations';

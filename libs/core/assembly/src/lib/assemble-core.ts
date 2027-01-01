@@ -204,16 +204,19 @@ import {
   createLegalChangePreview,
   createDetails,
   createLocations,
+  createRegistrationReview,
   createSettings,
   createTenancyAudit,
   type BusinessesService,
   type CountryRequirements,
   type DetailsService,
   type LocationsService,
+  type RegistrationReviewService,
 } from '@hk/core/tenancy/application';
 import {
   PgBranchRepository,
   PgBusinessRepository,
+  PgRegistrationIndex,
   PgSettingsRepository,
   PgTenantRepository,
   PgWarehouseRepository,
@@ -246,6 +249,11 @@ export interface AssembleCoreOptions {
   tables: CoreTables;
   /** The countries this deployment serves. */
   packs: PackRegistry;
+  /**
+   * The key of the registration index's fingerprints (ADR 0141): at least
+   * 32 bytes. Changing it needs the backfill command run again.
+   */
+  registrationIndexKey: Uint8Array;
   clock: Clock;
   /** Makes ids: a UUID v7 generator. */
   newId: () => string;
@@ -380,6 +388,14 @@ export interface Core {
   subscriptionChanges: ChangesService;
   /** HK's own standing for tax in each country (ADR 0127). */
   taxStandings: TaxStandingsService;
+  /** ID numbers held in several accounts, for HK's staff (ADR 0141). */
+  registrationReview: RegistrationReviewService;
+  /**
+   * Mirrors every business's ID numbers into the index again, one business
+   * at a time, each inside its own wall: the operator's backfill (ADR 0141).
+   * Safe to run again. Never a route.
+   */
+  indexEveryRegistration(): Promise<{ indexed: number; missing: number }>;
   /** What a business uses of what billing counts. */
   usage: UsageReader;
   onboarding: OnboardingService;
@@ -705,6 +721,10 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     clock,
     newId,
   });
+  const registrationIndex = new PgRegistrationIndex(
+    tables,
+    options.registrationIndexKey,
+  );
   const businesses = createBusinesses({
     tenants: new PgTenantRepository(tables),
     businesses: businessRows,
@@ -713,9 +733,38 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     packs,
     access,
     audit: tenancyAudit,
+    registrationIndex,
     clock,
     newId,
   });
+  const registrationReview = createRegistrationReview({
+    businesses: businessRows,
+    index: registrationIndex,
+    unitOfWork: tenancyUnitOfWork,
+    packs,
+  });
+  const indexEveryRegistration: Core['indexEveryRegistration'] = async () => {
+    let indexed = 0;
+    let missing = 0;
+    let afterBusinessId: string | null = null;
+    for (;;) {
+      const after: string | null = afterBusinessId;
+      const page: { tenantId: string; businessId: string }[] =
+        await accessUnitOfWork.system(() =>
+          membershipDirectory.listBusinesses({
+            afterBusinessId: after,
+            limit: 100,
+          }),
+        );
+      for (const scope of page) {
+        if (await registrationReview.indexRegistration(scope)) indexed += 1;
+        else missing += 1;
+      }
+      const last = page.at(-1);
+      if (!last || page.length < 100) return { indexed, missing };
+      afterBusinessId = last.businessId;
+    }
+  };
   const details = createDetails({
     settings: createSettings({
       businesses: businessRows,
@@ -1013,6 +1062,8 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     charging,
     subscriptionChanges: changes,
     taxStandings,
+    registrationReview,
+    indexEveryRegistration,
     usage,
     onboarding,
     staff,

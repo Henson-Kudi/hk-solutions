@@ -244,6 +244,25 @@ export const createInMemoryAccessStore = (): InMemoryAccessStore => {
           item.userId === userId && item.active && item.strongFactorRequired,
       );
     },
+    listBusinesses: async ({ afterBusinessId, limit }) => {
+      inSystem('directory.listBusinesses');
+      const seen = new Map<string, { tenantId: string; businessId: string }>();
+      for (const item of state.directory) {
+        seen.set(item.businessId, {
+          tenantId: item.tenantId,
+          businessId: item.businessId,
+        });
+      }
+      return [...seen.values()]
+        .filter(
+          (item) =>
+            afterBusinessId === undefined ||
+            afterBusinessId === null ||
+            item.businessId > afterBusinessId,
+        )
+        .sort((a, b) => (a.businessId < b.businessId ? -1 : 1))
+        .slice(0, limit);
+    },
   };
 
   const invitesOf = (what: string): Invite[] =>

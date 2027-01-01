@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -28,11 +29,12 @@ import {
  * so each business sees exactly one row: its own. Its branches and
  * warehouses are the places it works in, and nobody else's to see.
  *
- * `tenants` is NOT, on purpose, and is the only one. An account is the root
+ * `tenants` is NOT, on purpose, nor is `registration_fingerprints` (below,
+ * ADR 0141); they are the only two. An account is the root
  * that businesses hang from: it exists before its first business and spans
  * all of them, so it cannot belong to one. It holds the least an account
  * needs: a name, its owner, and how many businesses it has. Nothing about
- * any business. It is listed in TENANCY_GLOBAL_TABLES for the tenancy
+ * any business. Both are listed in TENANCY_GLOBAL_TABLES for the tenancy
  * check.
  */
 export const tenancyTables = (schema: PgSchema) => {
@@ -251,14 +253,67 @@ export const tenancyTables = (schema: PgSchema) => {
     ],
   );
 
-  return { tenants, businesses, branches, warehouses, settings };
+  /**
+   * The ID numbers of every business, as keyed fingerprints, for HK's staff
+   * to find a number held in two accounts or more (ADR 0141). Global, on
+   * purpose: row-level security hides each business's registration from
+   * every other, so the question cannot be asked behind it.
+   *
+   * It holds the least that answers it: the business and its account, the
+   * country and field, and an HMAC-SHA256 of the number under a key only
+   * core has. Never the number, never a name. It is written in the same
+   * transaction as the business it mirrors, and only says where to look: the
+   * business itself, read inside its own wall, says what it is.
+   */
+  const registrationFingerprints = schema.table(
+    'registration_fingerprints',
+    {
+      businessId: uuid('business_id').notNull(),
+      tenantId: uuid('tenant_id').notNull(),
+      country: text('country').notNull(),
+      /** The pack field's key: "niu". */
+      field: text('field').notNull(),
+      /** Hex HMAC-SHA256 of the country, the field and the canonical number. */
+      fingerprint: text('fingerprint').notNull(),
+      updatedAt: timestamp('updated_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({
+        name: 'registration_fingerprints_pk',
+        columns: [table.businessId, table.field],
+      }),
+      index('registration_fingerprints_match_idx').on(
+        table.country,
+        table.field,
+        table.fingerprint,
+      ),
+      check(
+        'registration_fingerprints_fingerprint',
+        sql`${table.fingerprint} ~ '^[0-9a-f]{64}$'`,
+      ),
+    ],
+  );
+
+  return {
+    tenants,
+    businesses,
+    branches,
+    warehouses,
+    settings,
+    registrationFingerprints,
+  };
 };
 
 export type TenancyTables = ReturnType<typeof tenancyTables>;
 
 /**
- * The one tenancy table that is global, as a "table" name for the tenancy
+ * The two tenancy tables that are global, as "table" names for the tenancy
  * schema check's exempt list. `businesses`, `branches`, `warehouses` and
  * `settings` are not on it and must never be.
  */
-export const TENANCY_GLOBAL_TABLES = ['tenants'] as const;
+export const TENANCY_GLOBAL_TABLES = [
+  'tenants',
+  'registration_fingerprints',
+] as const;

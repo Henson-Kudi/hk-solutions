@@ -133,6 +133,8 @@ services:
       # Keys request fingerprints (ADR 0089). A service that runs a step-up
       # action is given the same one.
       REQUEST_FINGERPRINT_KEY: ${HK_REQUEST_FINGERPRINT_KEY:-}
+      # Keys the registration index's fingerprints (ADR 0141): core's alone.
+      REGISTRATION_INDEX_KEY: ${HK_CORE_REGISTRATION_INDEX_KEY:-}
       # HK's billing settings, as a local stack has them (ADR 0077).
       BILLING_PRICE_MOVE_NOTICE_DAYS: 30
       BILLING_RENEWAL_LEAD_DAYS: 7
