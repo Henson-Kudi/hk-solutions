@@ -1,10 +1,5 @@
-import {
-  createFakePasskeyVerifier,
-  giveFakePasskey,
-  testSecretBox,
-  testStepUpSigning,
-} from '@hk/core/identity/application';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { giveFakePasskey } from '@hk/core/identity/application';
+import { randomUUID } from 'node:crypto';
 import {
   CORE_ACCOUNT_ROUTES,
   CORE_AUTH_ROUTES,
@@ -49,20 +44,13 @@ import {
   stepUpGranted,
   stepUpStarted,
 } from '@hk/contracts/core-api';
-import { assembleCore, type Core } from '@hk/core/assembly';
+import type { Core } from '@hk/core/assembly';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
 import { CM_BOOK } from '@hk/core/billing/domain';
-import {
-  createFakeEmailSender,
-  createFakeSmsSender,
-} from '@hk/core/comms/application';
-import { CORE_SCHEMA, coreTables } from '@hk/core/schema';
 import { cmPack } from '@hk/country-packs/cm';
-import { createPackRegistry } from '@hk/country-packs/kernel';
 import { createDatabase, type Database } from '@hk/platform/db';
-import { createUuidV7Generator, systemClock } from '@hk/platform/universal';
-import { pgSchema } from 'drizzle-orm/pg-core';
 import { Secret, TOTP } from 'otpauth';
+import { coreOnStack, type CoreOnStack } from './core-on-stack';
 import { PORTS, startStack, type Stack } from './stack';
 
 /**
@@ -111,44 +99,12 @@ describe('the Compose stack (plan row 3.11)', () => {
   let businessId: string;
   let tenantId: string;
   let ownerId: string;
-  let sms: ReturnType<typeof createFakeSmsSender>;
+  let sms: CoreOnStack['sms'];
 
   beforeAll(async () => {
     stack = startStack();
     database = createDatabase({ url: stack.coreDatabaseUrl, name: 'e2e' });
-    sms = createFakeSmsSender();
-    core = assembleCore({
-      database,
-      tables: coreTables(pgSchema(CORE_SCHEMA)),
-      packs: createPackRegistry([cmPack]),
-      clock: systemClock,
-      newId: createUuidV7Generator(),
-      identity: {
-        // Only for the codes made here: the stack's core has its own.
-        otpSecret: randomBytes(32),
-        passwordHashing: { memoryKiB: 64, passes: 2, parallelism: 1 },
-        appName: 'HK',
-        inviteLink: (token) => `https://app.example.com/invite#${token}`,
-        staffInviteLink: (token) => `https://admin.example.com/join#${token}`,
-        recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
-        identifierChangeLink: (token) =>
-          `https://app.example.com/identifier-change#${token}`,
-        // Not what these tests are about.
-        warn: () => undefined,
-        // Stands in for WebAuthn: an owner needs a passkey (ADR 0094).
-        passkeyVerifier: createFakePasskeyVerifier(),
-        // Not what these tests are about (ADR 0086).
-        stepUp: testStepUpSigning,
-        authenticatorSecrets: testSecretBox,
-      },
-      senders: { sms, email: createFakeEmailSender() },
-      billingSettings: {
-        priceMoveNoticeDays: 30,
-        renewalLeadDays: 7,
-        chargeValidDays: 7,
-        expiryMarginHours: 48,
-      },
-    });
+    ({ core, sms } = coreOnStack(database));
 
     // HK's prices for Cameroon, as HK's staff publish them.
     await core.billing.publishPriceBook({

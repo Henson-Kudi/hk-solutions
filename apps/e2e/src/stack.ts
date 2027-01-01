@@ -42,6 +42,8 @@ export const PORTS = {
   worker: portOf('WORKER', 3210),
   gateway: portOf('GATEWAY', 3310),
   adminGateway: portOf('ADMIN_GATEWAY', 3410),
+  // The built web app, served beside the stack (web.ts).
+  web: portOf('WEB', 4310),
 } as const;
 
 const environment = (): NodeJS.ProcessEnv => ({

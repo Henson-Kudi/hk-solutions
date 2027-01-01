@@ -9,7 +9,8 @@
     "core",
     "core-worker",
     "gateway",
-    "admin-gateway"
+    "admin-gateway",
+    "web"
   ],
   "targets": {
     "e2e": {
@@ -21,7 +22,8 @@
             "core",
             "core-worker",
             "gateway",
-            "admin-gateway"
+            "admin-gateway",
+            "web"
           ],
           "target": "build"
         }

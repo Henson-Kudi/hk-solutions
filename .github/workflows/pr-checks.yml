@@ -139,10 +139,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: 'false' # keeps this job read-only
 
-  # The whole stack in Docker, and the row 3.11 end-to-end test: every
-  # service ready, and the gateway's 402 for a product not taken. It builds
-  # four images, so a change that cannot alter the stack skips it (docs and
-  # the like); every push to main runs it.
+  # The whole stack in Docker, and the end-to-end tests: every service
+  # ready and the gateway's 402 for a product not taken (row 3.11), then
+  # the web app in Chromium signing in and switching business (row 4.2).
+  # It builds four images, so a change that cannot alter the stack skips
+  # it (docs and the like); every push to main runs it.
   e2e:
     name: compose e2e
     runs-on: ubuntu-24.04
@@ -182,7 +183,11 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Build the apps, start the stack, and run the end-to-end test
+      - name: Install Chromium for the web app's test
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build the apps, start the stack, and run the end-to-end tests
         if: steps.scope.outputs.run == 'true'
         run: pnpm nx run e2e:e2e
 
