@@ -1,36 +1,16 @@
+import {
+  isProblemBody,
+  type ProblemBody,
+  type ProblemFieldIssue,
+} from '@hk/client/data-client';
 import type { IntlShape } from 'react-intl';
 import { hasMessage } from './error-map';
 
-/**
- * What a form reads from an error response: the problem body every API
- * route answers with (RFC 9457, @hk/platform/errors). Read by its shape, as
- * server code is not for the client.
- */
-export interface ProblemBody {
-  readonly status: number;
-  /** Stable UPPER_SNAKE id; the client's words for it are "problem.<code>". */
-  readonly code: string;
-  /** Values for the message, such as the two currencies of a mismatch. */
-  readonly details?: Readonly<Record<string, unknown>>;
-  /** On a REQUEST_INVALID: which fields, by dotted path ("lines.0.qty"). */
-  readonly errors?: readonly ProblemFieldIssue[];
-}
-
-export interface ProblemFieldIssue {
-  readonly path: string;
-  readonly code: string;
-}
+// The shape is the data client's, which throws it (ADR 0130).
+export { isProblemBody, type ProblemBody, type ProblemFieldIssue };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
-
-export function isProblemBody(value: unknown): value is ProblemBody {
-  return (
-    isRecord(value) &&
-    typeof value['status'] === 'number' &&
-    typeof value['code'] === 'string'
-  );
-}
 
 /**
  * The problem a submit handler threw: the body itself, or an error that

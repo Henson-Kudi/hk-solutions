@@ -1,4 +1,5 @@
 export type { AuthPort } from './lib/auth-port';
+export { httpAuthPort } from './lib/http-auth-port';
 export { AuthProblem, AuthUnreachable, endsSession } from './lib/auth-errors';
 export {
   MIN_LEFT_MS,

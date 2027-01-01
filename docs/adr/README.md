@@ -140,6 +140,7 @@ these before proposing a change to how the repo is structured.
 | [0133](./0133-verifying-a-sign-up-signs-in.md)                              | Verifying a sign-up's last code signs the person in                             | Accepted                           |
 | [0134](./0134-password-rule-in-the-contracts.md)                            | The password rule lives in the contracts                                        | Accepted                           |
 | [0135](./0135-what-a-person-may-do-in-a-business.md)                        | An app asks what a person may do in a business                                  | Accepted                           |
+| [0136](./0136-how-the-clients-talk-to-the-services.md)                      | How the clients talk to the services                                            | Accepted                           |
 
 ## Adding one
 

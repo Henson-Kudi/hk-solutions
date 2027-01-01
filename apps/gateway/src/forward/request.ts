@@ -1,3 +1,4 @@
+import { BRANCH_HEADER, BUSINESS_HEADER } from '@hk/contracts/core-api';
 import { FORWARDING_ERRORS } from '@hk/platform/edge';
 import { AppError } from '@hk/platform/errors';
 
@@ -12,8 +13,7 @@ export { accessTokenOf } from '@hk/platform/edge';
  *
  * Nothing here is believed. It is what core is asked about.
  */
-export const BUSINESS_HEADER = 'x-business-id';
-export const BRANCH_HEADER = 'x-branch-id';
+export { BRANCH_HEADER, BUSINESS_HEADER } from '@hk/contracts/core-api';
 
 export const GATEWAY_ERRORS = {
   /** 400. A request to a service must say which business it is in. */

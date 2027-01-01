@@ -6,6 +6,7 @@ import {
   cookieSignInResult,
   passkeyCeremony,
 } from '@hk/contracts/core-api';
+import { AuthUnreachable } from './auth-errors';
 import { FAKE_CODE, FakeAuth } from './fake-auth';
 
 // Every value is made up.
@@ -200,7 +201,7 @@ describe('the fake of core and the gateway', () => {
       code: 'IDENTITY_OTP_RESEND_TOO_SOON',
     });
     const ask = () => port.requestSignInCode({ identifier: ADA.identifier });
-    await expect(ask()).rejects.toMatchObject({ name: 'AuthUnreachable' });
+    await expect(ask()).rejects.toBeInstanceOf(AuthUnreachable);
     await expect(ask()).rejects.toMatchObject({ problem: { status: 429 } });
     await expect(ask()).resolves.toMatchObject({ kind: 'phone' });
     expect(port.calls).toEqual([
