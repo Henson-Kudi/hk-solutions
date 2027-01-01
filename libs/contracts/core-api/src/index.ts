@@ -4,6 +4,7 @@ export * from './lib/billing';
 export * from './lib/business';
 export * from './lib/gateway';
 export * from './lib/identity';
+export * from './lib/password-rules';
 export * from './lib/refresh-cookie';
 export * from './lib/invites';
 export * from './lib/audit';
