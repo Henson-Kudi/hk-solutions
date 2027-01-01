@@ -28,11 +28,35 @@ export const CORE_BUSINESS_ROUTES = {
    * them, with `business:update`.
    */
   details: '/business/details',
+  /**
+   * GET: what the person may do in it, as their membership stands now
+   * (ADR 0135): for an app to hide what they cannot use. Every member.
+   */
+  access: '/business/access',
 } as const;
 
 export const CORE_COUNTRY_ROUTES = { countries: '/countries' } as const;
 
 const text = (max: number) => z.string().max(max);
+
+/**
+ * A person's place in a business. A help to the app only: every route still
+ * checks for itself.
+ */
+export const myAccess = z.object({
+  businessId: z.uuid(),
+  isOwner: z.boolean(),
+  /** The built-in role ("owner", "cashier" …), or null for one the business made. */
+  roleKey: z.string().nullable(),
+  /**
+   * What they may do: "invoices:issue". What their role grants, less what
+   * belongs to a product the business does not have.
+   */
+  permissions: z.array(z.string()),
+  /** The branches they may work in, or null for every branch. */
+  branchIds: z.array(z.uuid()).nullable(),
+});
+export type MyAccess = z.infer<typeof myAccess>;
 
 /** A request to change something says at least one thing to change. */
 const saysSomething = (value: object): boolean =>

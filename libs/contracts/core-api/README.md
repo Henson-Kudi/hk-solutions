@@ -90,6 +90,10 @@ it. `PATCH /business` changes its everyday details. `PATCH /business/legal-detai
 legal name, legal form and registration, after a step-up (`core.business.change_legal_details`).
 `GET /countries` says what each country asks for, before there is a business.
 
+`GET /business/access` (`myAccess`, ADR 0135) tells any member what they may do there, from their
+membership as it stands: owner or not, the built-in role, the permissions, and the branches (null
+for every branch). An app hides what the person cannot use; every route still checks for itself.
+
 ## Branches and warehouses (ADR 0100)
 
 `/branches` (`CORE_BRANCH_ROUTES`) and `/warehouses` (`CORE_WAREHOUSE_ROUTES`): list, open, rename,

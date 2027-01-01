@@ -5,12 +5,14 @@ import {
   changeBusinessDetailsRequest,
   changeLegalDetailsRequest,
   detailsView,
+  myAccess,
   updateBusinessRequest,
   type BusinessView,
   type ChangeBusinessDetailsRequest,
   type ChangeLegalDetailsRequest,
   type Countries,
   type DetailsView,
+  type MyAccess,
   type UpdateBusinessRequest,
 } from '@hk/contracts/core-api';
 import type { Core } from '@hk/core/assembly';
@@ -44,6 +46,25 @@ export class BusinessController {
       await inBusiness(this.core, user),
     );
     return businessView.parse({ ...business, hiddenFields });
+  }
+
+  /**
+   * What the person may do here, from their membership as it stands, not
+   * from the token, which may be a minute old (ADR 0135). Every member.
+   */
+  @Get(CORE_BUSINESS_ROUTES.access)
+  async access(@CurrentPrincipal() user: UserPrincipal): Promise<MyAccess> {
+    const access = await this.core.access.authorize({
+      userId: user.userId,
+      businessId: user.businessId,
+    });
+    return myAccess.parse({
+      businessId: access.businessId,
+      isOwner: access.isOwner,
+      roleKey: access.roleKey,
+      permissions: access.permissions,
+      branchIds: access.branchIds,
+    });
   }
 
   @Patch(CORE_BUSINESS_ROUTES.business)
