@@ -48,6 +48,7 @@ Decisions and their reasons: docs/adr/ (start with 0001-architecture-baseline.md
 - pnpm stack:seed                                               the test price books of Cameroon and the UAE (invented prices) into the local stack, through billing; only ever 127.0.0.1; safe to run again
 - nx run e2e:e2e                                                end-to-end test of the Compose stack, on its own stack (project hk-e2e, its own ports); HK_E2E_<NAME>_PORT moves one that another program holds (HK_E2E_OBJECT_STORE_PORT=9191)
 - pnpm visual / pnpm visual:update                            screenshot tests of the design system's stories (light, dark, right to left) in Playwright's Linux image, so the images match CI; update writes new images to commit with the change (ADR 0129)
+- nx serve web                                                  the web app on localhost:4200, /v1 sent to the stack's gateway (ADR 0137)
 - nx storybook client-design-system                            every component, with locale and theme switches, on 127.0.0.1:6006
 
 ## Review

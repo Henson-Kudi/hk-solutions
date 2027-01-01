@@ -10,7 +10,7 @@ import {
   type Selection,
 } from 'react-aria-components';
 import { BusinessMark } from './avatar';
-import { CheckIcon, ChevronDownIcon, PlusIcon } from './icons';
+import { BranchIcon, CheckIcon, ChevronDownIcon, PlusIcon } from './icons';
 
 export interface SwitcherBusiness {
   readonly id: string;
@@ -30,10 +30,16 @@ export interface BusinessSwitcherProps {
 
 const ITEM =
   'group flex cursor-default items-center gap-2.5 rounded-xs px-2.5 py-2 text-body text-ink outline-none data-focused:bg-surface-sunken';
+const TRIGGER =
+  'inline-flex h-[34px] max-w-full min-w-0 cursor-default items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-body font-semibold text-ink outline-none data-hovered:bg-surface-sunken data-focus-visible:outline-2 data-focus-visible:outline-focus-ring';
+const POPOVER =
+  'max-h-96 min-w-64 overflow-auto rounded-sm border border-border bg-surface-raised p-1 shadow-2 outline-none data-entering:animate-pop-in';
+const CHECK =
+  'invisible size-4 shrink-0 text-brand-ink group-data-selected:visible';
 
 /**
- * The business (and branch) the person works in, at the start of the top
- * bar. The current one is the menu's checked item.
+ * The business the person works in, at the start of the top bar. The
+ * current one is the menu's checked item.
  */
 export function BusinessSwitcher({
   businesses,
@@ -51,7 +57,7 @@ export function BusinessSwitcher({
           { id: 'ds.switcher.button' },
           { name: current.name },
         )}
-        className="inline-flex h-[34px] max-w-full min-w-0 cursor-default items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-body font-semibold text-ink outline-none data-hovered:bg-surface-sunken data-focus-visible:outline-2 data-focus-visible:outline-focus-ring"
+        className={TRIGGER}
       >
         <BusinessMark initials={current.initials} size="sm" />
         <span className="truncate">{current.name}</span>
@@ -62,10 +68,7 @@ export function BusinessSwitcher({
         )}
         <ChevronDownIcon className="shrink-0 text-ink-muted" />
       </AriaButton>
-      <Popover
-        placement="bottom start"
-        className="max-h-96 min-w-64 overflow-auto rounded-sm border border-border bg-surface-raised p-1 shadow-2 outline-none data-entering:animate-pop-in"
-      >
+      <Popover placement="bottom start" className={POPOVER}>
         {/* MenuTrigger names the menu after its button. */}
         <Menu className="outline-none">
           <MenuSection
@@ -97,7 +100,7 @@ export function BusinessSwitcher({
                     </span>
                   )}
                 </span>
-                <CheckIcon className="invisible size-4 shrink-0 text-brand-ink group-data-selected:visible" />
+                <CheckIcon className={CHECK} />
               </MenuItem>
             ))}
           </MenuSection>
@@ -114,6 +117,90 @@ export function BusinessSwitcher({
               </MenuSection>
             </>
           )}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
+export interface SwitcherBranch {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface BranchSwitcherProps {
+  readonly branches: readonly SwitcherBranch[];
+  /** Null for all of them, when `allowAll`. */
+  readonly currentId: string | null;
+  readonly onSwitch: (id: string | null) => void;
+  /**
+   * Offers "All branches" first: for a person whose role is not held to
+   * some branches.
+   */
+  readonly allowAll?: boolean;
+}
+
+const ALL = '*';
+
+/**
+ * The branch the person works in, beside the BusinessSwitcher: one of
+ * theirs, or all of them when their role allows. Hidden when there is
+ * nothing to choose.
+ */
+export function BranchSwitcher({
+  branches,
+  currentId,
+  onSwitch,
+  allowAll = false,
+}: BranchSwitcherProps) {
+  const intl = useIntl();
+  const allLabel = intl.formatMessage({ id: 'ds.branch.all' });
+  const current = branches.find((b) => b.id === currentId);
+  const choices = branches.length + (allowAll ? 1 : 0);
+  if (choices < 2 && (current !== undefined || allowAll)) return null;
+  const name = current?.name ?? (allowAll ? allLabel : branches[0]?.name);
+  if (name === undefined) return null;
+  const selected = current?.id ?? (allowAll ? ALL : branches[0]?.id);
+  return (
+    <MenuTrigger>
+      <AriaButton
+        aria-label={intl.formatMessage({ id: 'ds.branch.button' }, { name })}
+        className={TRIGGER}
+      >
+        <BranchIcon className="shrink-0 text-ink-muted" />
+        <span className="truncate font-medium">{name}</span>
+        <ChevronDownIcon className="shrink-0 text-ink-muted" />
+      </AriaButton>
+      <Popover placement="bottom start" className={POPOVER}>
+        <Menu
+          className="outline-none"
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={selected === undefined ? [] : [selected]}
+          onSelectionChange={(keys: Selection) => {
+            if (keys === 'all') return;
+            const [first] = keys;
+            if (first === undefined || String(first) === selected) return;
+            onSwitch(String(first) === ALL ? null : String(first));
+          }}
+        >
+          {allowAll && (
+            <MenuItem id={ALL} textValue={allLabel} className={ITEM}>
+              <span className="flex-1 truncate">{allLabel}</span>
+              <CheckIcon className={CHECK} />
+            </MenuItem>
+          )}
+          {branches.map((branch) => (
+            <MenuItem
+              key={branch.id}
+              id={branch.id}
+              textValue={branch.name}
+              className={ITEM}
+            >
+              <span className="flex-1 truncate">{branch.name}</span>
+              <CheckIcon className={CHECK} />
+            </MenuItem>
+          ))}
         </Menu>
       </Popover>
     </MenuTrigger>

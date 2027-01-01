@@ -1,13 +1,14 @@
 import { cx } from '../lib/cx';
+import { PersonIcon } from './icons';
 
 export interface AvatarProps {
-  /** One or two letters. */
-  readonly initials: string;
+  /** One or two letters; a person's outline when left out. */
+  readonly initials?: string;
   /** The person's name, for screen readers; leave out beside a visible name. */
   readonly label?: string;
 }
 
-/** A person: their initials in a circle. */
+/** A person: their initials in a circle, or an outline until they are known. */
 export function Avatar({ initials, label }: AvatarProps) {
   return (
     <span
@@ -16,7 +17,7 @@ export function Avatar({ initials, label }: AvatarProps) {
       aria-hidden={label === undefined ? true : undefined}
       className="inline-grid size-8 shrink-0 place-items-center rounded-full bg-brand-subtle text-caption font-semibold text-brand-ink"
     >
-      {initials}
+      {initials ?? <PersonIcon />}
     </span>
   );
 }

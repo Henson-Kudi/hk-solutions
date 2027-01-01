@@ -4,7 +4,12 @@ import { useState } from 'react';
 import { renderIn } from '../testing';
 import { ActionMenu } from './action-menu';
 import { AppShell } from './app-shell';
-import { BusinessSwitcher, type SwitcherBusiness } from './business-switcher';
+import { BusinessList } from './business-list';
+import {
+  BranchSwitcher,
+  BusinessSwitcher,
+  type SwitcherBusiness,
+} from './business-switcher';
 import { Button } from './button';
 import { Dialog } from './dialog';
 import { SideNav } from './side-nav';
@@ -120,11 +125,11 @@ describe('BusinessSwitcher', () => {
     );
     await userEvent.click(
       screen.getByRole('button', {
-        name: 'Boutique du Port: switch business or branch',
+        name: 'Boutique du Port: switch business',
       }),
     );
     const menu = screen.getByRole('menu', {
-      name: 'Boutique du Port: switch business or branch',
+      name: 'Boutique du Port: switch business',
     });
     expect(
       within(menu)
@@ -156,6 +161,102 @@ describe('BusinessSwitcher', () => {
       screen.getByRole('menuitem', { name: 'Add a business' }),
     );
     expect(added).toHaveBeenCalledTimes(1);
+  });
+});
+
+const BRANCHES = [
+  { id: 'r1', name: 'Douala' },
+  { id: 'r2', name: 'Yaoundé' },
+];
+
+describe('BranchSwitcher', () => {
+  it('offers all branches first, and names the one chosen', async () => {
+    const switched = vi.fn();
+    renderIn(
+      'en',
+      <BranchSwitcher
+        branches={BRANCHES}
+        currentId={null}
+        allowAll
+        onSwitch={switched}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Branch: All branches. Switch branch',
+      }),
+    );
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'All branches',
+      'Douala',
+      'Yaoundé',
+    ]);
+    expect(items[0]?.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(items[2] as HTMLElement);
+    expect(switched).toHaveBeenCalledWith('r2');
+  });
+
+  it('goes back to all branches', async () => {
+    const switched = vi.fn();
+    renderIn(
+      'en',
+      <BranchSwitcher
+        branches={BRANCHES}
+        currentId="r1"
+        allowAll
+        onSwitch={switched}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Branch: Douala. Switch branch' }),
+    );
+    await userEvent.click(
+      screen.getByRole('menuitemradio', { name: 'All branches' }),
+    );
+    expect(switched).toHaveBeenCalledWith(null);
+  });
+
+  it('is not there when there is nothing to choose', () => {
+    const { container } = renderIn(
+      'fr',
+      <BranchSwitcher
+        branches={[{ id: 'r1', name: 'Douala' }]}
+        currentId="r1"
+        onSwitch={() => undefined}
+      />,
+    );
+    expect(container.textContent).toBe('');
+  });
+});
+
+describe('BusinessList', () => {
+  it('lists each business as a link, with its role', () => {
+    renderIn(
+      'fr',
+      <BusinessList
+        businesses={[
+          {
+            id: 'b1',
+            name: 'Boutique du Port',
+            initials: 'BP',
+            meta: 'Cameroun',
+            badge: { label: 'Propriétaire', tone: 'brand' },
+            href: '/b/b1',
+          },
+          { id: 'b2', name: 'Atelier Example', initials: 'AX', href: '/b/b2' },
+        ]}
+      />,
+    );
+    const list = screen.getByRole('list', { name: 'Vos entreprises' });
+    const links = within(list).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/b/b1',
+      '/b/b2',
+    ]);
+    expect(links[0]?.textContent).toBe(
+      'BPBoutique du PortCamerounPropriétaire',
+    );
   });
 });
 

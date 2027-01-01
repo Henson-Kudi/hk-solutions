@@ -3,11 +3,23 @@ import { useSample, type Sample } from '../../.storybook/sample';
 import { ActionMenu } from './action-menu';
 import { AppShell } from './app-shell';
 import { Avatar } from './avatar';
-import { BusinessSwitcher } from './business-switcher';
+import { BusinessList } from './business-list';
+import { BranchSwitcher, BusinessSwitcher } from './business-switcher';
 import { Button } from './button';
 import { Card } from './card';
 import { Dialog } from './dialog';
+import {
+  BankIcon,
+  BookIcon,
+  ChartIcon,
+  DocumentIcon,
+  HomeIcon,
+  PeopleIcon,
+  SellIcon,
+  WalletIcon,
+} from './icons';
 import { PageHeader } from './page-header';
+import { PlainLayout } from './plain-layout';
 import { Sheet } from './sheet';
 import { SideNav, type NavGroup } from './side-nav';
 import { SyncStatus } from './sync-status';
@@ -20,11 +32,13 @@ function useNavigation(t: (s: Sample) => string): NavGroup[] {
       items: [
         {
           id: 'home',
+          icon: <HomeIcon />,
           label: t({ en: 'Home', fr: 'Accueil', ar: 'الرئيسية' }),
           href: '#',
         },
         {
           id: 'sell',
+          icon: <SellIcon />,
           label: t({ en: 'Sell', fr: 'Vendre', ar: 'البيع' }),
           href: '#',
         },
@@ -36,23 +50,27 @@ function useNavigation(t: (s: Sample) => string): NavGroup[] {
       items: [
         {
           id: 'sales',
+          icon: <DocumentIcon />,
           label: t({ en: 'Sales', fr: 'Ventes', ar: 'المبيعات' }),
           href: '#',
           isCurrent: true,
         },
         {
           id: 'purchases',
+          icon: <WalletIcon />,
           label: t({ en: 'Purchases', fr: 'Achats', ar: 'المشتريات' }),
           href: '#',
         },
         {
           id: 'banking',
+          icon: <BankIcon />,
           label: t({ en: 'Banking', fr: 'Banque', ar: 'البنوك' }),
           href: '#',
           isLocked: true,
         },
         {
           id: 'contacts',
+          icon: <PeopleIcon />,
           label: t({ en: 'Contacts', fr: 'Contacts', ar: 'جهات الاتصال' }),
           href: '#',
         },
@@ -64,11 +82,13 @@ function useNavigation(t: (s: Sample) => string): NavGroup[] {
       items: [
         {
           id: 'accounting',
+          icon: <BookIcon />,
           label: t({ en: 'Accounting', fr: 'Écritures', ar: 'المحاسبة' }),
           href: '#',
         },
         {
           id: 'reports',
+          icon: <ChartIcon />,
           label: t({ en: 'Reports', fr: 'Rapports', ar: 'التقارير' }),
           href: '#',
         },
@@ -100,11 +120,6 @@ function Frame(props: { menuOpen?: boolean }) {
               id: 'b1',
               name: 'Boutique du Port',
               initials: 'BP',
-              meta: t({
-                en: 'Douala branch',
-                fr: 'Agence de Douala',
-                ar: 'فرع دوالا',
-              }),
             },
             {
               id: 'b2',
@@ -116,6 +131,17 @@ function Frame(props: { menuOpen?: boolean }) {
           currentId="b1"
           onSwitch={() => undefined}
           onAdd={() => undefined}
+        />
+      }
+      topBarMiddle={
+        <BranchSwitcher
+          branches={[
+            { id: 'r1', name: 'Douala' },
+            { id: 'r2', name: 'Yaoundé' },
+          ]}
+          currentId={null}
+          allowAll
+          onSwitch={() => undefined}
         />
       }
       topBarEnd={
@@ -233,6 +259,55 @@ function DetailsSheet() {
   );
 }
 
+function ChooseBusiness() {
+  const t = useSample();
+  return (
+    <PlainLayout
+      title={t({
+        en: 'Choose a business',
+        fr: 'Choisissez une entreprise',
+        ar: 'اختر نشاطًا تجاريًا',
+      })}
+      description={t({
+        en: 'You work in 2 businesses. You can switch at any time from the top bar.',
+        fr: 'Vous travaillez dans 2 entreprises. Vous pouvez en changer à tout moment depuis la barre du haut.',
+        ar: 'تعمل في نشاطين تجاريين. يمكنك التبديل في أي وقت من الشريط العلوي.',
+      })}
+      topBarEnd={<Avatar initials="ZB" />}
+    >
+      <BusinessList
+        businesses={[
+          {
+            id: 'b1',
+            name: 'Boutique du Port',
+            initials: 'BP',
+            meta: t({ en: 'Cameroon', fr: 'Cameroun', ar: 'الكاميرون' }),
+            badge: {
+              label: t({ en: 'Owner', fr: 'Propriétaire', ar: 'المالك' }),
+              tone: 'brand',
+            },
+            href: '#',
+          },
+          {
+            id: 'b2',
+            name: 'Atelier Example',
+            initials: 'AX',
+            meta: t({
+              en: 'United Arab Emirates',
+              fr: 'Émirats arabes unis',
+              ar: 'الإمارات العربية المتحدة',
+            }),
+            badge: {
+              label: t({ en: 'Accountant', fr: 'Comptable', ar: 'محاسب' }),
+            },
+            href: '#',
+          },
+        ]}
+      />
+    </PlainLayout>
+  );
+}
+
 const meta = {
   title: 'Frame/App',
   component: Frame,
@@ -249,3 +324,7 @@ export const SyncChips: Story = {
 };
 export const ConfirmDialog: Story = { render: () => <VoidDialog /> };
 export const SideSheet: Story = { render: () => <DetailsSheet /> };
+export const BusinessChoice: Story = {
+  parameters: { bleed: true },
+  render: () => <ChooseBusiness />,
+};
