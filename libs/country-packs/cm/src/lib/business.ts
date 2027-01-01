@@ -137,6 +137,9 @@ export const CM_REGISTRATION_FIELDS: readonly FieldDef[] = [
       "Numéro d'identifiant unique (NIU)",
     ),
     required: true,
+    // Printed on every invoice: asked for before the first one, not to
+    // start (ADR 0139).
+    requiredFrom: 'first_invoice',
     kind: 'text',
     sensitive: true,
     validate: validateNiu,
@@ -157,6 +160,9 @@ export const CM_REGISTRATION_FIELDS: readonly FieldDef[] = [
     key: 'tax_regime',
     label: localizedText('Tax regime', "Régime d'imposition"),
     required: true,
+    // It decides whether invoices charge VAT: asked for before the first
+    // one (ADR 0139).
+    requiredFrom: 'first_invoice',
     kind: 'select',
     // Code Général des Impôts 2026, art. 93 ter. The regime follows from
     // turnover (art. 93 quater): the general synthetic tax below 50 million

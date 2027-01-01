@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import {
   CORE_AUTH_ROUTES,
+  CORE_BUSINESS_ROUTES,
   CORE_ME_ROUTES,
   CORE_ONBOARDING_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   booksSetUp,
   businessStarted,
+  businessView,
   myBusinesses,
   onboardingProgress,
   productsChosen,
+  registrationChecked,
   signedUp,
 } from '@hk/contracts/core-api';
 import { BILLING_STAFF_PERMISSIONS } from '@hk/core/billing/application';
@@ -16,6 +19,7 @@ import { AE_BOOK, CM_BOOK } from '@hk/core/billing/domain';
 import { giveFakePasskey } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import { ONBOARDING_ERRORS } from '@hk/core/onboarding/domain';
+import { TENANCY_ERRORS } from '@hk/core/tenancy/domain';
 import { postgresTestUrl } from '@hk/platform/testing';
 import request from 'supertest';
 import { lastCodeOf } from '../testing/step-up';
@@ -234,6 +238,80 @@ describeWithPostgres('setting a business up', () => {
         isOwner: true,
       }),
     ]);
+  });
+
+  it('starts in Cameroon without the NIU and tax regime, and says they are still to come (ADR 0139)', async () => {
+    const userId = await person();
+    const scope = await opened(userId, {
+      country: 'CM',
+      name: 'Bea Kiosk',
+      legalForm: 'sarl',
+    });
+    const seen = await send(
+      userId,
+      scope,
+      'get',
+      CORE_BUSINESS_ROUTES.business,
+    );
+    expect(seen.status).toBe(200);
+    expect(businessView.parse(seen.body)).toMatchObject({
+      registration: {},
+      registrationMissing: ['niu', 'tax_regime'],
+    });
+  });
+
+  describe('checking registration numbers (ADR 0139)', () => {
+    const check = async (userId: string, body: object) =>
+      http()
+        .post(CORE_ME_ROUTES.registrationCheck)
+        .set('Authorization', await personAuth(userId))
+        .send(body);
+
+    it('warns of a number another of the person’s businesses has, and never sends a number back', async () => {
+      const userId = await person();
+      const first = await opened(userId);
+      const answer = await check(userId, {
+        country: 'CM',
+        registration: { niu: NIU },
+      });
+      expect(answer.status).toBe(200);
+      expect(registrationChecked.parse(answer.body)).toEqual({
+        shared: [
+          {
+            field: 'niu',
+            businessId: first.businessId,
+            businessName: 'Bea Boutique',
+          },
+        ],
+      });
+      expect(JSON.stringify(answer.body)).not.toContain(NIU);
+
+      // Not against the business itself, when it is the one changing.
+      const itself = await check(userId, {
+        country: 'CM',
+        registration: { niu: NIU },
+        businessId: first.businessId,
+      });
+      expect(registrationChecked.parse(itself.body).shared).toEqual([]);
+    });
+
+    it('never compares another person’s businesses', async () => {
+      await opened(await person());
+      const answer = await check(await person(), {
+        country: 'CM',
+        registration: { niu: NIU },
+      });
+      expect(registrationChecked.parse(answer.body).shared).toEqual([]);
+    });
+
+    it('refuses a number the country refuses, as saving it would', async () => {
+      const answer = await check(await person(), {
+        country: 'CM',
+        registration: { niu: 'nonsense' },
+      });
+      expect(answer.status).toBe(422);
+      expect(answer.body.code).toBe(TENANCY_ERRORS.REGISTRATION_INVALID);
+    });
   });
 
   it('makes one business for a key, and needs one', async () => {

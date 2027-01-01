@@ -155,7 +155,48 @@ describe('businesses', () => {
       expect(useCase.offline).toBe(false);
       expect(useCase.name).toMatch(/^core\.tenancy\.[a-z_]+$/);
     }
-    expect(Object.keys(BUSINESS_USE_CASES)).toHaveLength(6);
+    expect(Object.keys(BUSINESS_USE_CASES)).toHaveLength(7);
+  });
+
+  describe('finding registration numbers another business has (ADR 0139)', () => {
+    const others = [
+      {
+        businessId: 'b-1',
+        name: 'Ada Shop',
+        registration: { tax_id: '123456', regime: 'small' },
+      },
+    ];
+
+    it('compares the numbers in the form they are saved in', () => {
+      expect(
+        service.findSharedRegistration({
+          country: VALID.country,
+          registration: { tax_id: ' 123-456 ' },
+          others,
+        }),
+      ).toEqual([
+        { field: 'tax_id', businessId: 'b-1', businessName: 'Ada Shop' },
+      ]);
+    });
+
+    it('requires nothing, but refuses a number the country refuses', () => {
+      expect(
+        service.findSharedRegistration({
+          country: VALID.country,
+          registration: {},
+          others,
+        }),
+      ).toEqual([]);
+      expect(() =>
+        service.findSharedRegistration({
+          country: VALID.country,
+          registration: { tax_id: '12345' },
+          others,
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: TENANCY_ERRORS.REGISTRATION_INVALID }),
+      );
+    });
   });
 
   describe('creating a business', () => {

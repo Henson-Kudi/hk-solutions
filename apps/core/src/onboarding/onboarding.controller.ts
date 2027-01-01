@@ -2,6 +2,7 @@ import {
   CORE_ME_ROUTES,
   CORE_ONBOARDING_ROUTES,
   chooseProductsRequest,
+  registrationCheckRequest,
   setUpBooksRequest,
   startBusinessRequest,
   type BooksSetUp,
@@ -9,6 +10,8 @@ import {
   type ChooseProductsRequest,
   type OnboardingProgress,
   type ProductsChosen,
+  type RegistrationCheckRequest,
+  type RegistrationChecked,
   type SetUpBooksRequest,
   type StartBusinessRequest,
 } from '@hk/contracts/core-api';
@@ -19,7 +22,11 @@ import {
   type PersonPrincipal,
   type UserPrincipal,
 } from '@hk/platform/internal-auth';
-import { Idempotent, ZodValidationPipe } from '@hk/platform/nest';
+import {
+  Idempotent,
+  IdempotencyExempt,
+  ZodValidationPipe,
+} from '@hk/platform/nest';
 import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
 import { CORE } from '../app/tokens';
 import { inBusiness } from '../business/in-business';
@@ -62,6 +69,32 @@ export class OnboardingController {
       mainBranchId: made.mainBranch.id,
       progress: made.progress,
     };
+  }
+
+  /**
+   * Which of the numbers given another of the person's own businesses
+   * already has (ADR 0139). A person token: it is asked before the first
+   * business exists, and when one changes its numbers. The answer names
+   * the field and the business, never a number.
+   */
+  @Post(CORE_ME_ROUTES.registrationCheck)
+  @HttpCode(200)
+  @RequirePerson()
+  @IdempotencyExempt('a question: it changes nothing')
+  async checkRegistration(
+    @CurrentPrincipal() person: PersonPrincipal,
+    @Body(new ZodValidationPipe(registrationCheckRequest))
+    input: RegistrationCheckRequest,
+  ): Promise<RegistrationChecked> {
+    const shared = await this.core.onboarding.checkRegistration({
+      userId: person.userId,
+      country: input.country,
+      registration: input.registration,
+      ...(input.businessId === undefined
+        ? {}
+        : { businessId: input.businessId }),
+    });
+    return { shared };
   }
 
   @Get(CORE_ONBOARDING_ROUTES.progress)

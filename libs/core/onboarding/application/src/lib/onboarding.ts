@@ -19,6 +19,8 @@ import {
   TENANCY_ERRORS,
   type Branch,
   type Business,
+  type RegisteredBusiness,
+  type SharedRegistrationNumber,
   type Tenant,
 } from '@hk/core/tenancy/domain';
 import {
@@ -46,6 +48,10 @@ export const ONBOARDING_USE_CASES = {
   getProgress: { name: 'core.onboarding.get_progress', offline: false },
   listMyBusinesses: {
     name: 'core.onboarding.list_my_businesses',
+    offline: false,
+  },
+  checkRegistration: {
+    name: 'core.onboarding.check_registration',
     offline: false,
   },
 } as const;
@@ -101,7 +107,10 @@ export interface OnboardingOptions {
   access: MemberAccess;
   businesses: Pick<
     BusinessesService,
-    'createBusiness' | 'openBusiness' | 'completeSetupStep'
+    | 'createBusiness'
+    | 'openBusiness'
+    | 'completeSetupStep'
+    | 'findSharedRegistration'
   >;
   chart: Pick<
     ChartOfAccountsService,
@@ -196,6 +205,20 @@ export interface OnboardingService {
    * is left out.
    */
   listMyBusinesses(input: { userId: string }): Promise<MyBusiness[]>;
+  /**
+   * Which of the registration numbers given another business the person
+   * owns, in the same country, already has (ADR 0139): to warn before they
+   * are saved, as a second shop is most often a branch. Never a refusal,
+   * and businesses of others are never compared. `businessId` is the one
+   * being changed, left out of the comparison. A number the country
+   * refuses is refused, as it would be when saved.
+   */
+  checkRegistration(input: {
+    userId: string;
+    country: string;
+    registration: unknown;
+    businessId?: string;
+  }): Promise<SharedRegistrationNumber[]>;
 }
 
 const securityFirst = (): DomainError =>
@@ -389,6 +412,52 @@ export const createOnboarding = (
           a.name.localeCompare(b.name) ||
           a.businessId.localeCompare(b.businessId),
       );
+    },
+
+    checkRegistration: async ({
+      userId,
+      country,
+      registration,
+      businessId,
+    }) => {
+      const others: RegisteredBusiness[] = [];
+      for (const listed of await access.listBusinesses({ userId })) {
+        if (listed.businessId === businessId) continue;
+        try {
+          const allowed = await access.authorize({
+            userId,
+            businessId: listed.businessId,
+          });
+          // Only the person's own: a business they work in is someone else's.
+          if (!allowed.isOwner) continue;
+          const business = await businesses.openBusiness({
+            scope: {
+              tenantId: allowed.tenantId,
+              businessId: listed.businessId,
+            },
+            actor: {
+              userId,
+              isOwner: true,
+              permissions: allowed.permissions,
+              branchIds: allowed.branchIds,
+            },
+          });
+          if (business.country !== country) continue;
+          others.push({
+            businessId: business.id,
+            name: business.name,
+            registration: business.registration,
+          });
+        } catch (error) {
+          if (isDomainError(error) && NOT_LISTED.has(error.code)) continue;
+          throw error;
+        }
+      }
+      return businesses.findSharedRegistration({
+        country,
+        registration,
+        others,
+      });
     },
   };
 };

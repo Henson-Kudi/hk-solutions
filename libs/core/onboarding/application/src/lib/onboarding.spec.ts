@@ -723,3 +723,87 @@ describe("a person's businesses", () => {
     ).rejects.toThrow('database unreachable');
   });
 });
+
+describe('checking registration numbers (ADR 0139)', () => {
+  const person = id(0xa2);
+  const scopeOf = (n: number): BusinessScope => ({
+    tenantId: id(0xf100 + n),
+    businessId: id(0xb100 + n),
+  });
+  const rows = [
+    { n: 1, name: 'Ada Boutique', country: 'CM', isOwner: true },
+    { n: 2, name: 'Ada Workshop', country: 'CM', isOwner: true },
+    { n: 3, name: 'Their Hardware', country: 'CM', isOwner: false },
+    { n: 4, name: 'Ada Trading', country: 'AE', isOwner: true },
+  ];
+
+  const checker = () => {
+    const compared: { country: string; names: string[] }[] = [];
+    const onboarding = createOnboarding({
+      access: {
+        listBusinesses: async () => rows.map(({ n }) => scopeOf(n)),
+        authorize: async ({ businessId }: { businessId: string }) => {
+          const row = rows.find(
+            ({ n }) => scopeOf(n).businessId === businessId,
+          );
+          if (!row) throw new Error('unknown business');
+          return {
+            ...scopeOf(row.n),
+            isOwner: row.isOwner,
+            roleKey: row.isOwner ? 'owner' : 'manager',
+            permissions: [],
+            branchIds: null,
+          };
+        },
+      },
+      businesses: {
+        openBusiness: async ({ scope }: { scope: BusinessScope }) => {
+          const row = rows.find(
+            ({ n }) => scopeOf(n).businessId === scope.businessId,
+          );
+          if (!row) throw new Error('unknown business');
+          return {
+            id: scope.businessId,
+            name: row.name,
+            country: row.country,
+            registration: { niu: `M0000000000${String(row.n)}A` },
+          } as unknown as Business;
+        },
+        findSharedRegistration: ({
+          country,
+          others,
+        }: {
+          country: string;
+          others: readonly { name: string }[];
+        }) => {
+          compared.push({ country, names: others.map(({ name }) => name) });
+          return [];
+        },
+      },
+    } as unknown as OnboardingOptions);
+    return { onboarding, compared };
+  };
+
+  it('compares only the businesses the person owns, in the same country', async () => {
+    const { onboarding, compared } = checker();
+    await onboarding.checkRegistration({
+      userId: person,
+      country: 'CM',
+      registration: { niu: 'M000000000001A' },
+    });
+    expect(compared).toEqual([
+      { country: 'CM', names: ['Ada Boutique', 'Ada Workshop'] },
+    ]);
+  });
+
+  it('leaves out the business being changed', async () => {
+    const { onboarding, compared } = checker();
+    await onboarding.checkRegistration({
+      userId: person,
+      country: 'CM',
+      registration: {},
+      businessId: scopeOf(1).businessId,
+    });
+    expect(compared).toEqual([{ country: 'CM', names: ['Ada Workshop'] }]);
+  });
+});

@@ -42,10 +42,15 @@ export class BusinessController {
   /** Every member may see it, so it names no permission. */
   @Get(CORE_BUSINESS_ROUTES.business)
   async view(@CurrentPrincipal() user: UserPrincipal): Promise<BusinessView> {
-    const { business, hiddenFields } = await this.core.businesses.viewBusiness(
-      await inBusiness(this.core, user),
-    );
-    return businessView.parse({ ...business, hiddenFields });
+    const { business, hiddenFields, registrationMissing } =
+      await this.core.businesses.viewBusiness(
+        await inBusiness(this.core, user),
+      );
+    return businessView.parse({
+      ...business,
+      hiddenFields,
+      registrationMissing,
+    });
   }
 
   /**

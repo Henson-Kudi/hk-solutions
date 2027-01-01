@@ -217,6 +217,7 @@ describeWithPostgres('a business', () => {
       status: 'SETUP',
       registration: { niu: NIU, tax_regime: 'real' },
       hiddenFields: [],
+      registrationMissing: [],
     });
     await open();
     const seen = await view(cashier);
@@ -224,6 +225,8 @@ describeWithPostgres('a business', () => {
       name: 'Ada Boutique',
       registration: { tax_regime: 'real' },
       hiddenFields: ['niu'],
+      // It has its NIU, though this member is not shown it.
+      registrationMissing: [],
     });
     expect(JSON.stringify(seen)).not.toContain(NIU);
   });

@@ -113,6 +113,11 @@ describe('registration fields', () => {
     ]);
   });
 
+  it('lets a business start without its NIU and tax regime, asked for before the first invoice (ADR 0139)', () => {
+    expect(field('niu').requiredFrom).toBe('first_invoice');
+    expect(field('tax_regime').requiredFrom).toBe('first_invoice');
+  });
+
   it('marks the ID numbers as sensitive, and validates them', () => {
     expect(field('niu').sensitive).toBe(true);
     expect(field('rccm').sensitive).toBe(true);

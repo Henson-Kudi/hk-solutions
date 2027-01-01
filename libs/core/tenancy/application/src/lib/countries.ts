@@ -68,6 +68,7 @@ export const countryRequirements = (
       key: field.key,
       label: field.label,
       required: field.required,
+      requiredFrom: field.requiredFrom ?? 'start',
       kind: field.kind,
       options: (field.options ?? []).map(({ key, label }) => ({ key, label })),
       sensitive: field.sensitive ?? false,

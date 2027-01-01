@@ -152,7 +152,8 @@ const invalidRegistration = (
 
 /**
  * Checks the registration details against what the country asks for, and
- * returns them in canonical form. Every required field must be there, every
+ * returns them in canonical form. Every field required to start must be
+ * there (one required before the first invoice may wait, ADR 0139), every
  * value must pass the pack's own check, and nothing the pack does not ask
  * for is kept.
  */
@@ -178,7 +179,7 @@ export const parseRegistration = (
       if (raw !== undefined && raw !== null && typeof raw !== 'string') {
         return err(invalidRegistration(field.key, 'invalid'));
       }
-      if (field.required)
+      if (field.required && (field.requiredFrom ?? 'start') === 'start')
         return err(invalidRegistration(field.key, 'required'));
       continue;
     }
@@ -202,6 +203,66 @@ export const parseRegistration = (
     }
   }
   return ok(registration);
+};
+
+/**
+ * The required fields a business does not have yet, by key: those it could
+ * start without, asked for before its first invoice (ADR 0139), and any
+ * the country added since.
+ */
+export const missingRegistration = (
+  registration: Readonly<Record<string, string>>,
+  fields: readonly FieldDef[],
+): string[] =>
+  fields
+    .filter((field) => field.required && !registration[field.key])
+    .map((field) => field.key);
+
+/** A business of the same person's, as sharedRegistrationNumbers compares it. */
+export interface RegisteredBusiness {
+  readonly businessId: string;
+  readonly name: string;
+  readonly registration: Readonly<Record<string, string>>;
+}
+
+/** An ID number another of the person's businesses already has. */
+export interface SharedRegistrationNumber {
+  /** The field's key: "niu". Never its value. */
+  readonly field: string;
+  readonly businessId: string;
+  readonly businessName: string;
+}
+
+/**
+ * Which ID numbers (the pack's sensitive text fields) another of the same
+ * person's businesses already has. Numbers are never unique across
+ * merchants; within one person's own businesses a repeat is most often a
+ * second shop that should be a branch, so the person is warned, never
+ * refused (decided 2026-12-02, ADR 0139). Both sides in canonical form.
+ */
+export const sharedRegistrationNumbers = (
+  registration: Readonly<Record<string, string>>,
+  others: readonly RegisteredBusiness[],
+  fields: readonly FieldDef[],
+): SharedRegistrationNumber[] => {
+  const numbers = fields.filter(
+    (field) => field.kind === 'text' && field.sensitive === true,
+  );
+  const shared: SharedRegistrationNumber[] = [];
+  for (const field of numbers) {
+    const value = registration[field.key];
+    if (!value) continue;
+    for (const other of others) {
+      if (other.registration[field.key] === value) {
+        shared.push({
+          field: field.key,
+          businessId: other.businessId,
+          businessName: other.name,
+        });
+      }
+    }
+  }
+  return shared;
 };
 
 /** What a person fills in to describe a business. Everything is from outside. */
