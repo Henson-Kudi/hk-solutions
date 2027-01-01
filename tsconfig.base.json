@@ -48,6 +48,7 @@
       ],
       "@hk/client/auth": ["./libs/client/auth/src/index.ts"],
       "@hk/client/design-system": ["./libs/client/design-system/src/index.ts"],
+      "@hk/client/data-client": ["./libs/client/data-client/src/index.ts"],
       "@hk/client/forms": ["./libs/client/forms/src/index.ts"],
       "@hk/client/i18n": ["./libs/client/i18n/src/index.ts"],
       "@hk/contracts/core-api": ["./libs/contracts/core-api/src/index.ts"],

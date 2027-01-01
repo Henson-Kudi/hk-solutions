@@ -1,23 +1,14 @@
-import type { ProblemBody } from '@hk/client/forms';
+import { ApiProblem } from '@hk/client/data-client';
 
 /**
- * Core or the gateway refused: the problem body it answered with. A form
- * reads it with problemOf (ADR 0130).
+ * Core or the gateway refused, or no answer came: the data client's errors,
+ * under the names the screens and the session store have used since
+ * ADR 0132. A form reads a refusal with problemOf (ADR 0130).
  */
-export class AuthProblem extends Error {
-  constructor(readonly problem: ProblemBody) {
-    super(problem.code);
-    this.name = 'AuthProblem';
-  }
-}
-
-/** No answer came: the network, or the gateway, is down. */
-export class AuthUnreachable extends Error {
-  constructor() {
-    super('The sign-in service could not be reached');
-    this.name = 'AuthUnreachable';
-  }
-}
+export {
+  ApiProblem as AuthProblem,
+  ApiUnreachable as AuthUnreachable,
+} from '@hk/client/data-client';
 
 /**
  * Whether a refusal of a refresh means the session is over: the cookie is
@@ -26,7 +17,7 @@ export class AuthUnreachable extends Error {
  */
 export function endsSession(thrown: unknown): boolean {
   return (
-    thrown instanceof AuthProblem &&
+    thrown instanceof ApiProblem &&
     (thrown.problem.status === 401 || thrown.problem.status === 403)
   );
 }

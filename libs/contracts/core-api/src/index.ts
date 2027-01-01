@@ -2,6 +2,7 @@ export * from './lib/accounts';
 export * from './lib/admin-gateway';
 export * from './lib/billing';
 export * from './lib/business';
+export * from './lib/client-headers';
 export * from './lib/gateway';
 export * from './lib/identity';
 export * from './lib/password-rules';
