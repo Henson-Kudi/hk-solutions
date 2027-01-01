@@ -77,6 +77,19 @@ export {
   type ToastTone,
 } from './components/toast';
 export { TextField, type TextFieldProps } from './components/text-field';
+export {
+  CodeField,
+  codeDigits,
+  type CodeFieldProps,
+} from './components/code-field';
+export { Divider } from './components/divider';
+export {
+  Destination,
+  TextLink,
+  type TextLinkProps,
+} from './components/text-link';
+export { AuthLayout, type AuthLayoutProps } from './components/auth-layout';
+export { BackIcon, PasskeyIcon } from './components/icons';
 export { DESIGN_SYSTEM_MESSAGES } from './messages';
 // Opens a Dialog or Sheet from the button inside it, with no state to keep.
 export { DialogTrigger } from 'react-aria-components';

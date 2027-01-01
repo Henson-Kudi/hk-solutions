@@ -13,8 +13,13 @@ HK's reusable components and design tokens (ADR 0129), from the design canvas.
   search), `SegmentedControl`, `Banner`, `Badge`, `Amount`, `PageHeader`, `Card`, `KpiGrid` with
   `KpiTile`, `Tabs`, `DataTable`; the frame: `AppShell`, `SideNav`, `BusinessSwitcher`,
   `SyncStatus`, `Avatar`, `ActionMenu`, `Dialog` and `Sheet`; and toasts through `useToast()`
-  (success and info close after 6 seconds, warnings and errors stay until closed). A screen
-  composes them; a need they do not meet becomes a variant here, reviewed here.
+  (success and info close after 6 seconds, warnings and errors stay until closed). For signing
+  up and in: `AuthLayout` (the navy panel beside the form, the form alone on a narrow screen),
+  `CodeField` (one text box drawn as a box per digit, so paste and "fill from SMS" work),
+  `Divider`, `TextLink`, `Destination` (where a code went, left to right) and `PasskeyIcon`. A
+  screen composes them; a need they do not meet becomes a variant here, reviewed here.
+- A phone number, an email or a code takes `dir="ltr"` on its `TextField`: it reads left to right
+  in every language.
 - Classes can only name tokens: Tailwind's own palette and sizes are removed. Use logical
   utilities (`ms-*`, `pe-*`, `start-*`) so screens mirror in Arabic.
 - Fields take a ref to their input (`inputRef`, or `triggerRef` on `Select`) and an `onBlur`, so

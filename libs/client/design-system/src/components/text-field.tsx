@@ -21,6 +21,11 @@ export interface TextFieldProps extends Omit<
   readonly align?: 'start' | 'end';
   /** The text box itself, for a form that moves focus to a wrong field. */
   readonly inputRef?: Ref<HTMLInputElement>;
+  /**
+   * "ltr" for a phone number, an email or a code: they read left to right
+   * in every language, or "+237 6…" shows as "…6 237+" in Arabic.
+   */
+  readonly dir?: 'ltr';
 }
 
 /** A labelled text box. The label, hint and error are read with it. */
@@ -31,6 +36,7 @@ export function TextField({
   placeholder,
   align = 'start',
   inputRef,
+  dir,
   ...props
 }: TextFieldProps) {
   return (
@@ -42,6 +48,7 @@ export function TextField({
       <FieldLabel isRequired={props.isRequired}>{label}</FieldLabel>
       <Input
         ref={inputRef}
+        dir={dir}
         placeholder={placeholder}
         className={cx(INPUT_CLASS, align === 'end' && 'text-end tabular-nums')}
       />

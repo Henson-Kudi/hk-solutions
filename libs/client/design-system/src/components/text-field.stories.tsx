@@ -38,6 +38,7 @@ function Fields() {
           ar: 'رقم الهاتف',
         })}
         defaultValue="600000001"
+        dir="ltr"
         error={t({
           en: 'Add the country code, as +237.',
           fr: 'Ajoutez l’indicatif du pays, comme +237.',
