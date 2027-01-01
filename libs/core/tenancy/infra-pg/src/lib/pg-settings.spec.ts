@@ -56,7 +56,11 @@ import {
   PgTenantRepository,
   createPgTenancyUnitOfWork,
 } from './pg-tenancy';
-import { tenancyTables, type TenancyTables } from './schema';
+import {
+  TENANCY_GLOBAL_TABLES,
+  tenancyTables,
+  type TenancyTables,
+} from './schema';
 
 // Every name, number and id in this file is invented. The setting is made
 // up for the tests.
@@ -203,7 +207,10 @@ describeWithPostgres('settings on PostgreSQL', () => {
         findTenantCatalogViolations(requireSystemTransaction(), schema.name, {
           // The accounts table is tenancy's one global table; the audit
           // store's list of chains is global on purpose (ADR 0075).
-          exempt: [`${schema.name}.tenants`, `${schema.name}.audit_chains`],
+          exempt: [
+            ...TENANCY_GLOBAL_TABLES.map((name) => `${schema.name}.${name}`),
+            `${schema.name}.audit_chains`,
+          ],
         }),
       );
       expect(inDatabase).toEqual([]);

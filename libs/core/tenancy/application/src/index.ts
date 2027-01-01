@@ -9,5 +9,7 @@ export * from './lib/legal-change';
 export * from './lib/location-conformance';
 export * from './lib/locations';
 export * from './lib/ports';
+export * from './lib/registration-index-conformance';
+export * from './lib/registration-review';
 export * from './lib/settings';
 export * from './lib/settings-conformance';

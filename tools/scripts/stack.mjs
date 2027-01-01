@@ -110,6 +110,10 @@ const totpKeyLine = () =>
 const fingerprintKeyLine = () =>
   `HK_REQUEST_FINGERPRINT_KEY=${literal(randomBytes(32).toString('base64'))}`;
 
+/** The key of the registration index's fingerprints (ADR 0141): core's alone. */
+const registrationIndexKeyLine = () =>
+  `HK_CORE_REGISTRATION_INDEX_KEY=${literal(randomBytes(32).toString('base64'))}`;
+
 /** A P-256 key pair as JWKs, for a gateway to sign with and core to trust. */
 const signingPair = (name) => {
   const { privateKey, publicKey } = generateKeyPairSync('ec', {
@@ -170,6 +174,11 @@ const LATER_SECRETS = [
     name: 'HK_REQUEST_FINGERPRINT_KEY',
     what: 'the request fingerprint key',
     line: fingerprintKeyLine,
+  },
+  {
+    name: 'HK_CORE_REGISTRATION_INDEX_KEY',
+    what: 'the registration index key',
+    line: registrationIndexKeyLine,
   },
 ];
 

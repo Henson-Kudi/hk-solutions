@@ -2,6 +2,7 @@ import {
   TENANCY_ERRORS,
   type Branch,
   type Business,
+  type RegistrationNumber,
   type SettingLayer,
   type Tenant,
   type Warehouse,
@@ -12,7 +13,9 @@ import type {
   BusinessAccess,
   BusinessRepository,
   BusinessScope,
+  RegistrationIndex,
   SettingsRepository,
+  SharedRegistration,
   TenancyAudit,
   TenancyAuditEvent,
   TenancyUnitOfWork,
@@ -54,6 +57,11 @@ interface State {
   branches: Record<string, Branch[]>;
   warehouses: Record<string, Warehouse[]>;
   settings: Record<string, Record<string, SettingLayer>>;
+  /** By business: its country and ID numbers, as the index mirrors them. */
+  registrations: Record<
+    string,
+    { scope: BusinessScope; country: string; numbers: RegistrationNumber[] }
+  >;
 }
 
 export interface InMemoryTenancyStore {
@@ -62,6 +70,7 @@ export interface InMemoryTenancyStore {
   branches: BranchRepository;
   warehouses: WarehouseRepository;
   settings: SettingsRepository;
+  registrationIndex: RegistrationIndex;
   unitOfWork: TenancyUnitOfWork;
 }
 
@@ -72,6 +81,7 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     branches: {},
     warehouses: {},
     settings: {},
+    registrations: {},
   };
   /** Where the running code is: a business, outside any, or nowhere. */
   let place:
@@ -298,6 +308,53 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     },
   };
 
+  const registrationIndex: RegistrationIndex = {
+    replace: async ({ country, numbers }) => {
+      const scope = inTenant('registrationIndex.replace');
+      state.registrations[keyOf(scope)] = {
+        scope: { ...scope },
+        country,
+        numbers: copy([...numbers]),
+      };
+    },
+    shared: async () => {
+      inSystem('registrationIndex.shared');
+      const groups = new Map<string, SharedRegistration>();
+      for (const { scope, country, numbers } of Object.values(
+        state.registrations,
+      )) {
+        for (const { field, value } of numbers) {
+          const key = JSON.stringify([country, field, value]);
+          const group = groups.get(key) ?? { country, field, businesses: [] };
+          group.businesses.push({ ...scope });
+          groups.set(key, group);
+        }
+      }
+      const order = (a: BusinessScope, b: BusinessScope): number =>
+        a.tenantId === b.tenantId
+          ? a.businessId.localeCompare(b.businessId)
+          : a.tenantId.localeCompare(b.tenantId);
+      return [...groups.values()]
+        .filter(
+          (group) =>
+            new Set(group.businesses.map((item) => item.tenantId)).size > 1,
+        )
+        .map((group) => ({
+          ...group,
+          businesses: [...group.businesses].sort(order),
+        }))
+        .sort(
+          (a, b) =>
+            a.country.localeCompare(b.country) ||
+            a.field.localeCompare(b.field) ||
+            order(
+              a.businesses[0] as BusinessScope,
+              b.businesses[0] as BusinessScope,
+            ),
+        );
+    },
+  };
+
   const run = async <T>(
     next: NonNullable<typeof place>,
     action: () => Promise<T>,
@@ -336,6 +393,7 @@ export const createInMemoryTenancyStore = (): InMemoryTenancyStore => {
     branches,
     warehouses,
     settings,
+    registrationIndex,
     unitOfWork: {
       tenant: (scope, action) => run({ kind: 'tenant', scope }, action),
       system: (action) => run({ kind: 'system' }, action),

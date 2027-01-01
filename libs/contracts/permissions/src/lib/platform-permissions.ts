@@ -23,6 +23,11 @@ export const PLATFORM_PERMISSIONS = [
   'platform:billing.price_books',
   /** Set HK's own VAT standing in each country (ADR 0120). */
   'platform:tax.manage',
+  /**
+   * See which businesses of different accounts hold the same ID number,
+   * for fraud review (ADR 0141). Never the number itself.
+   */
+  'platform:registrations.review',
 ] as const;
 
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];

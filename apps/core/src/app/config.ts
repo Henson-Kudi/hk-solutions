@@ -5,6 +5,7 @@ import {
   type Environment,
 } from '@hk/platform/config';
 import { parseSecretBoxKeys } from '@hk/core/identity/infra-totp';
+import { REGISTRATION_INDEX_KEY_MIN_BYTES } from '@hk/core/tenancy/infra-pg';
 import { FINGERPRINT_KEY_MIN_BYTES } from '@hk/platform/idempotency';
 import type { PublicJwk } from '@hk/platform/internal-auth';
 import { z } from 'zod';
@@ -133,6 +134,13 @@ const schema = z
      * so does every service that runs a step-up action.
      */
     REQUEST_FINGERPRINT_KEY: base64Secret(FINGERPRINT_KEY_MIN_BYTES),
+    /**
+     * Keys the fingerprints of the registration index (ADR 0141): what HK's
+     * staff compare to find an ID number held in several accounts, never
+     * the number. At least 32 bytes, as base64. Every copy of core needs the
+     * same one; after a change, run the backfill command again.
+     */
+    REGISTRATION_INDEX_KEY: base64Secret(REGISTRATION_INDEX_KEY_MIN_BYTES),
     /**
      * HK's own billing settings, in whole days. They have no default: what a
      * customer is charged and when is decided, not assumed.

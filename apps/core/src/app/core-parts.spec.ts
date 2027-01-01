@@ -39,6 +39,7 @@ describe('what a deployment decides, handed to the parts', () => {
     IDENTITY_STEP_UP_SIGNING_KEY: JSON.stringify(stepUpKey),
     IDENTITY_TOTP_KEY: `totp-2:${totpKey.toString('base64')},totp-1:${oldTotpKey.toString('base64')}`,
     REQUEST_FINGERPRINT_KEY: fingerprintKey.toString('base64'),
+    REGISTRATION_INDEX_KEY: randomBytes(32).toString('base64'),
     BILLING_PRICE_MOVE_NOTICE_DAYS: '31',
     BILLING_RENEWAL_LEAD_DAYS: '8',
     BILLING_CHARGE_VALID_DAYS: '5',

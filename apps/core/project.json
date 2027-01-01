@@ -10,7 +10,10 @@
       "outputs": ["{options.outputPath}"],
       "options": {
         "main": "apps/core/src/main.ts",
-        "additionalEntryPoints": ["apps/core/src/start-platform.ts"],
+        "additionalEntryPoints": [
+          "apps/core/src/start-platform.ts",
+          "apps/core/src/index-registrations.ts"
+        ],
         "outputPath": "dist/apps/core",
         "tsConfig": "apps/core/tsconfig.app.json",
         "platform": "node",

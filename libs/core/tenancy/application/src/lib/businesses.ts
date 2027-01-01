@@ -9,6 +9,7 @@ import {
   parseLocationName,
   parseRegistration,
   parseTenancyName,
+  registrationNumbers,
   sharedRegistrationNumbers,
   withSetupStepDone,
   type Branch,
@@ -33,6 +34,7 @@ import type {
   BusinessPacks,
   BusinessRepository,
   BusinessScope,
+  RegistrationIndex,
   TenancyAudit,
   TenancyUnitOfWork,
   TenantRepository,
@@ -72,6 +74,12 @@ export interface BusinessesOptions {
   access: BusinessAccess;
   /** Optional: where changes are recorded. */
   audit?: TenancyAudit;
+  /**
+   * Where the ID numbers are mirrored for HK's staff (ADR 0141). Optional
+   * here, as tests of other things leave it out; the server's assembly
+   * always gives it, and a test there says so.
+   */
+  registrationIndex?: RegistrationIndex;
   clock: Clock;
   /** Makes ids. A UUID v7 generator in production. */
   newId: () => string;
@@ -191,6 +199,7 @@ export const createBusinesses = (
     packs,
     access,
     audit,
+    registrationIndex,
     clock,
     newId,
   } = options;
@@ -291,6 +300,13 @@ export const createBusinesses = (
         await tenants.create(tenant);
       }
       await businesses.create(business);
+      await registrationIndex?.replace({
+        country: business.country,
+        numbers: registrationNumbers(
+          business.registration,
+          pack.value.business.registrationFields,
+        ),
+      });
       await branches.create(mainBranch);
       await access.provisionBusiness({ scope, ownerUserId: input.userId });
       await audit?.record(scope, {
@@ -385,6 +401,15 @@ export const createBusinesses = (
       if (fields.length === 0) return business;
 
       const updated = await businesses.update({ ...business, ...next.value });
+      if (fields.includes('registration')) {
+        await registrationIndex?.replace({
+          country: updated.country,
+          numbers: registrationNumbers(
+            updated.registration,
+            pack.value.business.registrationFields,
+          ),
+        });
+      }
       await audit?.record(scope, {
         actorUserId: actor.userId,
         action: 'update',

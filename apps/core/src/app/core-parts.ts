@@ -66,6 +66,8 @@ export interface CoreSettings {
   /** The migrations this release was built with. */
   migrations: readonly Migration[];
   otpSecret: Uint8Array;
+  /** The key of the registration index's fingerprints (ADR 0141). */
+  registrationIndexKey: Uint8Array;
   appName: string;
   /** The address an invited person opens, around the invite's token (ADR 0084). */
   inviteLink: (token: string) => string;
@@ -134,6 +136,7 @@ export const settingsFrom = (
   schema: CORE_SCHEMA,
   migrations,
   otpSecret: secretBytes(config.IDENTITY_OTP_SECRET),
+  registrationIndexKey: secretBytes(config.REGISTRATION_INDEX_KEY),
   appName: config.APP_NAME,
   // After "#": a browser never sends it to a server, so the token stays out
   // of web servers' logs and of the Referer header.
@@ -240,6 +243,7 @@ export const createCoreParts = (
     tables,
     // Every country this build knows.
     packs: createPackRegistry([cmPack, aePack]),
+    registrationIndexKey: settings.registrationIndexKey,
     clock: systemClock,
     newId: createUuidV7Generator(),
     identity: {

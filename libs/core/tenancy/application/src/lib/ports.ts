@@ -2,6 +2,7 @@ import type {
   Branch,
   Business,
   BusinessPack,
+  RegistrationNumber,
   SettingLayer,
   Tenant,
   Warehouse,
@@ -190,4 +191,40 @@ export interface TenancyAuditEvent {
  */
 export interface TenancyAudit {
   record(scope: BusinessScope, event: TenancyAuditEvent): Promise<void>;
+}
+
+/** An ID number found in businesses of more than one account (ADR 0141). */
+export interface SharedRegistration {
+  /** The pack's country: the same field in two countries is never compared. */
+  country: string;
+  /** The field's key: "niu". Never its value. */
+  field: string;
+  /** Every business that holds it, of two accounts or more. */
+  businesses: BusinessScope[];
+}
+
+/**
+ * Which businesses hold the same ID number, across every account, for HK's
+ * staff to review (ADR 0141). Row-level security hides each business's
+ * registration from the others, so the numbers are mirrored here: as keyed
+ * fingerprints, never as numbers, with the least that finds them again.
+ *
+ * `replace` is called inside TenancyUnitOfWork.tenant, in the same unit as
+ * the business it mirrors, so the two cannot disagree; it writes only that
+ * business's lines. `shared` is called inside TenancyUnitOfWork.system.
+ *
+ * Every implementation passes registrationIndexConformance.
+ */
+export interface RegistrationIndex {
+  /** Sets the current business's ID numbers, in place of those it had. */
+  replace(input: {
+    country: string;
+    numbers: readonly RegistrationNumber[];
+  }): Promise<void>;
+  /**
+   * The numbers held by businesses of two accounts or more. A number
+   * repeated only within one account is the owner's own warning (ADR 0139),
+   * not this. Ordered by country, field, then account and business.
+   */
+  shared(): Promise<SharedRegistration[]>;
 }

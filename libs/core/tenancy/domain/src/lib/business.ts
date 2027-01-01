@@ -245,17 +245,12 @@ export const sharedRegistrationNumbers = (
   others: readonly RegisteredBusiness[],
   fields: readonly FieldDef[],
 ): SharedRegistrationNumber[] => {
-  const numbers = fields.filter(
-    (field) => field.kind === 'text' && field.sensitive === true,
-  );
   const shared: SharedRegistrationNumber[] = [];
-  for (const field of numbers) {
-    const value = registration[field.key];
-    if (!value) continue;
+  for (const { field, value } of registrationNumbers(registration, fields)) {
     for (const other of others) {
-      if (other.registration[field.key] === value) {
+      if (other.registration[field] === value) {
         shared.push({
-          field: field.key,
+          field,
           businessId: other.businessId,
           businessName: other.name,
         });
@@ -264,6 +259,28 @@ export const sharedRegistrationNumbers = (
   }
   return shared;
 };
+
+/** One ID number of a business: the field's key and its canonical value. */
+export interface RegistrationNumber {
+  readonly field: string;
+  readonly value: string;
+}
+
+/**
+ * The ID numbers a registration holds: the values of the pack's sensitive
+ * text fields (NIU, RCCM, TRN), in the pack's order, leaving out the empty
+ * ones. What is compared for a number used twice (ADR 0139, ADR 0141).
+ */
+export const registrationNumbers = (
+  registration: Readonly<Record<string, string>>,
+  fields: readonly FieldDef[],
+): RegistrationNumber[] =>
+  fields
+    .filter((field) => field.kind === 'text' && field.sensitive === true)
+    .flatMap((field) => {
+      const value = registration[field.key];
+      return value ? [{ field: field.key, value }] : [];
+    });
 
 /** What a person fills in to describe a business. Everything is from outside. */
 export interface BusinessIdentityInput {

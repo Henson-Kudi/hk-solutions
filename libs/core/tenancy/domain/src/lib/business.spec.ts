@@ -9,6 +9,7 @@ import {
   parseBusinessIdentity,
   parseRegistration,
   parseTenancyName,
+  registrationNumbers,
   sharedRegistrationNumbers,
   withSetupStepDone,
   type Business,
@@ -134,6 +135,22 @@ describe('sharedRegistrationNumbers', () => {
     expect(
       sharedRegistrationNumbers({ tax_id: '111111' }, others, fields),
     ).toEqual([]);
+  });
+});
+
+describe('registrationNumbers (ADR 0141)', () => {
+  it('gives the ID numbers, never a number the pack does not mark, nor a choice', () => {
+    expect(
+      registrationNumbers(
+        { tax_id: '123456', reg_no: 'RC 12', regime: 'small' },
+        fields,
+      ),
+    ).toEqual([{ field: 'tax_id', value: '123456' }]);
+  });
+
+  it('leaves out an ID number not given yet', () => {
+    expect(registrationNumbers({ regime: 'small' }, fields)).toEqual([]);
+    expect(registrationNumbers({ tax_id: '' }, fields)).toEqual([]);
   });
 });
 

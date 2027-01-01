@@ -38,6 +38,7 @@ import {
 import {
   businessRepositoryConformance,
   createBusinesses,
+  registrationIndexConformance,
   tenantRepositoryConformance,
   type Actor,
   type BusinessAccess,
@@ -83,6 +84,11 @@ import {
   createPgTenancyUnitOfWork,
 } from './pg-tenancy';
 import {
+  PgRegistrationIndex,
+  REGISTRATION_INDEX_KEY_MIN_BYTES,
+  registrationFingerprint,
+} from './pg-registration-index';
+import {
   TENANCY_GLOBAL_TABLES,
   tenancyTables,
   type TenancyTables,
@@ -94,6 +100,8 @@ const adminUrl = postgresTestUrl();
 const describeWithPostgres = adminUrl ? describe : describe.skip;
 
 const START = '2026-11-28T09:00:00.000Z';
+/** An invented key for the registration index: 32 bytes of 7. */
+const INDEX_KEY = new Uint8Array(32).fill(7);
 const COUNTRY = TEST_PACK_COUNTRIES[0] as string;
 const TENANT = '018f0000-0000-7000-8000-00000000f001';
 const SHOP: BusinessScope = {
@@ -214,6 +222,7 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
       'invites',
       'invite_tokens',
       'audit_events',
+      'registration_fingerprints',
     );
     await schema.admin.query(`delete from ${schema.name}.users`);
   });
@@ -221,6 +230,17 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
   describe('PgTenantRepository conformance', () => {
     for (const testCase of tenantRepositoryConformance) {
       it(testCase.name, () => testCase.run(storage));
+    }
+  });
+
+  describe('PgRegistrationIndex conformance (ADR 0141)', () => {
+    for (const testCase of registrationIndexConformance) {
+      it(testCase.name, () =>
+        testCase.run({
+          registrationIndex: new PgRegistrationIndex(schema.tables, INDEX_KEY),
+          unitOfWork: storage.unitOfWork,
+        }),
+      );
     }
   });
 
@@ -255,15 +275,60 @@ describeWithPostgres('tenancy on PostgreSQL', () => {
       expect(inDatabase).toEqual([]);
     });
 
-    it('exempt the accounts table, and only that one', () => {
-      expect(TENANCY_GLOBAL_TABLES).toEqual(['tenants']);
-      const { tenants, businesses } = schema.tables;
+    it('exempt the accounts table and the fingerprints, and only those', () => {
+      expect(TENANCY_GLOBAL_TABLES).toEqual([
+        'tenants',
+        'registration_fingerprints',
+      ]);
+      const { tenants, businesses, registrationFingerprints } = schema.tables;
       const flagged = new Set(
-        findTenantSchemaViolations(tablesOf({ tenants, businesses })).map(
-          (violation) => violation.table,
-        ),
+        findTenantSchemaViolations(
+          tablesOf({ tenants, businesses, registrationFingerprints }),
+        ).map((violation) => violation.table),
       );
-      expect([...flagged]).toEqual([`${schema.name}.tenants`]);
+      expect([...flagged].sort()).toEqual([
+        `${schema.name}.registration_fingerprints`,
+        `${schema.name}.tenants`,
+      ]);
+    });
+
+    it('keep no ID number in the fingerprints table, only its keyed fingerprint (ADR 0141)', async () => {
+      const columns = await asAdmin<{ column_name: string }>(
+        `select column_name from information_schema.columns
+          where table_schema = '${schema.name}' and table_name = 'registration_fingerprints'
+          order by column_name`,
+      );
+      expect(columns.map((column) => column.column_name)).toEqual([
+        'business_id',
+        'country',
+        'field',
+        'fingerprint',
+        'tenant_id',
+        'updated_at',
+      ]);
+      const index = new PgRegistrationIndex(schema.tables, INDEX_KEY);
+      const number = { field: 'tax_id', value: '123456' };
+      await storage.unitOfWork.tenant(SHOP, () =>
+        index.replace({ country: 'CM', numbers: [number] }),
+      );
+      const rows = await asAdmin<{ fingerprint: string }>(
+        `select fingerprint from ${schema.name}.registration_fingerprints`,
+      );
+      expect(rows).toEqual([
+        { fingerprint: registrationFingerprint(INDEX_KEY, 'CM', number) },
+      ]);
+      expect(rows[0]?.fingerprint).not.toContain('123456');
+      // Under another key the same number is another fingerprint.
+      expect(
+        registrationFingerprint(new Uint8Array(32).fill(9), 'CM', number),
+      ).not.toBe(rows[0]?.fingerprint);
+      expect(
+        () =>
+          new PgRegistrationIndex(
+            schema.tables,
+            new Uint8Array(REGISTRATION_INDEX_KEY_MIN_BYTES - 1),
+          ),
+      ).toThrow();
     });
 
     it('keep nothing about any business in the accounts table', async () => {

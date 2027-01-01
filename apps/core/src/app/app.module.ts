@@ -24,6 +24,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminGatewayController } from '../gateway/admin-gateway.controller';
 import { StaffAuthController } from '../staff/staff-auth.controller';
 import { StaffBillingController } from '../staff/staff-billing.controller';
+import { StaffRegistrationsController } from '../staff/staff-registrations.controller';
 import { StaffController } from '../staff/staff.controller';
 import { GatewayController } from '../gateway/gateway.controller';
 import { AuthController } from '../identity/auth.controller';
@@ -92,6 +93,7 @@ export const CORE_CONTROLLERS: ControllerClass[] = [
   StaffAuthController,
   StaffController,
   StaffBillingController,
+  StaffRegistrationsController,
   AuthController,
   MeController,
   InvitesController,

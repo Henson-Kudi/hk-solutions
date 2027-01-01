@@ -500,6 +500,15 @@ export interface MembershipDirectory {
    * requires a passkey or the authenticator app (ADR 0094)?
    */
   requiresStrongFactor(userId: string): Promise<boolean>;
+  /**
+   * Every business anyone belongs to, or once did, each once, by business
+   * id: the page after `afterBusinessId`, at most `limit`. For operator
+   * commands that visit every business in turn (ADR 0141); never a route.
+   */
+  listBusinesses(input: {
+    afterBusinessId?: string | null;
+    limit: number;
+  }): Promise<BusinessScope[]>;
 }
 
 /**

@@ -34,6 +34,7 @@ export const coreOnStack = (database: Database): CoreOnStack => {
     database,
     tables: coreTables(pgSchema(CORE_SCHEMA)),
     packs: createPackRegistry([cmPack]),
+    registrationIndexKey: randomBytes(32),
     clock: systemClock,
     newId: createUuidV7Generator(),
     identity: {

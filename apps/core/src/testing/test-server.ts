@@ -167,6 +167,7 @@ export const startTestServer = async (
     schema: schema.name,
     migrations: built(schema.name),
     otpSecret: randomBytes(32),
+    registrationIndexKey: randomBytes(32),
     appName: 'HK',
     inviteLink: (token) => `https://app.example.com/invite#${token}`,
     recoveryLink: (token) => `https://app.example.com/recovery#${token}`,
