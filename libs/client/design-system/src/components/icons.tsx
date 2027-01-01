@@ -111,3 +111,21 @@ export const PlusIcon = (props: SVGProps<SVGSVGElement>) => (
     <path d="M5 12h14" />
   </Icon>
 );
+
+/** A fingerprint: signing in with a passkey. */
+export const PasskeyIcon = (props: SVGProps<SVGSVGElement>) => (
+  <Icon {...props}>
+    <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4" />
+    <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+    <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+    <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+    <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2" />
+  </Icon>
+);
+
+/** Back, toward the start of the line: it turns over in right to left. */
+export const BackIcon = (props: SVGProps<SVGSVGElement>) => (
+  <Icon {...props} className={`rtl:-scale-x-100 ${props.className ?? ''}`}>
+    <path d="m15 18-6-6 6-6" />
+  </Icon>
+);

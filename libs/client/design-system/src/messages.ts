@@ -19,6 +19,7 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.showOptions': 'Show options',
     'ds.searchSelect.noMatches':
       'No matches. Check the spelling, or try fewer letters.',
+    'ds.auth.brand': 'HK Solutions',
   },
   fr: {
     'ds.shell.skipToContent': 'Aller au contenu',
@@ -37,6 +38,7 @@ export const DESIGN_SYSTEM_MESSAGES = defineCatalogs({
     'ds.searchSelect.showOptions': 'Afficher les options',
     'ds.searchSelect.noMatches':
       'Aucun résultat. Vérifiez l’orthographe ou tapez moins de lettres.',
+    'ds.auth.brand': 'HK Solutions',
   },
   ar: {},
 });
