@@ -48,6 +48,18 @@ describe('the transport', () => {
     expect(asked[0]?.init.headers).not.toHaveProperty('content-type');
   });
 
+  it('asks the browser to finish a request the page may not wait for, when told', async () => {
+    const { fetch, asked } = recordingFetch(
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 204 }),
+    );
+    const transport = createTransport({ baseUrl: '', fetch });
+    await transport.send({ method: 'POST', path: '/out', keepalive: true });
+    await transport.send({ method: 'POST', path: '/other' });
+    expect(asked[0]?.init.keepalive).toBe(true);
+    expect(asked[1]?.init).not.toHaveProperty('keepalive');
+  });
+
   it('throws the problem a refusal answers with', async () => {
     const problem = {
       status: 422,

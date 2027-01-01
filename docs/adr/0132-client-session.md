@@ -1,6 +1,6 @@
 # ADR 0132: The client's session, shared by the tabs of a browser
 
-- **Status:** Accepted
+- **Status:** Partly superseded by 0138 (which refused refreshes end the session)
 - **Date:** 2027-01-01
 - **Decided by:** Henson, 2027-01-01: `client/auth` in three parts, the port, the session and a fake
   first. The sharing between tabs below is proposed in the same PR and accepted with it.
