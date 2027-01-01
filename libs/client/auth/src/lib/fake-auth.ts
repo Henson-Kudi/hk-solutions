@@ -28,6 +28,8 @@ export interface FakeAccount {
   readonly password?: string;
   /** A person with an authenticator: the code it shows (ADR 0088). */
   readonly authenticatorCode?: string;
+  /** With an authenticator: a backup code that works once. */
+  readonly backupCode?: string;
   /** Has no strong factor yet, and must set one up (ADR 0094). */
   readonly setupRequired?: boolean;
   /** The id of the passkey the device answers with. */
@@ -92,6 +94,7 @@ export class FakeAuth implements AuthPort {
   private readonly latencyMs: number;
   private readonly now: () => number;
   private readonly sessions = new Map<string, FakeSession>();
+  private readonly usedBackupCodes = new Set<string>();
   private readonly secondSteps = new Map<
     string,
     { userId: string; expiresAt: number }
@@ -234,8 +237,13 @@ export class FakeAuth implements AuthPort {
     const account = [...this.accounts.values()].find(
       (candidate) => candidate.userId === step.userId,
     );
-    if (request.code !== account?.authenticatorCode)
+    const backup =
+      account?.backupCode !== undefined &&
+      !this.usedBackupCodes.has(account.backupCode) &&
+      request.code === account.backupCode;
+    if (!backup && request.code !== account?.authenticatorCode)
       throw problem(422, 'IDENTITY_SECOND_STEP_INVALID');
+    if (backup) this.usedBackupCodes.add(request.code);
     this.secondSteps.delete(request.token);
     return this.startSession(step.userId);
   }
