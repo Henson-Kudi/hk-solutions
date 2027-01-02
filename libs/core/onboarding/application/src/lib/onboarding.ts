@@ -114,7 +114,7 @@ export interface OnboardingOptions {
   >;
   chart: Pick<
     ChartOfAccountsService,
-    'listAccounts' | 'createChartFromTemplate' | 'importChart'
+    'listAccounts' | 'createChartFromTemplate' | 'importChart' | 'missingRoles'
   >;
   ledger: Pick<LedgerService, 'listPeriods' | 'openFiscalYear'>;
   billing: Pick<BillingService, 'getSubscription' | 'startSubscription'>;

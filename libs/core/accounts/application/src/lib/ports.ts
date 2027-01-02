@@ -105,6 +105,11 @@ export interface ChartProfile {
   codePattern: RegExp | null;
   /** The roles the business's products post to. Each must be held. */
   requiredRoles: readonly SystemRole[];
+  /**
+   * The pack's roles by owner, `core` and each product, whatever the
+   * business has turned on: what choosing products checks (ADR 0145).
+   */
+  productRoles: Readonly<Record<string, readonly SystemRole[]>>;
 }
 
 /**
