@@ -41,6 +41,18 @@ export function capitalAccounts(
   return chart.filter((account) => usable(account) && isMoney(chart, account));
 }
 
+/**
+ * Asset kinds a first cost never goes on: a customer's or supplier's
+ * account needs the contact named, and the others are computed.
+ */
+const NOT_A_COST: ReadonlySet<string> = new Set([
+  'AR',
+  'SUPPLIER_ADVANCES',
+  'ACCUMULATED_DEPRECIATION',
+  'FX_CONVERSION',
+  'TRANSFERS',
+]);
+
 /** Every account core takes a first cost on: an expense, or an asset that is not money. */
 export function costAccounts(
   chart: readonly AccountView[],
@@ -49,7 +61,9 @@ export function costAccounts(
     (account) =>
       usable(account) &&
       (account.type === 'EXPENSE' ||
-        (account.type === 'ASSET' && !isMoney(chart, account))),
+        (account.type === 'ASSET' &&
+          !isMoney(chart, account) &&
+          !NOT_A_COST.has(account.subtype))),
   );
 }
 

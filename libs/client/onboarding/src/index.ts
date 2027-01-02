@@ -20,6 +20,10 @@ export {
 } from './lib/start-step';
 export { MoneyStep, type MoneyStepProps } from './lib/money-step';
 export {
+  OpeningBalancesStep,
+  type OpeningBalancesStepProps,
+} from './lib/opening-balances-step';
+export {
   StartingMoneyStep,
   type StartingMoneyStepProps,
 } from './lib/starting-money-step';

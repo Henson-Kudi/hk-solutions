@@ -169,6 +169,71 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
       'The starting money has already been changed once. A further correction is made as an ordinary entry.',
 
+    'onboarding.step.opening': 'Opening balances',
+    'onboarding.opening.title': 'Your opening balances',
+    'onboarding.opening.description':
+      'Copy the closing figures from your old records: a notebook, a spreadsheet or other software. HK starts the day after.',
+    'onboarding.opening.lastDay': 'Your last day in your old records',
+    'onboarding.opening.lastDayHint': 'HK starts on {first}.',
+    'onboarding.opening.money': 'Your money',
+    'onboarding.opening.moneyHint':
+      'What each account and till held at the end of that day. Leave a box empty for nothing.',
+    'onboarding.opening.noMoneyAccounts':
+      'Add your bank accounts, wallets and tills in the last step to enter what they hold.',
+    'onboarding.opening.stock': 'Stock',
+    'onboarding.opening.stockHint': 'What the goods you hold cost you.',
+    'onboarding.opening.equipment': 'Equipment',
+    'onboarding.opening.equipmentHint':
+      'Furniture, machines, vehicles: what they are worth now.',
+    'onboarding.opening.loans': 'Loans',
+    'onboarding.opening.loansHint': 'What the business still has to repay.',
+    'onboarding.opening.other': 'Other balances',
+    'onboarding.opening.otherHint':
+      'Taxes owed, deposits, anything else your records show. Customers and suppliers come later, with their names.',
+    'onboarding.opening.account': 'Account',
+    'onboarding.opening.amount': 'Amount',
+    'onboarding.opening.add.stock': 'Add stock',
+    'onboarding.opening.add.equipment': 'Add equipment',
+    'onboarding.opening.add.loans': 'Add a loan',
+    'onboarding.opening.add.other': 'Add a balance',
+    'onboarding.opening.remove': 'Remove',
+    'onboarding.opening.removeRow': 'Remove {part} line {n}',
+    'onboarding.opening.capital': 'The owners’ capital',
+    'onboarding.opening.capitalHint':
+      'What the owners put into the business over the years.',
+    'onboarding.opening.yearSoFar': 'This year so far',
+    'onboarding.opening.yearSoFarHint':
+      'Your fiscal year started before {first}. Give its totals up to your last day, so this year’s profit is whole.',
+    'onboarding.opening.sales': 'Sales so far this year',
+    'onboarding.opening.costs': 'Costs so far this year',
+    'onboarding.opening.recordedOn': 'Recorded on {account}',
+    'onboarding.opening.own': 'What you own',
+    'onboarding.opening.owe': 'What you owe, and the owners’ capital',
+    'onboarding.opening.result': 'Profit this year so far',
+    'onboarding.opening.kept': 'Profit kept from earlier years',
+    'onboarding.opening.keptHint':
+      'What is left, so both sides balance. Check it against your last accounts if you have them.',
+    'onboarding.opening.summary': 'How it balances',
+    'onboarding.opening.sameAccount':
+      'Already listed. Add the amounts together on one line.',
+    'onboarding.opening.nothing':
+      'Enter at least one balance, or skip this step for now.',
+    'onboarding.opening.skip': 'Skip for now',
+    'onboarding.opening.recorded': 'Recorded as of {date}',
+    'onboarding.opening.recordedBody':
+      'You can change these figures once, when your final accounts arrive. After that, a correction is made as an ordinary entry.',
+    'onboarding.opening.final':
+      'Recorded as of {date}, and already changed once',
+    'onboarding.opening.finalBody':
+      'A further correction is made as an ordinary entry, from the books.',
+    'onboarding.opening.failed': 'We couldn’t load your opening balances.',
+    'problem.LEDGER_OPENING_INVALID':
+      'These balances couldn’t be recorded. Check the date and the figures. If you recorded sales already, date your last day before them.',
+    'problem.LEDGER_OPENING_BALANCES_EXIST':
+      'Someone recorded opening balances meanwhile. Here they are; change them if you need to.',
+    'problem.LEDGER_OPENING_NOT_REPLACEABLE':
+      'The opening balances have already been changed once. A further correction is made as an ordinary entry.',
+
     'problem.TENANCY_REGISTRATION_INVALID': 'Check the registration details.',
     'problem.TENANCY_TENANT_LIMIT':
       'You own as many accounts as are allowed. Add the business to one of them.',
@@ -348,6 +413,76 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
       'Quelqu’un a enregistré l’argent de départ entre-temps. Le voici ; modifiez-le si besoin.',
     'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
       'L’argent de départ a déjà été modifié une fois. Toute autre correction se fait par une écriture ordinaire.',
+
+    'onboarding.step.opening': 'Soldes d’ouverture',
+    'onboarding.opening.title': 'Vos soldes d’ouverture',
+    'onboarding.opening.description':
+      'Recopiez les soldes de clôture de vos anciens registres : cahier, tableur ou autre logiciel. HK commence le lendemain.',
+    'onboarding.opening.lastDay':
+      'Votre dernier jour dans vos anciens registres',
+    'onboarding.opening.lastDayHint': 'HK commence le {first}.',
+    'onboarding.opening.money': 'Votre argent',
+    'onboarding.opening.moneyHint':
+      'Ce que chaque compte et chaque caisse contenait à la fin de ce jour. Laissez vide s’il n’y avait rien.',
+    'onboarding.opening.noMoneyAccounts':
+      'Ajoutez vos comptes bancaires, portefeuilles et caisses à l’étape précédente pour saisir leur solde.',
+    'onboarding.opening.stock': 'Stock',
+    'onboarding.opening.stockHint':
+      'Ce que les marchandises en stock vous ont coûté.',
+    'onboarding.opening.equipment': 'Matériel',
+    'onboarding.opening.equipmentHint':
+      'Mobilier, machines, véhicules : ce qu’ils valent aujourd’hui.',
+    'onboarding.opening.loans': 'Emprunts',
+    'onboarding.opening.loansHint':
+      'Ce que l’entreprise doit encore rembourser.',
+    'onboarding.opening.other': 'Autres soldes',
+    'onboarding.opening.otherHint':
+      'Impôts dus, cautions, tout autre solde de vos registres. Les clients et fournisseurs viendront plus tard, avec leur nom.',
+    'onboarding.opening.account': 'Compte',
+    'onboarding.opening.amount': 'Montant',
+    'onboarding.opening.add.stock': 'Ajouter du stock',
+    'onboarding.opening.add.equipment': 'Ajouter du matériel',
+    'onboarding.opening.add.loans': 'Ajouter un emprunt',
+    'onboarding.opening.add.other': 'Ajouter un solde',
+    'onboarding.opening.remove': 'Retirer',
+    'onboarding.opening.removeRow': 'Retirer la ligne {n} de {part}',
+    'onboarding.opening.capital': 'Le capital des propriétaires',
+    'onboarding.opening.capitalHint':
+      'Ce que les propriétaires ont apporté à l’entreprise au fil des années.',
+    'onboarding.opening.yearSoFar': 'Cette année jusqu’ici',
+    'onboarding.opening.yearSoFarHint':
+      'Votre exercice a commencé avant le {first}. Indiquez ses totaux jusqu’à votre dernier jour, pour que le résultat de l’année soit complet.',
+    'onboarding.opening.sales': 'Ventes de l’année jusqu’ici',
+    'onboarding.opening.costs': 'Charges de l’année jusqu’ici',
+    'onboarding.opening.recordedOn': 'Enregistré sur {account}',
+    'onboarding.opening.own': 'Ce que vous possédez',
+    'onboarding.opening.owe':
+      'Ce que vous devez, et le capital des propriétaires',
+    'onboarding.opening.result': 'Résultat de l’année jusqu’ici',
+    'onboarding.opening.kept': 'Résultats des années précédentes conservés',
+    'onboarding.opening.keptHint':
+      'Ce qui reste, pour que les deux côtés s’équilibrent. Comparez avec vos derniers comptes si vous les avez.',
+    'onboarding.opening.summary': 'L’équilibre',
+    'onboarding.opening.sameAccount':
+      'Déjà indiqué. Additionnez les montants sur une seule ligne.',
+    'onboarding.opening.nothing':
+      'Saisissez au moins un solde, ou passez cette étape pour l’instant.',
+    'onboarding.opening.skip': 'Passer pour l’instant',
+    'onboarding.opening.recorded': 'Enregistrés au {date}',
+    'onboarding.opening.recordedBody':
+      'Vous pouvez modifier ces montants une fois, à l’arrivée de vos comptes définitifs. Ensuite, une correction se fait par une écriture ordinaire.',
+    'onboarding.opening.final':
+      'Enregistrés au {date}, et déjà modifiés une fois',
+    'onboarding.opening.finalBody':
+      'Toute autre correction se fait par une écriture ordinaire, depuis la comptabilité.',
+    'onboarding.opening.failed':
+      'Impossible de charger vos soldes d’ouverture.',
+    'problem.LEDGER_OPENING_INVALID':
+      'Ces soldes n’ont pas pu être enregistrés. Vérifiez la date et les montants. Si vous avez déjà enregistré des ventes, choisissez un dernier jour antérieur.',
+    'problem.LEDGER_OPENING_BALANCES_EXIST':
+      'Quelqu’un a enregistré des soldes d’ouverture entre-temps. Les voici ; modifiez-les si besoin.',
+    'problem.LEDGER_OPENING_NOT_REPLACEABLE':
+      'Les soldes d’ouverture ont déjà été modifiés une fois. Toute autre correction se fait par une écriture ordinaire.',
 
     'problem.TENANCY_REGISTRATION_INVALID':
       'Vérifiez les informations d’immatriculation.',

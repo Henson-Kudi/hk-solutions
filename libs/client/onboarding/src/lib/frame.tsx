@@ -20,6 +20,11 @@ export interface OnboardingFrameProps {
   readonly description?: ReactNode;
   /** The account menu. */
   readonly topEnd?: ReactNode;
+  /**
+   * "existing" for a business moving from earlier records: its fifth step
+   * is its opening balances, not its starting money.
+   */
+  readonly startingPoint?: 'new' | 'existing';
   readonly children: ReactNode;
 }
 
@@ -29,6 +34,7 @@ export function OnboardingFrame({
   title,
   description,
   topEnd,
+  startingPoint,
   children,
 }: OnboardingFrameProps) {
   const intl = useIntl();
@@ -36,7 +42,13 @@ export function OnboardingFrame({
   return (
     <OnboardingLayout
       stepsLabel={t('onboarding.steps')}
-      steps={ONBOARDING_STEPS.map((each) => t(`onboarding.step.${each}`))}
+      steps={ONBOARDING_STEPS.map((each) =>
+        t(
+          each === 'starting' && startingPoint === 'existing'
+            ? 'onboarding.step.opening'
+            : `onboarding.step.${each}`,
+        ),
+      )}
       current={ONBOARDING_STEPS.indexOf(step)}
       note={t('onboarding.note')}
       title={title}

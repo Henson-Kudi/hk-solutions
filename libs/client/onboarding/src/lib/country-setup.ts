@@ -35,6 +35,8 @@ export interface CountrySetup {
     readonly legalForms: readonly {
       readonly key: string;
       readonly name: LocalizedText;
+      /** One person, or a company of several: which capital account (ADR 0142). */
+      readonly ownership: 'sole' | 'company';
     }[];
     readonly registrationFields: readonly SetupField[];
   };

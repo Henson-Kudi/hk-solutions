@@ -9,6 +9,7 @@ import { useServices } from '../app/services';
 export const queryKeys = {
   businesses: ['me', 'businesses'] as const,
   business: (businessId: string) => ['business', businessId] as const,
+  details: (businessId: string) => ['business', businessId, 'details'] as const,
   access: (businessId: string) => ['business', businessId, 'access'] as const,
   entitlements: (businessId: string) =>
     ['business', businessId, 'entitlements'] as const,
@@ -54,6 +55,15 @@ export function useEntitlements(businessId: string) {
   return useQuery({
     queryKey: queryKeys.entitlements(businessId),
     queryFn: ({ signal }) => core.entitlements({ businessId }, signal),
+  });
+}
+
+/** The business itself: its legal form, time zone and fiscal year. */
+export function useBusinessDetails(businessId: string) {
+  const { core } = useServices();
+  return useQuery({
+    queryKey: queryKeys.details(businessId),
+    queryFn: ({ signal }) => core.business({ businessId }, signal),
   });
 }
 

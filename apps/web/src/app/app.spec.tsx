@@ -276,6 +276,48 @@ describe('the web app', () => {
     expect(router.state.location.search).toBe('?from=existing');
   });
 
+  it('takes a business moving in from its money to its opening balances, in the UAE', async () => {
+    const { router, chart, ledger, user } = await renderApp({
+      signedInAs: ADA,
+      businesses: [
+        { ...ATELIER, business: { ...ATELIER.business, isOwner: true } },
+      ],
+      path: `/b/${ATELIER_ID}/setup/money?from=existing`,
+    });
+    await heading('Where does your money go?');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Your opening balances');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}/setup/opening-balances`);
+    expect(router.state.location.search).toBe('?from=existing');
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Main bank account' }),
+      '45000.50',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add stock' }));
+    await user.type(
+      nthOf(screen.getAllByRole('textbox', { name: /Amount/ }), 0),
+      '12000',
+    );
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Atelier Example');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}`);
+
+    // The UAE's stock and retained earnings, in the main branch.
+    const idOf = (code: string) =>
+      chart.chartOf(ATELIER_ID).find((one) => one.code === code)?.id;
+    expect(ledger.openingsPosted).toMatchObject([
+      {
+        lines: [
+          { accountId: idOf('1210'), branchId: MAIN_ID, debit: '45000.5' },
+          { accountId: idOf('1410'), branchId: MAIN_ID, debit: '12000' },
+        ],
+        difference: { accountId: idOf('3400'), branchId: MAIN_ID },
+        replaces: null,
+      },
+    ]);
+  });
+
   it('sends the money step without a starting point back to choose one', async () => {
     const { router } = await renderApp({
       signedInAs: ADA,

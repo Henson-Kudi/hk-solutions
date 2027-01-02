@@ -36,6 +36,8 @@ export {
   code,
   day,
   decimal,
+  optionalAmount,
+  optionalDecimal,
   optionalChoice,
   phone,
   type DecimalOptions,

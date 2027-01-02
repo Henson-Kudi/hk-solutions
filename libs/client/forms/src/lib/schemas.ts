@@ -40,26 +40,45 @@ export function decimal(options: DecimalOptions = {}) {
     .string()
     .trim()
     .min(1, { abort: true })
+    .superRefine((value, context) => checkDecimal(value, options, context));
+}
+
+/**
+ * Like decimal, but an empty box is allowed and kept as "": a figure the
+ * person may leave out, such as a balance of nothing.
+ */
+export function optionalDecimal(options: DecimalOptions = {}) {
+  return z
+    .string()
+    .trim()
     .superRefine((value, context) => {
-      const fail = (params: FormRule) =>
-        context.addIssue({ code: 'custom', input: value, params });
-      if (!DECIMAL_PATTERN.test(value)) {
-        fail({ [FORM_RULE]: 'number' });
-        return;
-      }
-      const amount = Decimal.from(value);
-      if (options.scale !== undefined && amount.decimalPlaces() > options.scale)
-        fail({ [FORM_RULE]: 'decimals', scale: options.scale });
-      if (options.min !== undefined && amount.lessThan(options.min))
-        fail({ [FORM_RULE]: 'atLeast', minimum: options.min });
-      if (
-        options.moreThan !== undefined &&
-        amount.lessThanOrEqual(options.moreThan)
-      )
-        fail({ [FORM_RULE]: 'moreThan', minimum: options.moreThan });
-      if (options.max !== undefined && amount.greaterThan(options.max))
-        fail({ [FORM_RULE]: 'atMost', maximum: options.max });
+      if (value !== '') checkDecimal(value, options, context);
     });
+}
+
+function checkDecimal(
+  value: string,
+  options: DecimalOptions,
+  context: z.core.$RefinementCtx<string>,
+): void {
+  const fail = (params: FormRule) =>
+    context.addIssue({ code: 'custom', input: value, params });
+  if (!DECIMAL_PATTERN.test(value)) {
+    fail({ [FORM_RULE]: 'number' });
+    return;
+  }
+  const amount = Decimal.from(value);
+  if (options.scale !== undefined && amount.decimalPlaces() > options.scale)
+    fail({ [FORM_RULE]: 'decimals', scale: options.scale });
+  if (options.min !== undefined && amount.lessThan(options.min))
+    fail({ [FORM_RULE]: 'atLeast', minimum: options.min });
+  if (
+    options.moreThan !== undefined &&
+    amount.lessThanOrEqual(options.moreThan)
+  )
+    fail({ [FORM_RULE]: 'moreThan', minimum: options.moreThan });
+  if (options.max !== undefined && amount.greaterThan(options.max))
+    fail({ [FORM_RULE]: 'atMost', maximum: options.max });
 }
 
 /**
@@ -71,6 +90,17 @@ export function amount(
   options: Omit<DecimalOptions, 'scale'> = {},
 ) {
   return decimal({ ...options, scale: minorUnitsOf(currencyCode(currency)) });
+}
+
+/** Money in a currency that may be left out: "" for none. */
+export function optionalAmount(
+  currency: string,
+  options: Omit<DecimalOptions, 'scale'> = {},
+) {
+  return optionalDecimal({
+    ...options,
+    scale: minorUnitsOf(currencyCode(currency)),
+  });
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
