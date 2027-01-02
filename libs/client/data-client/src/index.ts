@@ -33,6 +33,8 @@ export {
   type ChartPort,
   type RenameAccount,
 } from './lib/core/chart-port';
+export { httpLedger, type LedgerPort } from './lib/core/ledger-port';
+export { FakeLedger, type FakeLedgerOptions } from './lib/core/fake-ledger';
 export {
   FakeChart,
   fakeAccount,

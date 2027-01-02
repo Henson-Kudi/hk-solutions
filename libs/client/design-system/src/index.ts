@@ -7,6 +7,7 @@ export {
 } from './components/action-menu';
 export { AppShell, type AppShellProps } from './components/app-shell';
 export { Avatar, BusinessMark, type AvatarProps } from './components/avatar';
+export { DateField, type DateFieldProps } from './components/date-field';
 export {
   ItemList,
   Mark,

@@ -44,6 +44,7 @@ export interface CountrySetup {
     readonly templates: readonly {
       readonly accounts: readonly {
         readonly code: string;
+        readonly type?: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
         readonly subtype: string;
         readonly parentCode?: string;
         readonly systemRole?: string;
@@ -51,6 +52,13 @@ export interface CountrySetup {
     }[];
     /** A pattern every account code matches, where the country has one. */
     readonly codePattern?: RegExp;
+    /** The costs owners often pay before opening, each with its account (ADR 0143). */
+    readonly startingCosts: readonly {
+      readonly key: string;
+      readonly name: LocalizedText;
+      readonly hint: LocalizedText;
+      readonly accountCode: string;
+    }[];
   };
   /** How people pay there: the mobile money services name the wallets. */
   readonly payments: readonly {

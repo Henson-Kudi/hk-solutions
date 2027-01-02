@@ -15,7 +15,9 @@ export type FormRule =
   | { readonly [FORM_RULE]: 'atLeast'; readonly minimum: string }
   | { readonly [FORM_RULE]: 'moreThan'; readonly minimum: string }
   | { readonly [FORM_RULE]: 'atMost'; readonly maximum: string }
-  | { readonly [FORM_RULE]: 'phone'; readonly problem: PhoneProblem };
+  | { readonly [FORM_RULE]: 'phone'; readonly problem: PhoneProblem }
+  | { readonly [FORM_RULE]: 'dayNotBefore'; readonly first: string }
+  | { readonly [FORM_RULE]: 'dayNotAfter'; readonly last: string };
 
 export interface DecimalOptions {
   /** The most decimal places allowed; trailing zeros do not count. */
@@ -69,6 +71,30 @@ export function amount(
   options: Omit<DecimalOptions, 'scale'> = {},
 ) {
   return decimal({ ...options, scale: minorUnitsOf(currencyCode(currency)) });
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A day from a DateField, kept as the API writes it ("2027-01-02").
+ * Required: an incomplete or empty field is refused. ISO days compare as
+ * text, so no Date and no time zone are involved.
+ */
+export function day(
+  options: { readonly min?: string; readonly max?: string } = {},
+) {
+  return z
+    .string()
+    .nullable()
+    .pipe(z.string().regex(ISO_DAY))
+    .superRefine((value, context) => {
+      const fail = (params: FormRule) =>
+        context.addIssue({ code: 'custom', input: value, params });
+      if (options.min !== undefined && value < options.min)
+        fail({ [FORM_RULE]: 'dayNotBefore', first: options.min });
+      if (options.max !== undefined && value > options.max)
+        fail({ [FORM_RULE]: 'dayNotAfter', last: options.max });
+    });
 }
 
 /**

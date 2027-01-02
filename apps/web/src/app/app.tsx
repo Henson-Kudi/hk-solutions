@@ -17,6 +17,7 @@ import {
   MoneyPage,
   NewBusinessPage,
   SetupPage,
+  StartingMoneyPage,
   StartingPointPage,
 } from '../onboarding/onboarding-pages';
 import { NotFound, Root, SignedInOnly, SignedOutOnly } from './frame';
@@ -62,6 +63,10 @@ export const ROUTES: RouteObject[] = [
             element: <StartingPointPage />,
           },
           { path: 'b/:businessId/setup/money', element: <MoneyPage /> },
+          {
+            path: 'b/:businessId/setup/starting-money',
+            element: <StartingMoneyPage />,
+          },
           {
             path: 'b/:businessId',
             element: <BusinessLayout />,

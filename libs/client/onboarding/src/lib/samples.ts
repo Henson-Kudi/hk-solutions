@@ -76,10 +76,58 @@ export const SAMPLE_NORTHLAND: CountrySetup = {
             parentCode: '57',
             systemRole: 'cash.main',
           },
+          { code: '24', type: 'ASSET', subtype: 'FIXED_ASSET' },
+          {
+            code: '244',
+            type: 'ASSET',
+            subtype: 'FIXED_ASSET',
+            parentCode: '24',
+          },
+          { code: '63', type: 'EXPENSE', subtype: 'OPERATING' },
+          {
+            code: '6324',
+            type: 'EXPENSE',
+            subtype: 'OPERATING',
+            parentCode: '63',
+          },
+          {
+            code: '6328',
+            type: 'EXPENSE',
+            subtype: 'OPERATING',
+            parentCode: '63',
+          },
+          { code: '64', type: 'EXPENSE', subtype: 'TAXES' },
+          { code: '6468', type: 'EXPENSE', subtype: 'TAXES', parentCode: '64' },
         ],
       },
     ],
     codePattern: /^[1-9]\d+$/u,
+    startingCosts: [
+      {
+        key: 'registration',
+        name: { en: 'Registration duties', fr: "Droits d'enregistrement" },
+        hint: {
+          en: 'Registering the statutes',
+          fr: 'Enregistrement des statuts',
+        },
+        accountCode: '6468',
+      },
+      {
+        key: 'legal',
+        name: {
+          en: 'Notary and legal fees',
+          fr: 'Frais de notaire et honoraires',
+        },
+        hint: { en: 'Notary, lawyer', fr: 'Notaire, avocat' },
+        accountCode: '6324',
+      },
+      {
+        key: 'equipment',
+        name: { en: 'Equipment', fr: 'Matériel' },
+        hint: { en: 'Bought to keep', fr: 'Acheté pour durer' },
+        accountCode: '244',
+      },
+    ],
   },
   payments: [
     { key: 'cash', name: { en: 'Cash', fr: 'Espèces' }, kind: 'cash' },
@@ -155,6 +203,7 @@ export const SAMPLE_SOUTHLAND: CountrySetup = {
       },
     ],
     codePattern: /^[1-5]\d{3}$/u,
+    startingCosts: [],
   },
   payments: [
     { key: 'cash', name: { en: 'Cash', fr: 'Espèces' }, kind: 'cash' },

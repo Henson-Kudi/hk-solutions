@@ -35,6 +35,8 @@ export const FORMS_MESSAGES = defineCatalogs({
       'This isn’t a phone number in the country chosen. Check the number and the country.',
     'forms.error.url': 'Enter a web address, like https://example.com.',
     'forms.error.format': 'Check the format of this value.',
+    'forms.error.dayNotBefore': 'Choose {day} or a later day.',
+    'forms.error.dayNotAfter': 'Choose {day} or an earlier day.',
     'forms.error.choice': 'Choose one of the options.',
     'forms.error.invalid': 'Check this value.',
     'forms.problem.fields':
@@ -75,6 +77,8 @@ export const FORMS_MESSAGES = defineCatalogs({
       'Ce n’est pas un numéro du pays choisi. Vérifiez le numéro et le pays.',
     'forms.error.url': 'Saisissez une adresse web, comme https://exemple.com.',
     'forms.error.format': 'Vérifiez le format de cette valeur.',
+    'forms.error.dayNotBefore': 'Choisissez le {day} ou un jour suivant.',
+    'forms.error.dayNotAfter': 'Choisissez le {day} ou un jour précédent.',
     'forms.error.choice': 'Choisissez l’une des options.',
     'forms.error.invalid': 'Vérifiez cette valeur.',
     'forms.problem.fields':

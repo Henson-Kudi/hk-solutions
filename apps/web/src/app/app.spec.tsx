@@ -12,7 +12,14 @@ import {
   SETUP_FIRST,
   memoryStorage,
   renderApp,
+  MAIN_ID,
 } from '../testing';
+
+const nthOf = <T,>(list: readonly T[], index: number): T => {
+  const item = list[index];
+  if (item === undefined) throw new Error(`no item ${index}`);
+  return item;
+};
 import { WEB_MESSAGES } from './messages';
 
 afterEach(() => {
@@ -174,8 +181,71 @@ describe('the web app', () => {
     ]);
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Your starting money');
+    expect(at(router)).toBe(`/b/${PORT_ID}/setup/starting-money`);
+    expect(router.state.location.search).toBe('?from=new');
+  });
+
+  it('records a new business’s starting money in its main branch, then opens Home', async () => {
+    const { router, chart, ledger, user } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}/setup/starting-money?from=new`,
+    });
+    await heading('Your starting money');
+    await user.click(screen.getByRole('button', { name: /Paid into/ }));
+    await user.click(
+      await screen.findByRole('option', { name: 'Local banks' }),
+    );
+    await user.type(screen.getByRole('textbox', { name: /Amount/ }), '500000');
+    await user.click(screen.getByRole('button', { name: 'Add a cost' }));
+    await user.click(screen.getByRole('button', { name: /What it was for/ }));
+    await user.click(
+      await screen.findByRole('option', { name: 'Notary and legal fees' }),
+    );
+    await user.type(
+      nthOf(screen.getAllByRole('textbox', { name: /Amount/ }), 1),
+      '85000',
+    );
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
     await heading('Boutique du Port');
     expect(at(router)).toBe(`/b/${PORT_ID}`);
+
+    // Cameroon's notary fees go to 6324, on the business's own chart.
+    const accounts = chart.chartOf(PORT_ID);
+    const idOf = (code: string) =>
+      accounts.find((one) => one.code === code)?.id;
+    expect(ledger.posted).toEqual([
+      {
+        date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        capital: [
+          { accountId: idOf('521'), branchId: MAIN_ID, amount: '500000' },
+        ],
+        costs: [
+          {
+            accountId: idOf('6324'),
+            branchId: MAIN_ID,
+            amount: '85000',
+            memo: 'Notary and legal fees',
+          },
+        ],
+        replaces: null,
+      },
+    ]);
+  });
+
+  it('lets the starting money wait, and sends a running business to its starting point', async () => {
+    const { router, ledger, user } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}/setup/starting-money?from=new`,
+    });
+    await heading('Your starting money');
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await heading('Boutique du Port');
+    expect(ledger.posted).toEqual([]);
+
+    await router.navigate(`/b/${PORT_ID}/setup/starting-money?from=existing`);
+    await heading('Where are you starting from?');
+    expect(at(router)).toBe(`/b/${PORT_ID}/setup/start`);
   });
 
   it('offers a business in the UAE no wallet, and keeps its codes to four digits', async () => {

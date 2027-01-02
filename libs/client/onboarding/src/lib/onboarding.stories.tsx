@@ -2,6 +2,7 @@ import { AUTH_MESSAGES } from '@hk/client/auth';
 import {
   FakeChart,
   FakeCore,
+  FakeLedger,
   FakeOnboarding,
   FakeSecurity,
 } from '@hk/client/data-client';
@@ -22,6 +23,7 @@ import {
 } from './samples';
 import { SecurityGate } from './security-gate';
 import { StartStep } from './start-step';
+import { StartingMoneyStep } from './starting-money-step';
 
 /**
  * Setting a business up, on the fakes, with the two sample countries.
@@ -114,27 +116,29 @@ export const StartingPoint: Story = {
 const MONEY_BUSINESS = '01940000-0000-7000-8000-0000000000b1';
 
 /** A bank, a wallet and a till already added, on the fake chart. */
+function moneyChart(): FakeChart {
+  const fake = new FakeChart();
+  fake.set(MONEY_BUSINESS, sampleChart(SAMPLE_NORTHLAND));
+  const place = { businessId: MONEY_BUSINESS };
+  const names = [
+    ['bank', 'City Bank, current account'],
+    ['mobile_money', 'Sunrise Pay, Shop phone'],
+    ['cash', 'Till, market stall'],
+  ] as const;
+  for (const [kind, name] of names) {
+    const request = planMoneyAccount(
+      SAMPLE_NORTHLAND,
+      fake.chartOf(MONEY_BUSINESS),
+      kind,
+      { en: name, fr: name },
+    );
+    if (request !== null) void fake.addAccount(place, request, name);
+  }
+  return fake;
+}
+
 function Money() {
-  const chart = useMemo(() => {
-    const fake = new FakeChart();
-    fake.set(MONEY_BUSINESS, sampleChart(SAMPLE_NORTHLAND));
-    const place = { businessId: MONEY_BUSINESS };
-    const names = [
-      ['bank', 'City Bank, current account'],
-      ['mobile_money', 'Sunrise Pay, Shop phone'],
-      ['cash', 'Till, market stall'],
-    ] as const;
-    for (const [kind, name] of names) {
-      const request = planMoneyAccount(
-        SAMPLE_NORTHLAND,
-        fake.chartOf(MONEY_BUSINESS),
-        kind,
-        { en: name, fr: name },
-      );
-      if (request !== null) void fake.addAccount(place, request, name);
-    }
-    return fake;
-  }, []);
+  const chart = useMemo(moneyChart, []);
   return (
     <MoneyStep
       country={SAMPLE_NORTHLAND}
@@ -157,4 +161,111 @@ export const WhereYourMoneyIs: Story = {
 export const WhereYourMoneyIsNarrow: Story = {
   name: 'Where your money is, on a phone',
   render: () => <Money />,
+};
+
+const STARTING_TODAY = '2027-01-02';
+const STARTING_BRANCH = '01940000-0000-7000-8000-0000000000a1';
+
+/**
+ * The starting-money step on the accounts above: empty, recorded once
+ * (to change), or changed once already (final).
+ */
+function StartingMoney({
+  recorded = 'no',
+}: {
+  readonly recorded?: 'no' | 'once' | 'final';
+}) {
+  const [fakes] = useState(() => {
+    const chart = moneyChart();
+    const ledger = new FakeLedger({ today: STARTING_TODAY });
+    const accounts = chart.chartOf(MONEY_BUSINESS);
+    const idOf = (test: (name: string, code: string) => boolean) =>
+      accounts.find((one) => test(one.name.en, one.code))?.id ?? '';
+    const place = { businessId: MONEY_BUSINESS };
+    const figures = (bank: string) => ({
+      date: '2026-12-15',
+      capital: [
+        {
+          accountId: idOf((name) => name.startsWith('City Bank')),
+          branchId: STARTING_BRANCH,
+          amount: bank,
+        },
+        {
+          accountId: idOf((name) => name.startsWith('Till')),
+          branchId: STARTING_BRANCH,
+          amount: '150000',
+        },
+      ],
+      costs: [
+        {
+          accountId: idOf((_, code) => code === '6324'),
+          branchId: STARTING_BRANCH,
+          amount: '85000',
+          memo: 'Notary and legal fees',
+        },
+        {
+          accountId: idOf((_, code) => code === '244'),
+          branchId: STARTING_BRANCH,
+          amount: '240000',
+          memo: 'Equipment',
+        },
+      ],
+    });
+    if (recorded !== 'no') {
+      void ledger
+        .postStartingMoney(
+          place,
+          { ...figures('1000000'), replaces: null },
+          'a',
+        )
+        .then((first) =>
+          recorded === 'final'
+            ? ledger.postStartingMoney(
+                place,
+                { ...figures('1200000'), replaces: first.journal.id },
+                'b',
+              )
+            : undefined,
+        );
+    }
+    return { chart, ledger };
+  });
+  return (
+    <StartingMoneyStep
+      country={SAMPLE_NORTHLAND}
+      chart={fakes.chart}
+      ledger={fakes.ledger}
+      place={{ businessId: MONEY_BUSINESS }}
+      currency="XAF"
+      branchId={STARTING_BRANCH}
+      today={STARTING_TODAY}
+      onContinue={() => undefined}
+      onSkip={() => undefined}
+      onBack={() => undefined}
+      topEnd={<Avatar initials="AM" />}
+    />
+  );
+}
+
+export const YourStartingMoney: Story = {
+  name: 'Your starting money',
+  tags: ['wide'],
+  render: () => <StartingMoney />,
+};
+
+export const YourStartingMoneyNarrow: Story = {
+  name: 'Your starting money, on a phone',
+  render: () => <StartingMoney />,
+};
+
+export const StartingMoneyRecorded: Story = {
+  name: 'Your starting money, recorded',
+  tags: ['wide'],
+  render: () => <StartingMoney recorded="once" />,
+};
+
+export const StartingMoneyFinal: Story = {
+  name: 'Your starting money, changed once already',
+  tags: ['wide'],
+  render: () => <StartingMoney recorded="final" />,
 };

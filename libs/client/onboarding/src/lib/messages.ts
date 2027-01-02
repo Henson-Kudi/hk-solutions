@@ -12,6 +12,7 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'onboarding.step.role': 'Your role',
     'onboarding.step.start': 'Starting point',
     'onboarding.step.money': 'Where your money is',
+    'onboarding.step.starting': 'Starting money',
     'onboarding.step.setup': 'Business setup',
     'onboarding.step.products': 'Products',
     'onboarding.note':
@@ -120,6 +121,54 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'problem.ACCOUNTS_CODE_TAKEN':
       'That account number was just taken. Try again to use the next one.',
 
+    'onboarding.starting.title': 'Your starting money',
+    'onboarding.starting.description':
+      'What the owners put in to start the business, and the costs they paid themselves to set it up. This gives your books their first balances.',
+    'onboarding.starting.date': 'When the money came in',
+    'onboarding.starting.dateHint':
+      'The day the capital was paid in. Today or an earlier day.',
+    'onboarding.starting.capital': 'Capital brought in',
+    'onboarding.starting.capitalHint':
+      'The money the owners put in, and where it went. Split it if part went to the bank and part into the till.',
+    'onboarding.starting.paidInto': 'Paid into',
+    'onboarding.starting.amount': 'Amount',
+    'onboarding.starting.addCapital': 'Add another account',
+    'onboarding.starting.noMoneyAccounts':
+      'Add a bank account, wallet or cash till in the last step to record capital.',
+    'onboarding.starting.costs': 'Costs the owners paid',
+    'onboarding.starting.costsHint':
+      'Set-up costs paid from the owners’ own pockets. The business owes them back.',
+    'onboarding.starting.what': 'What it was for',
+    'onboarding.starting.other': 'Something else',
+    'onboarding.starting.account': 'Account',
+    'onboarding.starting.addCost': 'Add a cost',
+    'onboarding.starting.remove': 'Remove',
+    'onboarding.starting.removeCapital': 'Remove capital line {n}',
+    'onboarding.starting.removeCost': 'Remove cost {n}',
+    'onboarding.starting.sameAccount':
+      'Already listed above. Add the amounts together on one line.',
+    'onboarding.starting.nothing':
+      'Add the capital or a cost, or skip this step for now.',
+    'onboarding.starting.records': 'What this records',
+    'onboarding.starting.moneyIn': 'Money in',
+    'onboarding.starting.ownersCapital': 'The owners’ capital',
+    'onboarding.starting.cost': 'Cost',
+    'onboarding.starting.owed': 'Owed back to the owners',
+    'onboarding.starting.skip': 'Skip for now',
+    'onboarding.starting.recorded': 'Recorded on {date}',
+    'onboarding.starting.recordedBody':
+      'You can change these figures once. After that, a correction is made as an ordinary entry.',
+    'onboarding.starting.final': 'Recorded on {date}, and already changed once',
+    'onboarding.starting.finalBody':
+      'A further correction is made as an ordinary entry, from the books.',
+    'onboarding.starting.failed': 'We couldn’t load your starting money.',
+    'problem.LEDGER_STARTING_MONEY_INVALID':
+      'These figures couldn’t be recorded. Check the date, the accounts and the amounts.',
+    'problem.LEDGER_STARTING_MONEY_EXISTS':
+      'Someone recorded the starting money meanwhile. Here it is; change it if you need to.',
+    'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
+      'The starting money has already been changed once. A further correction is made as an ordinary entry.',
+
     'problem.TENANCY_REGISTRATION_INVALID': 'Check the registration details.',
     'problem.TENANCY_TENANT_LIMIT':
       'You own as many accounts as are allowed. Add the business to one of them.',
@@ -134,6 +183,7 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'onboarding.step.role': 'Votre rôle',
     'onboarding.step.start': 'Point de départ',
     'onboarding.step.money': 'Où est votre argent',
+    'onboarding.step.starting': 'Argent de départ',
     'onboarding.step.setup': 'Mise en place',
     'onboarding.step.products': 'Produits',
     'onboarding.note':
@@ -248,6 +298,56 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
       'Quelqu’un a modifié ce compte entre-temps. Vérifiez le nom et réessayez.',
     'problem.ACCOUNTS_CODE_TAKEN':
       'Ce numéro de compte vient d’être pris. Réessayez pour utiliser le suivant.',
+
+    'onboarding.starting.title': 'Votre argent de départ',
+    'onboarding.starting.description':
+      'Ce que les propriétaires ont apporté pour lancer l’entreprise, et les frais de création qu’ils ont payés eux-mêmes. Cela donne à votre comptabilité ses premiers soldes.',
+    'onboarding.starting.date': 'Date d’arrivée de l’argent',
+    'onboarding.starting.dateHint':
+      'Le jour où le capital a été versé. Aujourd’hui ou un jour précédent.',
+    'onboarding.starting.capital': 'Capital apporté',
+    'onboarding.starting.capitalHint':
+      'L’argent apporté par les propriétaires, et où il est allé. Répartissez-le si une partie est à la banque et une partie en caisse.',
+    'onboarding.starting.paidInto': 'Versé sur',
+    'onboarding.starting.amount': 'Montant',
+    'onboarding.starting.addCapital': 'Ajouter un autre compte',
+    'onboarding.starting.noMoneyAccounts':
+      'Ajoutez un compte bancaire, un portefeuille ou une caisse à l’étape précédente pour saisir le capital.',
+    'onboarding.starting.costs': 'Frais payés par les propriétaires',
+    'onboarding.starting.costsHint':
+      'Les frais de création payés de la poche des propriétaires. L’entreprise les leur doit.',
+    'onboarding.starting.what': 'Nature des frais',
+    'onboarding.starting.other': 'Autre chose',
+    'onboarding.starting.account': 'Compte',
+    'onboarding.starting.addCost': 'Ajouter des frais',
+    'onboarding.starting.remove': 'Retirer',
+    'onboarding.starting.removeCapital': 'Retirer la ligne de capital {n}',
+    'onboarding.starting.removeCost': 'Retirer les frais {n}',
+    'onboarding.starting.sameAccount':
+      'Déjà indiqué plus haut. Additionnez les montants sur une seule ligne.',
+    'onboarding.starting.nothing':
+      'Ajoutez le capital ou des frais, ou passez cette étape pour l’instant.',
+    'onboarding.starting.records': 'Ce qui sera enregistré',
+    'onboarding.starting.moneyIn': 'Argent reçu',
+    'onboarding.starting.ownersCapital': 'Le capital des propriétaires',
+    'onboarding.starting.cost': 'Frais',
+    'onboarding.starting.owed': 'Dû aux propriétaires',
+    'onboarding.starting.skip': 'Passer pour l’instant',
+    'onboarding.starting.recorded': 'Enregistré le {date}',
+    'onboarding.starting.recordedBody':
+      'Vous pouvez modifier ces montants une fois. Ensuite, une correction se fait par une écriture ordinaire.',
+    'onboarding.starting.final':
+      'Enregistré le {date}, et déjà modifié une fois',
+    'onboarding.starting.finalBody':
+      'Toute autre correction se fait par une écriture ordinaire, depuis la comptabilité.',
+    'onboarding.starting.failed':
+      'Impossible de charger votre argent de départ.',
+    'problem.LEDGER_STARTING_MONEY_INVALID':
+      'Ces montants n’ont pas pu être enregistrés. Vérifiez la date, les comptes et les montants.',
+    'problem.LEDGER_STARTING_MONEY_EXISTS':
+      'Quelqu’un a enregistré l’argent de départ entre-temps. Le voici ; modifiez-le si besoin.',
+    'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
+      'L’argent de départ a déjà été modifié une fois. Toute autre correction se fait par une écriture ordinaire.',
 
     'problem.TENANCY_REGISTRATION_INVALID':
       'Vérifiez les informations d’immatriculation.',

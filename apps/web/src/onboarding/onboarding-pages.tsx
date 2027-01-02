@@ -5,6 +5,7 @@ import {
   STARTING_POINTS,
   SecurityGate,
   StartStep,
+  StartingMoneyStep,
   type StartingPoint,
 } from '@hk/client/onboarding';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +19,12 @@ import { SETUP_COUNTRIES, defaultCountry } from '../app/countries';
 import { AccountMenu, LoadFailedPage, Starting } from '../app/frame';
 import { useServices } from '../app/services';
 import { businessPath, setupPath, setupStepPath } from '../app/paths';
-import { queryKeys, useAccess, useMyBusinesses } from '../business/queries';
+import {
+  queryKeys,
+  useAccess,
+  useBranches,
+  useMyBusinesses,
+} from '../business/queries';
 
 /**
  * /new-business: the account secured first (ADR 0095), then the company.
@@ -157,7 +163,67 @@ export function MoneyPage() {
       startingPoint={from}
       topEnd={<AccountMenu showBusinesses />}
       onBack={() => void navigate(setupStepPath(businessId, 'start', from))}
-      onContinue={() => void navigate(businessPath(businessId))}
+      onContinue={() =>
+        void navigate(
+          from === 'new'
+            ? setupStepPath(businessId, 'starting-money', from)
+            : businessPath(businessId),
+        )
+      }
+    />
+  );
+}
+
+/** Today where the person is, as "2027-01-02". */
+function todayHere(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** Step 5 of a new business: its starting money, into its main branch. */
+export function StartingMoneyPage() {
+  const { businessId = '' } = useParams();
+  const [search] = useSearchParams();
+  const { chart, ledger } = useServices();
+  const navigate = useNavigate();
+  const businesses = useMyBusinesses();
+  const branches = useBranches(businessId);
+  // A business that was running already gives its balances instead (c2c).
+  if (search.get('from') !== 'new')
+    return <Navigate to={setupStepPath(businessId, 'start')} replace />;
+  if (businesses.isPending || branches.isPending) return <Starting />;
+  if (businesses.isError || branches.isError)
+    return (
+      <LoadFailedPage
+        onRetry={() => {
+          void businesses.refetch();
+          void branches.refetch();
+        }}
+      />
+    );
+  const business = businesses.data.businesses.find(
+    (one) => one.businessId === businessId,
+  );
+  if (business === undefined && businesses.isFetching) return <Starting />;
+  const country = SETUP_COUNTRIES.find((one) => one.code === business?.country);
+  const main = branches.data.branches.find((one) => one.isMain);
+  if (business === undefined || country === undefined || main === undefined)
+    return <Navigate to={businessPath(businessId)} replace />;
+  const home = () => void navigate(businessPath(businessId));
+  return (
+    <StartingMoneyStep
+      country={country}
+      chart={chart}
+      ledger={ledger}
+      place={{ businessId }}
+      currency={business.currency}
+      branchId={main.id}
+      today={todayHere()}
+      topEnd={<AccountMenu showBusinesses />}
+      onBack={() => void navigate(setupStepPath(businessId, 'money', 'new'))}
+      onContinue={home}
+      onSkip={home}
     />
   );
 }

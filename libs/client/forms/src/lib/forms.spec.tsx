@@ -17,6 +17,7 @@ import {
   Form,
   FormDecimalField,
   FormCodeField,
+  FormDateField,
   FormPhoneField,
   FormProblem,
   FormSearchSelect,
@@ -28,7 +29,7 @@ import {
   type ZodFormSchema,
 } from '../index';
 import { FORMS_MESSAGES } from './messages';
-import { amount, choice, code, phone } from './schemas';
+import { amount, choice, code, day, phone } from './schemas';
 
 // A feature's own words: a rule of its schema, and a problem code.
 const FEATURE = defineCatalogs({
@@ -370,6 +371,39 @@ describe('forms', () => {
         expect((box as HTMLInputElement).value).toBe('050 123 4567'),
       );
     });
+  });
+
+  it('keeps a day as the API writes it, and names the last day allowed in French', async () => {
+    const user = userEvent.setup();
+    const submitted = vi.fn();
+    const schema = z.object({ date: day({ max: '2027-01-02' }) });
+    renderFr(
+      <TestForm
+        schema={schema}
+        defaultValues={{ date: '2027-01-05' }}
+        onSubmit={submitted}
+      >
+        {(form) => (
+          <FormDateField control={form.control} name="date" label="Date" />
+        )}
+      </TestForm>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(
+      await screen.findByText(
+        /Choisissez le 2 janv\. 2027 ou un jour précédent\./,
+      ),
+    ).toBeTruthy();
+    expect(submitted).not.toHaveBeenCalled();
+
+    const [dayPart] = screen.getAllByRole('spinbutton');
+    if (dayPart === undefined) throw new Error('a day part');
+    await user.click(dayPart);
+    await user.keyboard('01');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(submitted).toHaveBeenCalledWith({ date: '2027-01-01' }),
+    );
   });
 
   it('keeps the id of a pick, from a search select or a select', async () => {

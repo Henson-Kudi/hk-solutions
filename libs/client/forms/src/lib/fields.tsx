@@ -1,10 +1,12 @@
 import {
   CodeField,
+  DateField,
   PhoneField,
   SearchSelect,
   Select,
   TextField,
   type CodeFieldProps,
+  type DateFieldProps,
   type PhoneFieldProps,
   type SearchSelectItem,
   type SearchSelectProps,
@@ -41,6 +43,35 @@ const errorText = (
   error === undefined
     ? undefined
     : error.message || intl.formatMessage({ id: 'forms.error.invalid' });
+
+export type FormDateFieldProps<Values extends FieldValues, Output> = Bound<
+  Values,
+  Output,
+  string | null
+> &
+  Omit<DateFieldProps, Unbound | 'inputRef'>;
+
+/** A DateField whose day ("2027-01-02") and error live in the form. Pair it with day(). */
+export function FormDateField<Values extends FieldValues, Output>({
+  control,
+  name,
+  ...props
+}: FormDateFieldProps<Values, Output>) {
+  const intl = useIntl();
+  const { field, fieldState } = useController({ control, name });
+  return (
+    <DateField
+      {...props}
+      name={field.name}
+      value={field.value}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      inputRef={field.ref}
+      isDisabled={field.disabled ?? props.isDisabled}
+      error={errorText(intl, fieldState.error)}
+    />
+  );
+}
 
 export type FormTextFieldProps<Values extends FieldValues, Output> = Bound<
   Values,
