@@ -24,6 +24,8 @@ import {
 import { SecurityGate } from './security-gate';
 import { StartStep } from './start-step';
 import { StartingMoneyStep } from './starting-money-step';
+import { OpeningBalancesStep } from './opening-balances-step';
+import { openingAccounts, openingRequest } from './opening-balances';
 
 /**
  * Setting a business up, on the fakes, with the two sample countries.
@@ -268,4 +270,119 @@ export const StartingMoneyFinal: Story = {
   name: 'Your starting money, changed once already',
   tags: ['wide'],
   render: () => <StartingMoney recorded="final" />,
+};
+
+const OPENING_TODAY = '2027-03-10';
+
+/**
+ * The opening-balances step of a business moving in, on the accounts
+ * above: empty (mid-year, so the year so far shows), recorded once, or
+ * changed once already.
+ */
+function OpeningBalances({
+  recorded = 'no',
+}: {
+  readonly recorded?: 'no' | 'once' | 'final';
+}) {
+  const [fakes] = useState(() => {
+    const chart = moneyChart();
+    const ledger = new FakeLedger();
+    const accounts = chart.chartOf(MONEY_BUSINESS);
+    const parts = openingAccounts(
+      SAMPLE_NORTHLAND,
+      'private_limited',
+      accounts,
+    );
+    const idOf = (test: (name: string, code: string) => boolean) =>
+      accounts.find((one) => test(one.name.en, one.code))?.id ?? null;
+    const place = { businessId: MONEY_BUSINESS };
+    const figures = (bank: string) =>
+      openingRequest(
+        {
+          lastDay: '2027-02-28',
+          money: [
+            {
+              accountId: idOf((name) => name.startsWith('City Bank')),
+              amount: bank,
+            },
+            {
+              accountId: idOf((name) => name.startsWith('Till')),
+              amount: '85000',
+            },
+          ],
+          stock: [
+            { accountId: idOf((_, code) => code === '311'), amount: '1250000' },
+          ],
+          equipment: [
+            { accountId: idOf((_, code) => code === '244'), amount: '600000' },
+          ],
+          loans: [
+            { accountId: idOf((_, code) => code === '162'), amount: '900000' },
+          ],
+          other: [],
+          capital: '1000000',
+          sales: '3400000',
+          costs: '2600000',
+        },
+        parts,
+        accounts,
+        1,
+        STARTING_BRANCH,
+        null,
+      );
+    if (recorded !== 'no') {
+      void ledger
+        .putOpeningBalances(place, figures('2400000'), 'a')
+        .then((first) =>
+          recorded === 'final'
+            ? ledger.putOpeningBalances(
+                place,
+                { ...figures('2450000'), replaces: first.journal.id },
+                'b',
+              )
+            : undefined,
+        );
+    }
+    return { chart, ledger };
+  });
+  return (
+    <OpeningBalancesStep
+      country={SAMPLE_NORTHLAND}
+      chart={fakes.chart}
+      ledger={fakes.ledger}
+      place={{ businessId: MONEY_BUSINESS }}
+      currency="XAF"
+      legalForm="private_limited"
+      fiscalYearStartMonth={1}
+      branchId={STARTING_BRANCH}
+      today={OPENING_TODAY}
+      onContinue={() => undefined}
+      onSkip={() => undefined}
+      onBack={() => undefined}
+      topEnd={<Avatar initials="AM" />}
+    />
+  );
+}
+
+export const YourOpeningBalances: Story = {
+  name: 'Your opening balances',
+  tags: ['wide'],
+  render: () => <OpeningBalances />,
+};
+
+export const YourOpeningBalancesNarrow: Story = {
+  name: 'Your opening balances, on a phone',
+  render: () => <OpeningBalances />,
+};
+
+export const OpeningBalancesRecorded: Story = {
+  name: 'Your opening balances, recorded',
+  tags: ['wide'],
+  render: () => <OpeningBalances recorded="once" />,
+};
+
+export const OpeningBalancesFinal: Story = {
+  name: 'Your opening balances, changed once already',
+  tags: ['wide'],
+  render: () => <OpeningBalances recorded="final" />,
 };

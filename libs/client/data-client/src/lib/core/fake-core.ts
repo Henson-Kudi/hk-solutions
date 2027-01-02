@@ -1,5 +1,6 @@
 import type {
   BranchView,
+  BusinessView,
   EntitlementView,
   HomeFocusKey,
   MyAccess,
@@ -15,6 +16,10 @@ export interface FakeBusiness {
   readonly access: Omit<MyAccess, 'businessId'>;
   readonly entitlements: readonly EntitlementView[];
   readonly branches: readonly BranchView[];
+  /** The month its fiscal year starts, 1 to 12; January when left out. */
+  readonly fiscalYearStartMonth?: number;
+  /** IANA; UTC when left out. */
+  readonly timeZone?: string;
 }
 
 /**
@@ -36,6 +41,28 @@ export class FakeCore implements CorePort {
     this.calls.push('myBusinesses');
     return {
       businesses: [...this.businesses.values()].map((each) => each.business),
+    };
+  }
+
+  async business(place: Place): Promise<BusinessView> {
+    this.calls.push('business');
+    const found = this.find(place);
+    const { business } = found;
+    return {
+      id: business.businessId,
+      name: business.name,
+      legalName: null,
+      legalForm: 'sole_trader',
+      country: business.country,
+      currency: business.currency,
+      timeZone: found.timeZone ?? 'UTC',
+      fiscalYearStartMonth: found.fiscalYearStartMonth ?? 1,
+      accountingBasis: 'accrual',
+      registration: {},
+      hiddenFields: [],
+      registrationMissing: [],
+      status: business.status,
+      createdAt: '2027-01-01T08:00:00.000Z',
     };
   }
 

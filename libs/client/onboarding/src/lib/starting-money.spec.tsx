@@ -57,7 +57,15 @@ const codes = (accounts: readonly AccountView[]) =>
 describe('the starting money, worked out', () => {
   it('takes capital on money accounts, and costs on expenses or other assets', () => {
     expect(codes(capitalAccounts(CHART))).toEqual(['521', '552', '571']);
-    expect(codes(costAccounts(CHART))).toEqual(['244', '6324', '6328', '6468']);
+    // Not a customers' account (411): it needs the customer named.
+    expect(codes(costAccounts(CHART))).toEqual([
+      '244',
+      '6324',
+      '6328',
+      '311',
+      '601',
+      '6468',
+    ]);
   });
 
   it('offers the country’s kinds whose account the chart has', () => {

@@ -1,9 +1,13 @@
 import type {
   JournalView,
+  OpeningBalancesPosted,
+  OpeningBalancesView,
+  PostOpeningBalancesRequest,
   PostStartingMoneyRequest,
   StartingMoneyPosted,
   StartingMoneyView,
 } from '@hk/contracts/core-api';
+import { Decimal } from '@hk/platform/universal';
 import type { Place } from '../api-client';
 import { ApiProblem } from '../errors';
 import type { LedgerPort } from './ledger-port';
@@ -20,7 +24,23 @@ export interface FakeLedgerOptions {
   readonly owedAccountId?: string;
   /** The currency the journal is kept in. */
   readonly currency?: string;
+  /**
+   * The income and expense accounts, by id, and the first day of each
+   * fiscal year ("2027-01-01"): an opening on such a day refuses them.
+   */
+  readonly resultAccountIds?: readonly string[];
+  readonly yearStarts?: readonly string[];
 }
+
+interface HeldOpening {
+  journal: JournalView;
+  replacements: number;
+  request: PostOpeningBalancesRequest;
+}
+
+/** What an opening records, whatever it replaces: the same twice posts nothing. */
+const balancesOf = (request: PostOpeningBalancesRequest) =>
+  JSON.stringify([request.asOf, request.lines, request.difference]);
 
 /** What a request records, whatever it replaces: the same twice posts nothing. */
 const figuresOf = (request: PostStartingMoneyRequest) =>
@@ -45,6 +65,10 @@ export class FakeLedger implements LedgerPort {
   readonly posted: PostStartingMoneyRequest[] = [];
   private readonly held = new Map<string, Held>();
   private readonly byKey = new Map<string, StartingMoneyPosted>();
+  private readonly openings = new Map<string, HeldOpening>();
+  private readonly openingByKey = new Map<string, OpeningBalancesPosted>();
+  /** The opening balances that were sent and posted, as they came. */
+  readonly openingsPosted: PostOpeningBalancesRequest[] = [];
   private next = 1;
   /** Set to refuse the next request, once, with this problem. */
   refuseNext: { status: number; code: string } | null = null;
@@ -128,6 +152,158 @@ export class FakeLedger implements LedgerPort {
             reversalOf: current.journal.id,
           };
     return this.answer(idempotencyKey, replaced, reversal, false);
+  }
+
+  async openingBalances(place: Place): Promise<OpeningBalancesView> {
+    this.calls.push('openingBalances');
+    const held = this.openings.get(place.businessId);
+    return {
+      opening:
+        held === undefined
+          ? null
+          : {
+              journal: held.journal,
+              replacements: held.replacements,
+              mayReplace: held.replacements === 0,
+            },
+    };
+  }
+
+  async putOpeningBalances(
+    place: Place,
+    request: PostOpeningBalancesRequest,
+    idempotencyKey: string,
+  ): Promise<OpeningBalancesPosted> {
+    this.calls.push('putOpeningBalances');
+    const again = this.openingByKey.get(idempotencyKey);
+    if (again !== undefined) return again;
+    const refusal = this.refuseNext;
+    if (refusal !== null) {
+      this.refuseNext = null;
+      throw new ApiProblem(refusal);
+    }
+    const invalid = (reason: string, details: Record<string, string> = {}) =>
+      new ApiProblem({
+        status: 422,
+        code: 'LEDGER_OPENING_INVALID',
+        details: { reason, ...details },
+      });
+    if (request.lines.length === 0) throw invalid('no_lines');
+    const keys = new Set(
+      request.lines.map(
+        (l) => `${l.accountId}|${l.branchId}|${l.contactId ?? ''}`,
+      ),
+    );
+    if (keys.size !== request.lines.length) throw invalid('line_repeated');
+    for (const line of request.lines) {
+      const debit = Decimal.from(line.debit);
+      const credit = Decimal.from(line.credit);
+      if (debit.isPositive() === credit.isPositive())
+        throw invalid('one_side_only');
+    }
+    const result = new Set(this.options.resultAccountIds ?? []);
+    if (
+      (this.options.yearStarts ?? []).includes(request.asOf) &&
+      request.lines.some((l) => result.has(l.accountId))
+    )
+      throw invalid('result_account_at_year_start');
+    let gap = Decimal.from('0');
+    for (const line of request.lines)
+      gap = gap.plus(line.debit).minus(line.credit);
+    const difference = gap.isZero()
+      ? null
+      : {
+          amount: gap.abs().toString(),
+          side: gap.isPositive() ? ('credit' as const) : ('debit' as const),
+        };
+    if (difference !== null && request.difference === null)
+      throw invalid('unbalanced', {
+        difference: difference.amount,
+        side: difference.side,
+      });
+
+    const current = this.openings.get(place.businessId);
+    const answer = (
+      held: HeldOpening,
+      reversal: JournalView | null,
+      replayed: boolean,
+    ): OpeningBalancesPosted => {
+      const posted = {
+        journal: held.journal,
+        replacements: held.replacements,
+        mayReplace: held.replacements === 0,
+        difference,
+        reversal,
+        replayed,
+      };
+      this.openingByKey.set(idempotencyKey, posted);
+      return posted;
+    };
+    if (current !== undefined) {
+      if (balancesOf(current.request) === balancesOf(request))
+        return answer(current, null, true);
+      if (request.replaces !== current.journal.id)
+        throw new ApiProblem({
+          status: 409,
+          code: 'LEDGER_OPENING_BALANCES_EXIST',
+          details: { journalId: current.journal.id },
+        });
+      if (current.replacements > 0)
+        throw new ApiProblem({
+          status: 409,
+          code: 'LEDGER_OPENING_NOT_REPLACEABLE',
+        });
+    }
+    const n = this.next++;
+    const lines = request.lines.map((line) => ({
+      accountId: line.accountId,
+      branchId: line.branchId,
+      debit: line.debit,
+      credit: line.credit,
+      amountTxn: Decimal.from(line.debit).isPositive()
+        ? line.debit
+        : line.credit,
+      ...(line.contactId === undefined ? {} : { contactId: line.contactId }),
+    }));
+    if (difference !== null && request.difference !== null)
+      lines.push({
+        accountId: request.difference.accountId,
+        branchId: request.difference.branchId,
+        debit: difference.side === 'debit' ? difference.amount : '0',
+        credit: difference.side === 'credit' ? difference.amount : '0',
+        amountTxn: difference.amount,
+      });
+    const held: HeldOpening = {
+      journal: {
+        ...this.journalOf({
+          date: request.asOf,
+          capital: [],
+          costs: [],
+          replaces: null,
+        }),
+        id: ID(0x6000 + n),
+        journalType: 'OPENING',
+        source: {
+          product: 'core',
+          documentType: 'core.opening_balances',
+          documentId: ID(0x6000 + n),
+        },
+        lines,
+      },
+      replacements: current === undefined ? 0 : current.replacements + 1,
+      request,
+    };
+    this.openings.set(place.businessId, held);
+    this.openingsPosted.push(request);
+    const reversal =
+      current === undefined
+        ? null
+        : {
+            ...current.journal,
+            id: ID(0x6e00 + n),
+            reversalOf: current.journal.id,
+          };
+    return answer(held, reversal, false);
   }
 
   private answer(

@@ -131,6 +131,7 @@ export function MoneyStep({
   return (
     <OnboardingFrame
       step="money"
+      startingPoint={startingPoint}
       title={t('onboarding.money.title')}
       description={t('onboarding.money.description')}
       topEnd={topEnd}

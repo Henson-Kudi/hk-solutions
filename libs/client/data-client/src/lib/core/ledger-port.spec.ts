@@ -156,3 +156,151 @@ describe('the fake ledger', () => {
     ).toBeUndefined();
   });
 });
+
+const EQUITY = '01940000-0000-7000-8000-0000000000f1';
+const SALES = '01940000-0000-7000-8000-0000000000f2';
+
+const opening = (
+  lines: { accountId: string; debit: string; credit: string }[],
+  replaces: string | null = null,
+  asOf = '2026-11-01',
+) => ({
+  asOf,
+  lines: lines.map((line) => ({ ...line, branchId: BRANCH })),
+  difference: { accountId: EQUITY, branchId: BRANCH },
+  replaces,
+});
+
+describe('opening balances over HTTP', () => {
+  it('reads them and puts them, the write with its key', async () => {
+    const posted = await new FakeLedger().putOpeningBalances(
+      place,
+      opening([{ accountId: CASH, debit: '100', credit: '0' }]),
+      'seed',
+    );
+    const { fetch, asked } = recordingFetch(
+      json(200, { opening: null }),
+      json(200, posted),
+    );
+    const http = httpLedger(client(fetch));
+    expect(await http.openingBalances(place)).toEqual({ opening: null });
+    await http.putOpeningBalances(
+      place,
+      opening([{ accountId: CASH, debit: '100', credit: '0' }]),
+      'open-key',
+    );
+    expect(asked.map((each) => `${each.init.method} ${each.url}`)).toEqual([
+      'GET /v1/ledger/opening-balances',
+      'PUT /v1/ledger/opening-balances',
+    ]);
+    expect(asked[1]?.init.headers).toMatchObject({
+      [IDEMPOTENCY_KEY_HEADER]: 'open-key',
+      'x-business-id': BUSINESS,
+    });
+  });
+});
+
+describe('the fake ledger’s opening balances', () => {
+  it('puts what is missing on the account named, on the side that balances', async () => {
+    const ledger = new FakeLedger();
+    const posted = await ledger.putOpeningBalances(
+      place,
+      opening([
+        { accountId: CASH, debit: '500000', credit: '0' },
+        { accountId: BANK, debit: '0', credit: '200000' },
+      ]),
+      'a',
+    );
+    expect(posted.difference).toEqual({ amount: '300000', side: 'credit' });
+    expect(posted.journal.lines.at(-1)).toMatchObject({
+      accountId: EQUITY,
+      debit: '0',
+      credit: '300000',
+    });
+    expect(posted.journal.journalType).toBe('OPENING');
+  });
+
+  it('refuses a difference with no account, saying how much and on which side', async () => {
+    const problem = await problemOf(() =>
+      new FakeLedger().putOpeningBalances(
+        place,
+        {
+          ...opening([{ accountId: CASH, debit: '500000', credit: '0' }]),
+          difference: null,
+        },
+        'a',
+      ),
+    );
+    expect(problem).toMatchObject({
+      code: 'LEDGER_OPENING_INVALID',
+      details: { reason: 'unbalanced', difference: '500000', side: 'credit' },
+    });
+  });
+
+  it('refuses sales and costs on the first day of a fiscal year', async () => {
+    const ledger = new FakeLedger({
+      resultAccountIds: [SALES],
+      yearStarts: ['2027-01-01'],
+    });
+    const lines = [{ accountId: SALES, debit: '0', credit: '900' }];
+    expect(
+      await problemOf(() =>
+        ledger.putOpeningBalances(
+          place,
+          opening(lines, null, '2027-01-01'),
+          'a',
+        ),
+      ),
+    ).toMatchObject({ details: { reason: 'result_account_at_year_start' } });
+    await ledger.putOpeningBalances(
+      place,
+      opening(lines, null, '2026-11-01'),
+      'b',
+    );
+    expect(ledger.openingsPosted).toHaveLength(1);
+  });
+
+  it('replays the same balances, asks other ones to name what they replace, and replaces once', async () => {
+    const ledger = new FakeLedger();
+    const lines = [{ accountId: CASH, debit: '100', credit: '0' }];
+    const first = await ledger.putOpeningBalances(place, opening(lines), 'a');
+    expect(
+      await ledger.putOpeningBalances(
+        place,
+        opening(lines, first.journal.id),
+        'b',
+      ),
+    ).toMatchObject({ replayed: true });
+    const other = [{ accountId: CASH, debit: '200', credit: '0' }];
+    expect(
+      await problemOf(() =>
+        ledger.putOpeningBalances(place, opening(other), 'c'),
+      ),
+    ).toMatchObject({
+      status: 409,
+      code: 'LEDGER_OPENING_BALANCES_EXIST',
+      details: { journalId: first.journal.id },
+    });
+    const second = await ledger.putOpeningBalances(
+      place,
+      opening(other, first.journal.id),
+      'd',
+    );
+    expect(second).toMatchObject({ replacements: 1, mayReplace: false });
+    expect(
+      await problemOf(() =>
+        ledger.putOpeningBalances(
+          place,
+          opening(
+            [{ accountId: CASH, debit: '300', credit: '0' }],
+            second.journal.id,
+          ),
+          'e',
+        ),
+      ),
+    ).toMatchObject({ code: 'LEDGER_OPENING_NOT_REPLACEABLE' });
+    expect((await ledger.openingBalances(place)).opening).toMatchObject({
+      mayReplace: false,
+    });
+  });
+});

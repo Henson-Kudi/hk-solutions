@@ -16,6 +16,7 @@ import { ChooseBusinessPage, StartPage } from '../business/choose-business';
 import {
   MoneyPage,
   NewBusinessPage,
+  OpeningBalancesPage,
   SetupPage,
   StartingMoneyPage,
   StartingPointPage,
@@ -63,6 +64,10 @@ export const ROUTES: RouteObject[] = [
             element: <StartingPointPage />,
           },
           { path: 'b/:businessId/setup/money', element: <MoneyPage /> },
+          {
+            path: 'b/:businessId/setup/opening-balances',
+            element: <OpeningBalancesPage />,
+          },
           {
             path: 'b/:businessId/setup/starting-money',
             element: <StartingMoneyPage />,

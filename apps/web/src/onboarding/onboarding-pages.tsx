@@ -1,6 +1,7 @@
 import {
   CompanyStep,
   MoneyStep,
+  OpeningBalancesStep,
   RoleStep,
   STARTING_POINTS,
   SecurityGate,
@@ -23,6 +24,7 @@ import {
   queryKeys,
   useAccess,
   useBranches,
+  useBusinessDetails,
   useMyBusinesses,
 } from '../business/queries';
 
@@ -165,9 +167,11 @@ export function MoneyPage() {
       onBack={() => void navigate(setupStepPath(businessId, 'start', from))}
       onContinue={() =>
         void navigate(
-          from === 'new'
-            ? setupStepPath(businessId, 'starting-money', from)
-            : businessPath(businessId),
+          setupStepPath(
+            businessId,
+            from === 'new' ? 'starting-money' : 'opening-balances',
+            from,
+          ),
         )
       }
     />
@@ -179,6 +183,67 @@ function todayHere(): string {
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** Today in a time zone, as "2027-01-02". */
+function todayIn(timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (type: string) =>
+    parts.find((one) => one.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/** Step 5 of a business moving in: its opening balances, in its main branch. */
+export function OpeningBalancesPage() {
+  const { businessId = '' } = useParams();
+  const [search] = useSearchParams();
+  const { chart, ledger } = useServices();
+  const navigate = useNavigate();
+  const details = useBusinessDetails(businessId);
+  const branches = useBranches(businessId);
+  // A new business gives its starting money instead (c2b).
+  if (search.get('from') !== 'existing')
+    return <Navigate to={setupStepPath(businessId, 'start')} replace />;
+  if (details.isPending || branches.isPending) return <Starting />;
+  if (details.isError || branches.isError)
+    return (
+      <LoadFailedPage
+        onRetry={() => {
+          void details.refetch();
+          void branches.refetch();
+        }}
+      />
+    );
+  const business = details.data;
+  const country = SETUP_COUNTRIES.find((one) => one.code === business.country);
+  const main = branches.data.branches.find((one) => one.isMain);
+  if (country === undefined || main === undefined)
+    return <Navigate to={businessPath(businessId)} replace />;
+  const home = () => void navigate(businessPath(businessId));
+  return (
+    <OpeningBalancesStep
+      country={country}
+      chart={chart}
+      ledger={ledger}
+      place={{ businessId }}
+      currency={business.currency}
+      legalForm={business.legalForm}
+      fiscalYearStartMonth={business.fiscalYearStartMonth}
+      branchId={main.id}
+      today={todayIn(business.timeZone)}
+      topEnd={<AccountMenu showBusinesses />}
+      onBack={() =>
+        void navigate(setupStepPath(businessId, 'money', 'existing'))
+      }
+      onContinue={home}
+      onSkip={home}
+    />
+  );
 }
 
 /** Step 5 of a new business: its starting money, into its main branch. */

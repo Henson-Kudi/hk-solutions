@@ -4,10 +4,12 @@ import {
   CORE_BUSINESS_ROUTES,
   CORE_ME_ROUTES,
   branchList,
+  businessView,
   entitlementList,
   myAccess,
   myBusinesses,
   type BranchList,
+  type BusinessView,
   type HomeFocusKey,
   type EntitlementList,
   type MyAccess,
@@ -28,6 +30,8 @@ import type { ApiClient, Place } from '../api-client';
 export interface CorePort {
   /** The businesses the person can enter now (ADR 0082). */
   myBusinesses(signal?: AbortSignal): Promise<MyBusinesses>;
+  /** The business itself: its currency, time zone and fiscal year. */
+  business(place: Place, signal?: AbortSignal): Promise<BusinessView>;
   /** What the person may do in a business, as it stands (ADR 0135). */
   access(place: Place, signal?: AbortSignal): Promise<MyAccess>;
   /** Where each product stands in a business (ADR 0101). */
@@ -48,6 +52,10 @@ export function httpCore(client: ApiClient): CorePort {
   return {
     myBusinesses: (signal) =>
       client.call(get(CORE_ME_ROUTES.businesses, signal), myBusinesses),
+    business: (place, signal) =>
+      client.call(get(CORE_BUSINESS_ROUTES.business, signal), businessView, {
+        place,
+      }),
     access: (place, signal) =>
       client.call(get(CORE_BUSINESS_ROUTES.access, signal), myAccess, {
         place,

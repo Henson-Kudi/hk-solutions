@@ -5,6 +5,7 @@ import {
   day,
   decimal,
   FORM_RULE,
+  optionalAmount,
   optionalChoice,
   phone,
 } from './schemas';
@@ -72,6 +73,17 @@ describe('amount', () => {
 
   it('refuses a currency code that is not one', () => {
     expect(() => amount('xaf')).toThrow();
+  });
+});
+
+describe('optional amount', () => {
+  it('keeps an empty box as nothing, and checks a figure as amount does', () => {
+    const balance = optionalAmount('XAF', { min: '0' });
+    expect(balance.parse('  ')).toBe('');
+    expect(balance.parse('1500')).toBe('1500');
+    expect(rulesOf(balance.safeParse('15.5'))).toEqual(['decimals']);
+    expect(rulesOf(balance.safeParse('-1'))).toEqual(['atLeast']);
+    expect(rulesOf(balance.safeParse('abc'))).toEqual(['number']);
   });
 });
 
