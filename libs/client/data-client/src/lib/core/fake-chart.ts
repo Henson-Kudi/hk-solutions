@@ -6,7 +6,12 @@ import type {
 } from '@hk/contracts/core-api';
 import type { Place } from '../api-client';
 import { ApiProblem } from '../errors';
-import type { ChartPort, RenameAccount } from './chart-port';
+import type {
+  AccountsQuery,
+  ChangeAccount,
+  ChartPort,
+  RenameAccount,
+} from './chart-port';
 
 const ID = (n: number) =>
   `018f0000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -110,6 +115,10 @@ export class FakeChart implements ChartPort {
   private next = 1;
   /** Set to refuse the next change, once, with this code. */
   refuseNext: string | null = null;
+  /** Accounts the ledger says hold money: archiving them is refused. */
+  readonly withBalance = new Set<string>();
+  /** Accounts the ledger has postings on: their currency stays. */
+  readonly withPostings = new Set<string>();
 
   constructor(private readonly options: FakeChartOptions = {}) {}
 
@@ -147,10 +156,17 @@ export class FakeChart implements ChartPort {
     throw new ApiProblem({ status: 422, code });
   }
 
-  async accounts(place: Place): Promise<AccountList> {
+  async accounts(
+    place: Place,
+    _signal?: AbortSignal,
+    query?: AccountsQuery,
+  ): Promise<AccountList> {
     this.calls.push('accounts');
     const accounts = [...this.held(place)]
-      .filter((account) => account.status === 'ACTIVE')
+      .filter(
+        (account) =>
+          query?.includeArchived === true || account.status === 'ACTIVE',
+      )
       .sort((a, b) => a.code.localeCompare(b.code))
       // Copies, as over the wire: a later change must not reach them.
       .map((account) => ({ ...account }));
@@ -175,10 +191,14 @@ export class FakeChart implements ChartPort {
         : chart.find((account) => account.id === request.parentId);
     if (parent === undefined)
       throw new ApiProblem({ status: 404, code: 'ACCOUNTS_PARENT_NOT_FOUND' });
+    if (parent?.status === 'ARCHIVED')
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_PARENT_ARCHIVED' });
     const children = parent
       ? chart.filter((account) => account.parentId === parent.id)
       : [];
-    const inUse = parent !== null && parent.systemRole !== null;
+    const inUse =
+      parent !== null &&
+      (parent.systemRole !== null || this.withPostings.has(parent.id));
     if (request.takesOverParent === true && children.length > 0)
       throw new ApiProblem({ status: 422, code: 'ACCOUNTS_HEIR_NOT_NEEDED' });
     if (inUse && request.takesOverParent !== true)
@@ -233,6 +253,127 @@ export class FakeChart implements ChartPort {
     if (account.version !== change.version)
       throw new ApiProblem({ status: 409, code: 'ACCOUNTS_CHANGED_MEANWHILE' });
     Object.assign(account, { name: change.name, version: account.version + 1 });
+    const answer = { ...account };
+    this.byKey.set(idempotencyKey, answer);
+    return answer;
+  }
+
+  private found(chart: AccountView[], accountId: string): AccountView {
+    const account = chart.find((one) => one.id === accountId);
+    if (account === undefined)
+      throw new ApiProblem({ status: 404, code: 'ACCOUNTS_ACCOUNT_NOT_FOUND' });
+    return account;
+  }
+
+  async changeAccount(
+    place: Place,
+    accountId: string,
+    change: ChangeAccount,
+    idempotencyKey: string,
+  ): Promise<AccountView> {
+    this.calls.push('changeAccount');
+    const again = this.byKey.get(idempotencyKey);
+    if (again !== undefined) return again as AccountView;
+    const chart = this.held(place);
+    this.refusal();
+    const account = this.found(chart, accountId);
+    if (account.version !== change.version)
+      throw new ApiProblem({ status: 409, code: 'ACCOUNTS_CHANGED_MEANWHILE' });
+    if (account.status === 'ARCHIVED')
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_ARCHIVED' });
+    if (
+      change.code !== undefined &&
+      change.code !== account.code &&
+      account.locked
+    )
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_LOCKED' });
+    if (
+      change.code !== undefined &&
+      chart.some((one) => one.code === change.code && one.id !== account.id)
+    )
+      throw new ApiProblem({ status: 409, code: 'ACCOUNTS_CODE_TAKEN' });
+    if (
+      change.currency !== undefined &&
+      change.currency !== account.currency &&
+      this.withPostings.has(account.id)
+    )
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_CURRENCY_FIXED' });
+    const policy = change.branchPolicy ?? account.branchPolicy;
+    const allowed =
+      change.allowedBranchIds === undefined
+        ? account.allowedBranchIds
+        : change.allowedBranchIds;
+    if (
+      (policy === 'BRANCH_RESTRICTED') !==
+      (allowed !== null && allowed.length > 0)
+    )
+      throw new ApiProblem({
+        status: 422,
+        code: 'ACCOUNTS_BRANCH_POLICY_INVALID',
+      });
+    Object.assign(
+      account,
+      Object.fromEntries(
+        Object.entries(change).filter(
+          ([field, value]) => field !== 'version' && value !== undefined,
+        ),
+      ),
+      { version: account.version + 1 },
+    );
+    const answer = { ...account };
+    this.byKey.set(idempotencyKey, answer);
+    return answer;
+  }
+
+  async archiveAccount(
+    place: Place,
+    accountId: string,
+    idempotencyKey: string,
+  ): Promise<AccountView> {
+    this.calls.push('archiveAccount');
+    const again = this.byKey.get(idempotencyKey);
+    if (again !== undefined) return again as AccountView;
+    const chart = this.held(place);
+    this.refusal();
+    const account = this.found(chart, accountId);
+    if (account.status === 'ARCHIVED')
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_ARCHIVED' });
+    if (account.locked)
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_LOCKED' });
+    if (account.systemRole !== null)
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_HOLDS_ROLE' });
+    if (
+      chart.some(
+        (one) => one.parentId === account.id && one.status === 'ACTIVE',
+      )
+    )
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_HAS_CHILDREN' });
+    if (this.withBalance.has(account.id))
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_BALANCE_NOT_ZERO' });
+    Object.assign(account, {
+      status: 'ARCHIVED',
+      version: account.version + 1,
+    });
+    const answer = { ...account };
+    this.byKey.set(idempotencyKey, answer);
+    return answer;
+  }
+
+  async restoreAccount(
+    place: Place,
+    accountId: string,
+    idempotencyKey: string,
+  ): Promise<AccountView> {
+    this.calls.push('restoreAccount');
+    const again = this.byKey.get(idempotencyKey);
+    if (again !== undefined) return again as AccountView;
+    const chart = this.held(place);
+    this.refusal();
+    const account = this.found(chart, accountId);
+    const parent = chart.find((one) => one.id === account.parentId);
+    if (parent?.status === 'ARCHIVED')
+      throw new ApiProblem({ status: 422, code: 'ACCOUNTS_PARENT_ARCHIVED' });
+    Object.assign(account, { status: 'ACTIVE', version: account.version + 1 });
     const answer = { ...account };
     this.byKey.set(idempotencyKey, answer);
     return answer;

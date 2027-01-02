@@ -52,6 +52,7 @@ export const WEB_MESSAGES = defineCatalogs({
     'web.nav.accounting': 'Accounting',
     'web.nav.reports': 'Reports',
     'web.nav.tax': 'Tax',
+    'web.nav.settings': 'Settings',
 
     'web.home.description': 'What this business has, and where each stands.',
     'web.home.products': 'Products',
@@ -140,6 +141,7 @@ export const WEB_MESSAGES = defineCatalogs({
     'web.nav.accounting': 'Écritures',
     'web.nav.reports': 'Rapports',
     'web.nav.tax': 'Impôts',
+    'web.nav.settings': 'Paramètres',
 
     'web.home.description':
       'Ce que possède cette entreprise, et où en est chaque produit.',

@@ -11,6 +11,7 @@ import {
   HomeIcon,
   PeopleIcon,
   SellIcon,
+  SettingsIcon,
   SideNav,
   TaxIcon,
   WalletIcon,
@@ -33,7 +34,8 @@ import {
 } from 'react-router';
 import { AccountMenu, LoadFailedPage, Starting } from '../app/frame';
 import { useServices } from '../app/services';
-import { NEW_BUSINESS_PATH, businessPath } from '../app/paths';
+import { settingsPagesFor } from '@hk/client/settings';
+import { NEW_BUSINESS_PATH, businessPath, settingsPath } from '../app/paths';
 import { initialsOf } from './choose-business';
 import {
   chosenBranch,
@@ -190,6 +192,22 @@ function Frame({
         items: itemsOf(group),
       }))
       .filter((group) => group.items.length > 0),
+    // Settings for whoever may see one of its pages.
+    ...(settingsPagesFor(access).length > 0
+      ? [
+          {
+            id: 'settings',
+            items: [
+              {
+                id: 'settings',
+                label: intl.formatMessage({ id: 'web.nav.settings' }),
+                href: settingsPath(id),
+                icon: <SettingsIcon />,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const context: BusinessContext = {

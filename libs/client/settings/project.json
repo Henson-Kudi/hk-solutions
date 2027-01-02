@@ -1,0 +1,7 @@
+{
+  "name": "client-settings",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/client/settings/src",
+  "projectType": "library",
+  "tags": ["scope:client"]
+}

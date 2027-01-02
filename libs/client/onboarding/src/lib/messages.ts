@@ -13,7 +13,6 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'onboarding.step.start': 'Starting point',
     'onboarding.step.money': 'Where your money is',
     'onboarding.step.starting': 'Starting money',
-    'onboarding.step.setup': 'Business setup',
     'onboarding.step.products': 'Products',
     'onboarding.note':
       'About two minutes. Everything you skip waits for you as a task on Home.',
@@ -333,7 +332,6 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'onboarding.step.start': 'Point de départ',
     'onboarding.step.money': 'Où est votre argent',
     'onboarding.step.starting': 'Argent de départ',
-    'onboarding.step.setup': 'Mise en place',
     'onboarding.step.products': 'Produits',
     'onboarding.note':
       'Environ deux minutes. Tout ce que vous passez vous attend comme tâche sur l’accueil.',
