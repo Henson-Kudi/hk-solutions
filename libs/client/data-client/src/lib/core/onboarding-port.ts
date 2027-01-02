@@ -4,10 +4,13 @@ import {
   booksSetUp,
   businessStarted,
   onboardingProgress,
+  productsChosen,
   registrationChecked,
   type BooksSetUp,
   type BusinessStarted,
+  type ChooseProductsRequest,
   type OnboardingProgress,
+  type ProductsChosen,
   type RegistrationCheckRequest,
   type RegistrationChecked,
   type SetUpBooksRequest,
@@ -41,6 +44,17 @@ export interface OnboardingPort {
   progress(place: Place, signal?: AbortSignal): Promise<OnboardingProgress>;
   /** Its chart of accounts and its first fiscal year. Safe to ask again. */
   setUpBooks(place: Place, request: SetUpBooksRequest): Promise<BooksSetUp>;
+  /**
+   * Its products: starts its subscription and their trials, and with its
+   * books done opens it to its team. A business that has a subscription
+   * keeps it (`started` false). `idempotencyKey` is the screen's: sent
+   * again after an ApiUnreachable, it starts one subscription.
+   */
+  chooseProducts(
+    place: Place,
+    request: ChooseProductsRequest,
+    idempotencyKey: string,
+  ): Promise<ProductsChosen>;
 }
 
 /** The port over the gateway, for the web. */
@@ -72,6 +86,16 @@ export function httpOnboarding(client: ApiClient): OnboardingPort {
         { method: 'POST', path: CORE_ONBOARDING_ROUTES.books, body: request },
         booksSetUp,
         { place },
+      ),
+    chooseProducts: (place, request, idempotencyKey) =>
+      client.call(
+        {
+          method: 'POST',
+          path: CORE_ONBOARDING_ROUTES.products,
+          body: request,
+        },
+        productsChosen,
+        { place, idempotencyKey },
       ),
   };
 }

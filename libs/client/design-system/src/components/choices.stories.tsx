@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { useSample } from '../../.storybook/sample';
 import { Badge } from './badge';
+import { CheckCards } from './check-cards';
 import { Checkbox } from './checkbox';
 import { ChoiceCards } from './choice-cards';
 import { CopyButton } from './copy-button';
@@ -74,6 +75,89 @@ function Cards() {
 export const ChoiceCardsStory: Story = {
   name: 'Choice cards',
   render: () => <Cards />,
+};
+
+function Ticks() {
+  const t = useSample();
+  const [chosen, setChosen] = useState<string[]>(['sales', 'inventory']);
+  return (
+    <div className="max-w-2xl">
+      <CheckCards
+        label={t({
+          en: 'Choose what you need',
+          fr: 'Choisissez ce qu’il vous faut',
+          ar: 'اختر ما تحتاجه',
+        })}
+        labelVisible
+        selectedIds={chosen}
+        onChange={setChosen}
+        options={[
+          {
+            id: 'core',
+            title: t({ en: 'Core', fr: 'Socle', ar: 'الأساس' }),
+            description: t({
+              en: 'Your books, contacts and documents.',
+              fr: 'Vos comptes, contacts et documents.',
+              ar: 'حساباتك وجهات الاتصال والمستندات.',
+            }),
+            badge: (
+              <Badge>
+                {t({
+                  en: 'Always on',
+                  fr: 'Toujours inclus',
+                  ar: 'مفعّل دائمًا',
+                })}
+              </Badge>
+            ),
+            isLocked: true,
+          },
+          {
+            id: 'sales',
+            title: t({ en: 'Invoicing', fr: 'Facturation', ar: 'الفوترة' }),
+            description: t({
+              en: 'Quotes, invoices, payments and reminders.',
+              fr: 'Devis, factures, paiements et relances.',
+              ar: 'عروض الأسعار والفواتير والمدفوعات والتذكيرات.',
+            }),
+          },
+          {
+            id: 'inventory',
+            title: t({ en: 'Inventory', fr: 'Stock', ar: 'المخزون' }),
+            description: t({
+              en: 'Stock in each branch and warehouse.',
+              fr: 'Le stock de chaque agence et entrepôt.',
+              ar: 'المخزون في كل فرع ومستودع.',
+            }),
+            note: t({
+              en: 'Added for Point of sale',
+              fr: 'Ajouté pour la caisse',
+              ar: 'أضيف لنقطة البيع',
+            }),
+          },
+          {
+            id: 'pos',
+            title: t({ en: 'Point of sale', fr: 'Caisse', ar: 'نقطة البيع' }),
+            badge: (
+              <Badge tone="warning">
+                {t({ en: 'Beta', fr: 'Bêta', ar: 'تجريبي' })}
+              </Badge>
+            ),
+            description: t({
+              en: 'Tills that keep selling offline.',
+              fr: 'Des caisses qui vendent même hors ligne.',
+              ar: 'صناديق تواصل البيع دون اتصال.',
+            }),
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Any number ticked: one locked, one with a note. */
+export const CheckCardsStory: Story = {
+  name: 'Check cards',
+  render: () => <Ticks />,
 };
 
 function Codes() {

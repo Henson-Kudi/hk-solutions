@@ -1,5 +1,5 @@
 import { fakeChartFromTemplate } from '@hk/client/data-client';
-import type { AccountView } from '@hk/contracts/core-api';
+import type { AccountView, OfferView } from '@hk/contracts/core-api';
 import { err, ok } from '@hk/platform/universal';
 import type { CountrySetup } from './country-setup';
 
@@ -287,3 +287,36 @@ export const SAMPLE_COUNTRIES = [SAMPLE_NORTHLAND, SAMPLE_SOUTHLAND] as const;
 export function sampleChart(country: CountrySetup): AccountView[] {
   return fakeChartFromTemplate(country.chart.templates[0]?.accounts ?? []);
 }
+
+/**
+ * What a business of a sample country is offered: invented prices, in
+ * francs of no minor unit, a 30-day trial and two months free a year.
+ * Point of sale in beta; no Payroll, as a country may not have it yet.
+ */
+export const SAMPLE_OFFER: OfferView = {
+  currency: 'XAF',
+  base: { monthly: '5000', included: { users: 2, branches: 1 } },
+  products: [
+    { key: 'accounting', status: 'AVAILABLE', monthly: '9000', included: {} },
+    { key: 'sales', status: 'AVAILABLE', monthly: '10000', included: {} },
+    { key: 'purchases', status: 'AVAILABLE', monthly: '6000', included: {} },
+    {
+      key: 'inventory',
+      status: 'AVAILABLE',
+      monthly: '8000',
+      included: { warehouses: 1 },
+    },
+    { key: 'pos', status: 'BETA', monthly: '7000', included: { users: 1 } },
+    { key: 'hr', status: 'AVAILABLE', monthly: '6000', included: {} },
+  ],
+  bundles: [
+    {
+      key: 'retail',
+      products: ['sales', 'inventory', 'pos'],
+      discountPercent: '10',
+    },
+  ],
+  meters: { users: [{ upTo: null, unitPrice: '1500' }] },
+  yearlyMonthsCharged: 10,
+  trialDays: 30,
+};

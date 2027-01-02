@@ -1,5 +1,6 @@
 import { FakeAuth, SessionStore, type FakeAccount } from '@hk/client/auth';
 import {
+  FakeBilling,
   FakeChart,
   FakeLedger,
   FakeCore,
@@ -14,6 +15,7 @@ import type {
   BranchView,
   EntitlementView,
   MyBusiness,
+  OfferView,
 } from '@hk/contracts/core-api';
 import { aePack } from '@hk/country-packs/ae';
 import { cmPack } from '@hk/country-packs/cm';
@@ -114,6 +116,81 @@ export const ATELIER: FakeBusiness = {
   branches: [branch(MAIN_ID, 'Dubai')],
 };
 
+/**
+ * What each country's businesses are offered, with invented prices: the
+ * tests' own, as core's test price books are.
+ */
+export const OFFERS: ReadonlyMap<string, OfferView> = new Map<
+  string,
+  OfferView
+>([
+  [
+    cmPack.code,
+    {
+      currency: 'XAF',
+      base: { monthly: '5000', included: { users: 2, branches: 1 } },
+      products: [
+        { key: 'sales', status: 'AVAILABLE', monthly: '10000', included: {} },
+        {
+          key: 'purchases',
+          status: 'AVAILABLE',
+          monthly: '6000',
+          included: {},
+        },
+        {
+          key: 'inventory',
+          status: 'AVAILABLE',
+          monthly: '8000',
+          included: { warehouses: 1 },
+        },
+        {
+          key: 'pos',
+          status: 'AVAILABLE',
+          monthly: '7000',
+          included: { users: 1 },
+        },
+        { key: 'hr', status: 'AVAILABLE', monthly: '6000', included: {} },
+      ],
+      bundles: [
+        {
+          key: 'retail',
+          products: ['sales', 'inventory', 'pos'],
+          discountPercent: '10',
+        },
+      ],
+      meters: {},
+      yearlyMonthsCharged: 10,
+      trialDays: 30,
+    },
+  ],
+  [
+    aePack.code,
+    {
+      currency: 'AED',
+      base: { monthly: '49.00', included: { users: 2 } },
+      products: [
+        {
+          key: 'accounting',
+          status: 'AVAILABLE',
+          monthly: '79.99',
+          included: {},
+        },
+        { key: 'sales', status: 'AVAILABLE', monthly: '99.50', included: {} },
+      ],
+      bundles: [
+        {
+          key: 'books',
+          products: ['sales', 'accounting'],
+          discountPercent: '12.5',
+        },
+      ],
+      meters: {},
+      yearlyMonthsCharged: 10,
+      trialDays: 14,
+    },
+  ],
+]);
+
 export function memoryStorage(
   start: Record<string, string> = {},
 ): ChoiceStorage & { readonly items: Record<string, string> } {
@@ -182,6 +259,10 @@ export async function renderApp(options: RenderAppOptions = {}) {
     },
   });
   const ledger = new FakeLedger();
+  const billing = new FakeBilling((businessId) => {
+    const country = core.held(businessId)?.business.country;
+    return country === undefined ? undefined : OFFERS.get(country);
+  });
   const storage = options.storage ?? memoryStorage();
   const router = createMemoryRouter(ROUTES, {
     initialEntries: [options.path ?? '/'],
@@ -196,6 +277,7 @@ export async function renderApp(options: RenderAppOptions = {}) {
         onboarding,
         chart,
         ledger,
+        billing,
         storage,
       }}
       queryClient={createQueryClient()}
@@ -211,6 +293,7 @@ export async function renderApp(options: RenderAppOptions = {}) {
     onboarding,
     chart,
     ledger,
+    billing,
     storage,
     router,
     user,

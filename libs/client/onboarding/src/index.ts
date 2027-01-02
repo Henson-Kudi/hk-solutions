@@ -23,6 +23,7 @@ export {
   OpeningBalancesStep,
   type OpeningBalancesStepProps,
 } from './lib/opening-balances-step';
+export { ProductsStep, type ProductsStepProps } from './lib/products-step';
 export {
   StartingMoneyStep,
   type StartingMoneyStepProps,

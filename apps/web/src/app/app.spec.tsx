@@ -186,7 +186,7 @@ describe('the web app', () => {
     expect(router.state.location.search).toBe('?from=new');
   });
 
-  it('records a new business’s starting money in its main branch, then opens Home', async () => {
+  it('records a new business’s starting money in its main branch, then goes on to its products', async () => {
     const { router, chart, ledger, user } = await renderApp({
       signedInAs: ADA,
       path: `/b/${PORT_ID}/setup/starting-money?from=new`,
@@ -207,8 +207,9 @@ describe('the web app', () => {
       '85000',
     );
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await heading('Boutique du Port');
-    expect(at(router)).toBe(`/b/${PORT_ID}`);
+    await heading('Choose your products');
+    expect(at(router)).toBe(`/b/${PORT_ID}/setup/products`);
+    expect(router.state.location.search).toBe('?from=new');
 
     // Cameroon's notary fees go to 6324, on the business's own chart.
     const accounts = chart.chartOf(PORT_ID);
@@ -233,14 +234,14 @@ describe('the web app', () => {
     ]);
   });
 
-  it('lets the starting money wait, and sends a running business to its starting point', async () => {
+  it('lets the starting money wait for the products, and sends a running business to its starting point', async () => {
     const { router, ledger, user } = await renderApp({
       signedInAs: ADA,
       path: `/b/${PORT_ID}/setup/starting-money?from=new`,
     });
     await heading('Your starting money');
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
-    await heading('Boutique du Port');
+    await heading('Choose your products');
     expect(ledger.posted).toEqual([]);
 
     await router.navigate(`/b/${PORT_ID}/setup/starting-money?from=existing`);
@@ -276,11 +277,14 @@ describe('the web app', () => {
     expect(router.state.location.search).toBe('?from=existing');
   });
 
-  it('takes a business moving in from its money to its opening balances, in the UAE', async () => {
-    const { router, chart, ledger, user } = await renderApp({
+  it('takes a business moving in from its money to its opening balances and its products, in the UAE', async () => {
+    const { router, chart, ledger, onboarding, core, user } = await renderApp({
       signedInAs: ADA,
       businesses: [
-        { ...ATELIER, business: { ...ATELIER.business, isOwner: true } },
+        {
+          ...ATELIER,
+          business: { ...ATELIER.business, isOwner: true, status: 'SETUP' },
+        },
       ],
       path: `/b/${ATELIER_ID}/setup/money?from=existing`,
     });
@@ -300,8 +304,28 @@ describe('the web app', () => {
       '12000',
     );
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Choose your products');
+    expect(router.state.location.search).toBe('?from=existing');
+
+    // Sales to start with, as the person gave no role; the trial is the UAE's.
+    expect(
+      (
+        screen.getByRole('checkbox', {
+          name: /^Invoicing & Sales/,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+    expect(screen.getByText(/Free for 14 days/)).toBeTruthy();
+    await user.click(screen.getByText('Accounting'));
+    await user.click(
+      screen.getByRole('button', { name: 'Start my free trial' }),
+    );
     await heading('Atelier Example');
     expect(at(router)).toBe(`/b/${ATELIER_ID}`);
+    expect(onboarding.chosen).toEqual([
+      { products: ['accounting', 'sales'], cycle: 'monthly' },
+    ]);
+    expect(core.held(ATELIER_ID)?.business.status).toBe('ACTIVE');
 
     // The UAE's stock and retained earnings, in the main branch.
     const idOf = (code: string) =>

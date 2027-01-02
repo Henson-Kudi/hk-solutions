@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { renderIn } from '../testing';
+import { CheckCards } from './check-cards';
 import { Checkbox } from './checkbox';
 import { ChoiceCards } from './choice-cards';
 import { CopyButton } from './copy-button';
@@ -97,6 +98,46 @@ describe('ChoiceCards', () => {
       (screen.getByRole('radio', { name: /Not here/ }) as HTMLInputElement)
         .disabled,
     ).toBe(true);
+  });
+});
+
+describe('CheckCards', () => {
+  function Products() {
+    const [chosen, setChosen] = useState<string[]>(['sales']);
+    return (
+      <>
+        <CheckCards
+          label="Choose what you need"
+          selectedIds={chosen}
+          onChange={setChosen}
+          options={[
+            { id: 'core', title: 'Core', isLocked: true },
+            { id: 'sales', title: 'Sales', description: 'Invoices' },
+            { id: 'stock', title: 'Stock', note: 'Added for Tills' },
+            { id: 'shop', title: 'Shop', isDisabled: true },
+          ]}
+        />
+        <output>{chosen.join(',')}</output>
+      </>
+    );
+  }
+
+  it('ticks any number, keeps what is locked, and skips what is disabled', async () => {
+    renderIn('en', <Products />);
+    const group = screen.getByRole('group', { name: 'Choose what you need' });
+    expect(group).toBeTruthy();
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+    expect(box(/Core/).hasAttribute('disabled')).toBe(true);
+    expect((box(/Core/) as HTMLInputElement).checked).toBe(true);
+    expect((box(/Sales/) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Added for Tills')).toBeTruthy();
+
+    await userEvent.click(screen.getByText('Stock'));
+    expect(screen.getByRole('status').textContent).toBe('sales,stock');
+    await userEvent.click(screen.getByText('Sales'));
+    expect(screen.getByRole('status').textContent).toBe('stock');
+    await userEvent.click(screen.getByText('Shop'));
+    expect(screen.getByRole('status').textContent).toBe('stock');
   });
 });
 

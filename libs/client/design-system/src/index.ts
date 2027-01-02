@@ -31,6 +31,11 @@ export {
 export { Dialog, type DialogProps } from './components/dialog';
 export { Checkbox, type CheckboxProps } from './components/checkbox';
 export {
+  CheckCards,
+  type CheckCard,
+  type CheckCardsProps,
+} from './components/check-cards';
+export {
   ChoiceCards,
   type ChoiceCard,
   type ChoiceCardsProps,

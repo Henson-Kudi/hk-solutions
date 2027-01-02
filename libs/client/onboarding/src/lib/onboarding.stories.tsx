@@ -1,5 +1,6 @@
 import { AUTH_MESSAGES } from '@hk/client/auth';
 import {
+  FakeBilling,
   FakeChart,
   FakeCore,
   FakeLedger,
@@ -18,6 +19,7 @@ import { RoleStep } from './role-step';
 import {
   SAMPLE_COUNTRIES,
   SAMPLE_NORTHLAND,
+  SAMPLE_OFFER,
   SAMPLE_SOUTHLAND,
   sampleChart,
 } from './samples';
@@ -25,6 +27,7 @@ import { SecurityGate } from './security-gate';
 import { StartStep } from './start-step';
 import { StartingMoneyStep } from './starting-money-step';
 import { OpeningBalancesStep } from './opening-balances-step';
+import { ProductsStep } from './products-step';
 import { openingAccounts, openingRequest } from './opening-balances';
 
 /**
@@ -385,4 +388,75 @@ export const OpeningBalancesFinal: Story = {
   name: 'Your opening balances, changed once already',
   tags: ['wide'],
   render: () => <OpeningBalances recorded="final" />,
+};
+
+function Products({
+  focus = 'owner',
+  sold = true,
+}: {
+  readonly focus?: 'owner' | 'accountant';
+  readonly sold?: boolean;
+}) {
+  const [fakes] = useState(() => {
+    const core = new FakeCore([
+      {
+        business: {
+          businessId: MONEY_BUSINESS,
+          tenantId: '01940000-0000-7000-8000-0000000000f1',
+          name: 'Boutique Example',
+          country: SAMPLE_NORTHLAND.code,
+          currency: 'XAF',
+          status: 'SETUP',
+          isOwner: true,
+          roleKey: 'owner',
+        },
+        access: {
+          isOwner: true,
+          roleKey: 'owner',
+          permissions: [],
+          branchIds: null,
+          homeFocus: focus,
+        },
+        entitlements: [],
+        branches: [],
+      },
+    ]);
+    return {
+      onboarding: new FakeOnboarding(core),
+      billing: new FakeBilling(sold ? { [MONEY_BUSINESS]: SAMPLE_OFFER } : {}),
+    };
+  });
+  return (
+    <ProductsStep
+      billing={fakes.billing}
+      onboarding={fakes.onboarding}
+      place={{ businessId: MONEY_BUSINESS }}
+      focus={focus}
+      onDone={() => undefined}
+      onBack={() => undefined}
+      topEnd={<Avatar initials="AM" />}
+    />
+  );
+}
+
+export const YourProducts: Story = {
+  name: 'Your products',
+  tags: ['wide'],
+  render: () => <Products />,
+};
+
+export const YourProductsNarrow: Story = {
+  name: 'Your products, on a phone',
+  render: () => <Products />,
+};
+
+export const YourProductsAccountant: Story = {
+  name: 'Your products, for an accountant',
+  tags: ['wide'],
+  render: () => <Products focus="accountant" />,
+};
+
+export const YourProductsNotSold: Story = {
+  name: 'Your products, where HK is not sold yet',
+  render: () => <Products sold={false} />,
 };
