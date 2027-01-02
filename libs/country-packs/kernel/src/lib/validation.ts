@@ -19,6 +19,7 @@ import { isCountryCode } from './country';
 import {
   ACCOUNT_TYPES,
   BRANCH_POLICIES,
+  LEGAL_FORM_OWNERSHIPS,
   PAYMENT_METHOD_KINDS,
   POSTING_DIMENSIONS,
   PRODUCT_AVAILABILITIES,
@@ -253,6 +254,12 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
   for (const form of legalForms) {
     if (!isText(form.name)) {
       report('business', `legal form "${form.key}" needs "en" and "fr" names`);
+    }
+    if (!LEGAL_FORM_OWNERSHIPS.includes(form.ownership)) {
+      report(
+        'business',
+        `legal form "${form.key}" needs an ownership: "sole" or "company"`,
+      );
     }
   }
   const fields: readonly FieldDef[] = pack.business?.registrationFields ?? [];

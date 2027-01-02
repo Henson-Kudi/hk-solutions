@@ -31,8 +31,9 @@ import { localizedText } from '@hk/platform/universal';
  * (docs/country-packs/cm.md).
  *
  * The handbook labels the fourth-digit accounts of 601, 701 and 706 only
- * "dans la Région", "hors Région", "sur internet" and so on. Their names
- * here repeat the parent's name in front so they read on their own. "La
+ * "dans la Région", "hors Région", "sur internet" and so on, and 4621 only
+ * "Principal". Their names here repeat the parent's name in front so they
+ * read on their own. "La
  * Région" is the OHADA area.
  *
  * The plan of accounts has more levels than this template uses. 4441 and
@@ -83,9 +84,9 @@ const EXTENDABLE: BranchPolicy = 'BRANCH_EXTENDABLE';
 const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
   // Class 1: equity and long-term liabilities
   account('10', 'Capital', 'Capital', 'EQUITY', 'CAPITAL', { branchPolicy: HIDDEN }),
-  account('101', 'Capital social', 'Share capital', 'EQUITY', 'CAPITAL', { parent: '10', branchPolicy: HIDDEN }),
-  account('103', 'Capital personnel', "Owner's capital", 'EQUITY', 'CAPITAL', { parent: '10', branchPolicy: HIDDEN }),
-  account('104', "Compte de l'exploitant", "Owner's account", 'EQUITY', 'CAPITAL', { parent: '10', branchPolicy: HIDDEN }),
+  account('101', 'Capital social', 'Share capital', 'EQUITY', 'CAPITAL', { parent: '10', role: 'equity.capital', branchPolicy: HIDDEN }),
+  account('103', 'Capital personnel', "Owner's capital", 'EQUITY', 'CAPITAL', { parent: '10', role: 'equity.owner_capital', branchPolicy: HIDDEN }),
+  account('104', "Compte de l'exploitant", "Owner's account", 'EQUITY', 'CAPITAL', { parent: '10', role: 'equity.owner_account', branchPolicy: HIDDEN }),
   account('11', 'Réserves', 'Reserves', 'EQUITY', 'RESERVES', { branchPolicy: HIDDEN }),
   account('111', 'Réserve légale', 'Legal reserve', 'EQUITY', 'RESERVES', { parent: '11', branchPolicy: HIDDEN }),
   account('12', 'Report à nouveau', 'Retained earnings', 'EQUITY', 'RETAINED_EARNINGS', { branchPolicy: HIDDEN }),
@@ -131,6 +132,9 @@ const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('4453', 'TVA récupérable sur transport', 'Recoverable VAT on transport', 'ASSET', 'VAT_INPUT', { parent: '445', branchPolicy: HIDDEN }),
   account('4454', 'TVA récupérable sur services extérieurs et autres charges', 'Recoverable VAT on services and other expenses', 'ASSET', 'VAT_INPUT', { parent: '445', branchPolicy: HIDDEN }),
   account('447', 'État, impôts retenus à la source', 'Taxes withheld at source', 'LIABILITY', 'TAX', { branchPolicy: HIDDEN }),
+  // What a company owes its associates for money they paid for it (ADR 0142).
+  account('462', 'Associés, comptes courants', "Shareholders' current accounts", 'LIABILITY', 'SHAREHOLDERS', { branchPolicy: HIDDEN }),
+  account('4621', 'Associés, comptes courants, principal', "Shareholders' current accounts, principal", 'LIABILITY', 'SHAREHOLDERS', { parent: '462', role: 'shareholders.current_account', branchPolicy: HIDDEN }),
   account('476', "Charges constatées d'avance", 'Prepaid expenses', 'ASSET', 'PREPAYMENTS'),
   account('477', "Produits constatés d'avance", 'Deferred income', 'LIABILITY', 'DEFERRED_INCOME'),
   // Differences on receivables and payables in foreign money at a period
@@ -227,11 +231,12 @@ const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
  *     (671), the owner's capital and account (103, 104).
  *   - Kept, because a product posts to them: every account holding a role,
  *     including the VAT accounts, which the SMT statements do not show.
- *   - Left out: share capital and reserves (a company's, not a sole
- *     trader's), income tax on company profits, and detail accounts.
+ *   - Left out: reserves, income tax on company profits, and detail
+ *     accounts. Share capital (101) and the associates' current account
+ *     (4621) stay, because they hold a role: a small company keeping the
+ *     SMT still records the money its associates put in (ADR 0142).
  */
 const NOT_IN_SMT: ReadonlySet<string> = new Set([
-  '101',
   '11',
   '111',
   '4432',
@@ -289,6 +294,11 @@ export const CM_CHART: PackChart = {
       'mobile_money.main',
       'equity.retained_earnings',
       'equity.current_year_result',
+      // Where the owners' money goes, by who owns the business (ADR 0142).
+      'equity.capital',
+      'equity.owner_capital',
+      'equity.owner_account',
+      'shareholders.current_account',
       'fx.gain.trade',
       'fx.loss.trade',
       'fx.gain.financial',

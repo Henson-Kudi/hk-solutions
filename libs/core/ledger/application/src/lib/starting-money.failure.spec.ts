@@ -264,105 +264,84 @@ describe('the use cases of starting money', () => {
 });
 
 describe('posting the starting money', () => {
-  it.failing(
-    'posts one journal, and the books hold what was given',
-    async () => {
-      const made = await opened();
-      const posted = await made.post();
-      expect(posted).toMatchObject({
-        replacements: 0,
-        mayReplace: true,
-        reversal: null,
-        replayed: false,
-      });
-      expect(posted.journal.journalType).toBe('GENERAL');
-      expect(posted.journal.postingDate).toBe('2026-03-10');
-      expect(await made.held()).toEqual(FIRST_HELD);
-      expect(await made.stored()).toEqual([startingMoneyEventId(1)]);
-    },
-  );
+  it('posts one journal, and the books hold what was given', async () => {
+    const made = await opened();
+    const posted = await made.post();
+    expect(posted).toMatchObject({
+      replacements: 0,
+      mayReplace: true,
+      reversal: null,
+      replayed: false,
+    });
+    expect(posted.journal.journalType).toBe('GENERAL');
+    expect(posted.journal.postingDate).toBe('2026-03-10');
+    expect(await made.held()).toEqual(FIRST_HELD);
+    expect(await made.stored()).toEqual([startingMoneyEventId(1)]);
+  });
 
-  it.failing(
-    'sends a sole trader’s money to their capital and their own account',
-    async () => {
-      const made = await opened({ ownership: 'sole' });
-      await made.post();
-      expect(await made.held()).toEqual({
-        [IDS.bank]: '1000.00',
-        [OWNER_CAPITAL]: '-1000.00',
-        [IDS.rent]: '150.00',
-        [OWNER_ACCOUNT]: '-150.00',
-      });
-    },
-  );
+  it('sends a sole trader’s money to their capital and their own account', async () => {
+    const made = await opened({ ownership: 'sole' });
+    await made.post();
+    expect(await made.held()).toEqual({
+      [IDS.bank]: '1000.00',
+      [OWNER_CAPITAL]: '-1000.00',
+      [IDS.rent]: '150.00',
+      [OWNER_ACCOUNT]: '-150.00',
+    });
+  });
 
-  it.failing('reads the ownership as it is when posting', async () => {
+  it('reads the ownership as it is when posting', async () => {
     const made = await opened({ ownership: 'sole' });
     made.profiles.set({ ownership: 'company' });
     await made.post();
     expect(await made.held()).toEqual(FIRST_HELD);
   });
 
-  it.failing(
-    'announces the journal, as every journal is (ADR 0113)',
-    async () => {
-      const made = await opened();
-      const posted = await made.post();
-      expect(made.store.announced(SHOP).map((journal) => journal.id)).toContain(
-        posted.journal.id,
-      );
-    },
-  );
+  it('announces the journal, as every journal is (ADR 0113)', async () => {
+    const made = await opened();
+    const posted = await made.post();
+    expect(made.store.announced(SHOP).map((journal) => journal.id)).toContain(
+      posted.journal.id,
+    );
+  });
 
-  it.failing(
-    'records which journal in the audit trail, never an amount',
-    async () => {
-      const made = await opened();
-      const posted = await made.post();
-      expect(made.audit.events).toHaveLength(1);
-      const [event] = made.audit.events;
-      expect(event).toMatchObject({
-        actorUserId: owner.userId,
-        action: 'create',
-        entityType: 'core.starting_money',
-        entityId: posted.journal.id,
-      });
-      const recorded = JSON.stringify(event?.details ?? {});
-      for (const amount of ['1000', '150']) {
-        expect(recorded).not.toContain(amount);
-      }
-    },
-  );
+  it('records which journal in the audit trail, never an amount', async () => {
+    const made = await opened();
+    const posted = await made.post();
+    expect(made.audit.events).toHaveLength(1);
+    const [event] = made.audit.events;
+    expect(event).toMatchObject({
+      actorUserId: owner.userId,
+      action: 'create',
+      entityType: 'core.starting_money',
+      entityId: posted.journal.id,
+    });
+    const recorded = JSON.stringify(event?.details ?? {});
+    for (const amount of ['1000', '150']) {
+      expect(recorded).not.toContain(amount);
+    }
+  });
 
-  it.failing(
-    'lets the owner post while the business is still being set up',
-    async () => {
-      const made = await opened({ inSetup: true });
-      await made.post();
-      expect(await made.held()).toEqual(FIRST_HELD);
-    },
-  );
+  it('lets the owner post while the business is still being set up', async () => {
+    const made = await opened({ inSetup: true });
+    await made.post();
+    expect(await made.held()).toEqual(FIRST_HELD);
+  });
 
-  it.failing(
-    'lets someone holding accounts:opening_balances post it',
-    async () => {
-      const made = await opened();
-      await made.post({ actor: accountant });
-      expect(await made.held()).toEqual(FIRST_HELD);
-    },
-  );
+  it('lets someone holding accounts:opening_balances post it', async () => {
+    const made = await opened();
+    await made.post({ actor: accountant });
+    expect(await made.held()).toEqual(FIRST_HELD);
+  });
 
-  it.failing(
-    'opens the fiscal year the date falls in, when the books have none yet',
-    async () => {
-      const made = await opened({ today: '2027-01-20' });
-      const posted = await made.post({ date: '2027-01-05' });
-      expect(posted.journal.postingDate).toBe('2027-01-05');
-      expect(await made.held()).toEqual(FIRST_HELD);
-    },
-  );
+  it('opens the fiscal year the date falls in, when the books have none yet', async () => {
+    const made = await opened({ today: '2027-01-20' });
+    const posted = await made.post({ date: '2027-01-05' });
+    expect(posted.journal.postingDate).toBe('2027-01-05');
+    expect(await made.held()).toEqual(FIRST_HELD);
+  });
 
-  it.failing('keeps each business’s starting money to itself', async () => {
+  it('keeps each business’s starting money to itself', async () => {
     const made = await opened();
     await made.post();
     expect(await made.stored(DEPOT)).toEqual([]);
@@ -384,7 +363,7 @@ describe('posting the starting money', () => {
     ).toBeNull();
   });
 
-  it.failing('shows the one that stands', async () => {
+  it('shows the one that stands', async () => {
     const made = await opened();
     const posted = await made.post();
     expect(
@@ -394,41 +373,35 @@ describe('posting the starting money', () => {
 });
 
 describe('asking twice, and replacing', () => {
-  it.failing(
-    'posts nothing for the same figures again, whatever replaces says',
-    async () => {
-      const made = await opened();
-      const first = await made.post();
-      const again = await made.post();
-      const named = await made.post({ replaces: first.journal.id });
-      expect(again.replayed).toBe(true);
-      expect(named.replayed).toBe(true);
-      expect(again.journal.id).toBe(first.journal.id);
-      expect(await made.stored()).toEqual([startingMoneyEventId(1)]);
-      expect(made.audit.events).toHaveLength(1);
-    },
-  );
+  it('posts nothing for the same figures again, whatever replaces says', async () => {
+    const made = await opened();
+    const first = await made.post();
+    const again = await made.post();
+    const named = await made.post({ replaces: first.journal.id });
+    expect(again.replayed).toBe(true);
+    expect(named.replayed).toBe(true);
+    expect(again.journal.id).toBe(first.journal.id);
+    expect(await made.stored()).toEqual([startingMoneyEventId(1)]);
+    expect(made.audit.events).toHaveLength(1);
+  });
 
-  it.failing(
-    'refuses other figures that do not name the journal that stands, with its id',
-    async () => {
-      const made = await opened();
-      const first = await made.post();
-      let details: Record<string, unknown> | undefined;
-      try {
-        await made.post({ ...CORRECTED });
-      } catch (error) {
-        if (isDomainError(error)) details = error.details;
-        expect(isDomainError(error) && error.code).toBe(
-          LEDGER_ERRORS.STARTING_MONEY_EXISTS,
-        );
-      }
-      expect(details).toEqual({ journalId: first.journal.id });
-      expect(await made.held()).toEqual(FIRST_HELD);
-    },
-  );
+  it('refuses other figures that do not name the journal that stands, with its id', async () => {
+    const made = await opened();
+    const first = await made.post();
+    let details: Record<string, unknown> | undefined;
+    try {
+      await made.post({ ...CORRECTED });
+    } catch (error) {
+      if (isDomainError(error)) details = error.details;
+      expect(isDomainError(error) && error.code).toBe(
+        LEDGER_ERRORS.STARTING_MONEY_EXISTS,
+      );
+    }
+    expect(details).toEqual({ journalId: first.journal.id });
+    expect(await made.held()).toEqual(FIRST_HELD);
+  });
 
-  it.failing('refuses to replace what a business does not have', async () => {
+  it('refuses to replace what a business does not have', async () => {
     const made = await opened();
     expect(await errorOf(() => made.post({ replaces: id(0xe999) }))).toBe(
       LEDGER_ERRORS.JOURNAL_NOT_FOUND,
@@ -436,56 +409,48 @@ describe('asking twice, and replacing', () => {
     expect(await made.stored()).toEqual([]);
   });
 
-  it.failing(
-    'replaces it once: undone on its own date, the new one posted',
-    async () => {
-      const made = await opened();
-      const first = await made.post();
-      const second = await made.post({
-        ...CORRECTED,
-        date: '2026-03-12',
-        replaces: first.journal.id,
-      });
-      expect(second).toMatchObject({ replacements: 1, mayReplace: false });
-      expect(second.reversal?.postingDate).toBe('2026-03-10');
-      expect(second.reversal?.reversalOf).toBe(first.journal.id);
-      expect(await made.held()).toEqual({
-        [IDS.bank]: '1200.00',
-        [SHARE_CAPITAL]: '-1200.00',
-        [IDS.rent]: '150.00',
-        [SHAREHOLDERS]: '-150.00',
-      });
-      expect(await made.stored()).toEqual([
-        startingMoneyEventId(1),
-        startingMoneyReversalEventId(1),
-        startingMoneyEventId(2),
-      ]);
-      expect(made.audit.events.map((event) => event.action)).toEqual([
-        'create',
-        'update',
-      ]);
-    },
-  );
+  it('replaces it once: undone on its own date, the new one posted', async () => {
+    const made = await opened();
+    const first = await made.post();
+    const second = await made.post({
+      ...CORRECTED,
+      date: '2026-03-12',
+      replaces: first.journal.id,
+    });
+    expect(second).toMatchObject({ replacements: 1, mayReplace: false });
+    expect(second.reversal?.postingDate).toBe('2026-03-10');
+    expect(second.reversal?.reversalOf).toBe(first.journal.id);
+    expect(await made.held()).toEqual({
+      [IDS.bank]: '1200.00',
+      [SHARE_CAPITAL]: '-1200.00',
+      [IDS.rent]: '150.00',
+      [SHAREHOLDERS]: '-150.00',
+    });
+    expect(await made.stored()).toEqual([
+      startingMoneyEventId(1),
+      startingMoneyReversalEventId(1),
+      startingMoneyEventId(2),
+    ]);
+    expect(made.audit.events.map((event) => event.action)).toEqual([
+      'create',
+      'update',
+    ]);
+  });
 
-  it.failing(
-    'refuses a second replacement, and leaves the books as they were',
-    async () => {
-      const made = await opened();
-      const first = await made.post();
-      const second = await made.post({
-        ...CORRECTED,
-        replaces: first.journal.id,
-      });
-      expect(
-        await errorOf(() =>
-          made.post({ ...FIRST, replaces: second.journal.id }),
-        ),
-      ).toBe(LEDGER_ERRORS.STARTING_MONEY_NOT_REPLACEABLE);
-      expect(await made.stored()).toHaveLength(3);
-    },
-  );
+  it('refuses a second replacement, and leaves the books as they were', async () => {
+    const made = await opened();
+    const first = await made.post();
+    const second = await made.post({
+      ...CORRECTED,
+      replaces: first.journal.id,
+    });
+    expect(
+      await errorOf(() => made.post({ ...FIRST, replaces: second.journal.id })),
+    ).toBe(LEDGER_ERRORS.STARTING_MONEY_NOT_REPLACEABLE);
+    expect(await made.stored()).toHaveLength(3);
+  });
 
-  it.failing('refuses to replace it once its period is closed', async () => {
+  it('refuses to replace it once its period is closed', async () => {
     const made = await opened();
     const first = await made.post();
     await closeThroughMarch(made);
@@ -504,60 +469,45 @@ describe('asking twice, and replacing', () => {
 });
 
 describe('refusing', () => {
-  it.failing(
-    'someone who may post journals but not the starting money',
-    async () => {
-      const made = await opened();
-      expect(await errorOf(() => made.post({ actor: bookkeeper }))).toBe(
-        LEDGER_ERRORS.ACCESS_DENIED,
-      );
-      expect(await made.stored()).toEqual([]);
-    },
-  );
+  it('someone who may post journals but not the starting money', async () => {
+    const made = await opened();
+    expect(await errorOf(() => made.post({ actor: bookkeeper }))).toBe(
+      LEDGER_ERRORS.ACCESS_DENIED,
+    );
+    expect(await made.stored()).toEqual([]);
+  });
 
-  it.failing(
-    'someone limited to some branches: the starting money is the whole business’s',
-    async () => {
-      const made = await opened();
-      expect(await errorOf(() => made.post({ actor: branchAccountant }))).toBe(
-        LEDGER_ERRORS.ACCESS_DENIED,
-      );
-    },
-  );
+  it('someone limited to some branches: the starting money is the whole business’s', async () => {
+    const made = await opened();
+    expect(await errorOf(() => made.post({ actor: branchAccountant }))).toBe(
+      LEDGER_ERRORS.ACCESS_DENIED,
+    );
+  });
 
-  it.failing(
-    'a business whose legal form does not say who owns it',
-    async () => {
-      const made = await opened({ ownership: null });
-      expect(await errorOf(() => made.post())).toBe(
-        `${LEDGER_ERRORS.STARTING_MONEY_INVALID} ownership_unknown`,
-      );
-      expect(await made.stored()).toEqual([]);
-    },
-  );
+  it('a business whose legal form does not say who owns it', async () => {
+    const made = await opened({ ownership: null });
+    expect(await errorOf(() => made.post())).toBe(
+      `${LEDGER_ERRORS.STARTING_MONEY_INVALID} ownership_unknown`,
+    );
+    expect(await made.stored()).toEqual([]);
+  });
 
-  it.failing(
-    'a date after the business’s today, by its own clock',
-    async () => {
-      const made = await opened({ today: '2026-03-09' });
-      expect(await errorOf(() => made.post())).toBe(
-        `${LEDGER_ERRORS.STARTING_MONEY_INVALID} date_in_future`,
-      );
-    },
-  );
+  it('a date after the business’s today, by its own clock', async () => {
+    const made = await opened({ today: '2026-03-09' });
+    expect(await errorOf(() => made.post())).toBe(
+      `${LEDGER_ERRORS.STARTING_MONEY_INVALID} date_in_future`,
+    );
+  });
 
-  it.failing(
-    'figures the journal rules refuse, leaving nothing behind',
-    async () => {
-      const made = await opened();
-      expect(
-        await errorOf(() =>
-          made.post({ capital: [capital(IDS.rent, '10.00')], costs: [] }),
-        ),
-      ).toBe(`${LEDGER_ERRORS.STARTING_MONEY_INVALID} not_a_money_account`);
-      expect(await made.stored()).toEqual([]);
-      expect(made.audit.events).toEqual([]);
-      expect(made.store.announced(SHOP)).toEqual([]);
-    },
-  );
+  it('figures the journal rules refuse, leaving nothing behind', async () => {
+    const made = await opened();
+    expect(
+      await errorOf(() =>
+        made.post({ capital: [capital(IDS.rent, '10.00')], costs: [] }),
+      ),
+    ).toBe(`${LEDGER_ERRORS.STARTING_MONEY_INVALID} not_a_money_account`);
+    expect(await made.stored()).toEqual([]);
+    expect(made.audit.events).toEqual([]);
+    expect(made.store.announced(SHOP)).toEqual([]);
+  });
 });

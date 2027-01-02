@@ -240,55 +240,46 @@ describe('the made-up chart these tests use', () => {
 });
 
 describe('planning the starting money', () => {
-  it.failing(
-    'posts a company’s capital to its capital, and the costs a shareholder paid to what it owes them',
-    () => {
-      expect(linesOf()).toEqual([
-        `${IDS.bank} 1000.00 0 ${B1}`,
-        `${SHARE_CAPITAL} 0 1000.00 ${B1}`,
-        `${IDS.rent} 150.00 0 ${B1}`,
-        `${SHAREHOLDERS} 0 150.00 ${B1}`,
-      ]);
-    },
-  );
+  it('posts a company’s capital to its capital, and the costs a shareholder paid to what it owes them', () => {
+    expect(linesOf()).toEqual([
+      `${IDS.bank} 1000.00 0 ${B1}`,
+      `${SHARE_CAPITAL} 0 1000.00 ${B1}`,
+      `${IDS.rent} 150.00 0 ${B1}`,
+      `${SHAREHOLDERS} 0 150.00 ${B1}`,
+    ]);
+  });
 
-  it.failing(
-    'posts a sole trader’s capital to their capital, and the costs they paid to their own account',
-    () => {
-      expect(linesOf({ ownership: 'sole' })).toEqual([
-        `${IDS.bank} 1000.00 0 ${B1}`,
-        `${OWNER_CAPITAL} 0 1000.00 ${B1}`,
-        `${IDS.rent} 150.00 0 ${B1}`,
-        `${OWNER_ACCOUNT} 0 150.00 ${B1}`,
-      ]);
-    },
-  );
+  it('posts a sole trader’s capital to their capital, and the costs they paid to their own account', () => {
+    expect(linesOf({ ownership: 'sole' })).toEqual([
+      `${IDS.bank} 1000.00 0 ${B1}`,
+      `${OWNER_CAPITAL} 0 1000.00 ${B1}`,
+      `${IDS.rent} 150.00 0 ${B1}`,
+      `${OWNER_ACCOUNT} 0 150.00 ${B1}`,
+    ]);
+  });
 
-  it.failing(
-    'makes one GENERAL journal from core, on the day given, that any journal check passes',
-    () => {
-      const { draft, capital: paidIn, costs } = planned();
-      expect(draft).toMatchObject({
-        journalType: 'GENERAL',
-        postingDate: '2026-03-10',
-        documentDate: '2026-03-10',
-        periodId: testPeriodId(3),
-        currency: TEST_FUNCTIONAL_CURRENCY,
-        exchangeRate: '1',
-        source: {
-          product: 'core',
-          documentType: 'core.starting_money',
-          eventId: startingMoneyEventId(1),
-        },
-      });
-      expect(draft.reversalOf).toBeUndefined();
-      expect(findJournalIssues(draft, context())).toEqual([]);
-      expect(paidIn).toBe('1000.00');
-      expect(costs).toBe('150.00');
-    },
-  );
+  it('makes one GENERAL journal from core, on the day given, that any journal check passes', () => {
+    const { draft, capital: paidIn, costs } = planned();
+    expect(draft).toMatchObject({
+      journalType: 'GENERAL',
+      postingDate: '2026-03-10',
+      documentDate: '2026-03-10',
+      periodId: testPeriodId(3),
+      currency: TEST_FUNCTIONAL_CURRENCY,
+      exchangeRate: '1',
+      source: {
+        product: 'core',
+        documentType: 'core.starting_money',
+        eventId: startingMoneyEventId(1),
+      },
+    });
+    expect(draft.reversalOf).toBeUndefined();
+    expect(findJournalIssues(draft, context())).toEqual([]);
+    expect(paidIn).toBe('1000.00');
+    expect(costs).toBe('150.00');
+  });
 
-  it.failing('signs each line’s document amount: positive for a debit', () => {
+  it('signs each line’s document amount: positive for a debit', () => {
     expect(planned().draft.lines.map((line) => line.amountTxn)).toEqual([
       '1000.00',
       '-1000.00',
@@ -297,81 +288,69 @@ describe('planning the starting money', () => {
     ]);
   });
 
-  it.failing('carries a cost’s note on both of its lines', () => {
+  it('carries a cost’s note on both of its lines', () => {
     const [, , costLine, owedLine] = planned().draft.lines;
     expect(costLine?.memo).toBe('Notary’s fees');
     expect(owedLine?.memo).toBe('Notary’s fees');
   });
 
-  it.failing(
-    'keeps the pairs in the order given, each pair on its own branch',
-    () => {
-      expect(
-        linesOf({
-          capital: [
-            capital(IDS.bank, '700.00'),
-            capital(MTN_WALLET, '300.00', { branchId: TEST_BRANCH_2 }),
-          ],
-          costs: [],
-        }),
-      ).toEqual([
-        `${IDS.bank} 700.00 0 ${B1}`,
-        `${SHARE_CAPITAL} 0 700.00 ${B1}`,
-        `${MTN_WALLET} 300.00 0 ${TEST_BRANCH_2}`,
-        `${SHARE_CAPITAL} 0 300.00 ${TEST_BRANCH_2}`,
-      ]);
-    },
-  );
+  it('keeps the pairs in the order given, each pair on its own branch', () => {
+    expect(
+      linesOf({
+        capital: [
+          capital(IDS.bank, '700.00'),
+          capital(MTN_WALLET, '300.00', { branchId: TEST_BRANCH_2 }),
+        ],
+        costs: [],
+      }),
+    ).toEqual([
+      `${IDS.bank} 700.00 0 ${B1}`,
+      `${SHARE_CAPITAL} 0 700.00 ${B1}`,
+      `${MTN_WALLET} 300.00 0 ${TEST_BRANCH_2}`,
+      `${SHARE_CAPITAL} 0 300.00 ${TEST_BRANCH_2}`,
+    ]);
+  });
 
-  it.failing('takes capital alone, and costs alone', () => {
+  it('takes capital alone, and costs alone', () => {
     expect(linesOf({ costs: [] })).toHaveLength(2);
     expect(linesOf({ capital: [] })).toHaveLength(2);
     expect(planned({ capital: [] }).capital).toBe('0.00');
   });
 
-  it.failing(
-    'takes capital into any cash, bank or mobile money account, at any depth',
-    () => {
-      for (const accountId of [
-        IDS.mainTill,
-        IDS.akwaTill,
-        IDS.bank,
-        MTN_WALLET,
-      ]) {
-        expect(
-          refusal({ capital: [capital(accountId, '10.00')], costs: [] }),
-        ).toBe('planned');
-      }
-    },
-  );
+  it('takes capital into any cash, bank or mobile money account, at any depth', () => {
+    for (const accountId of [
+      IDS.mainTill,
+      IDS.akwaTill,
+      IDS.bank,
+      MTN_WALLET,
+    ]) {
+      expect(
+        refusal({ capital: [capital(accountId, '10.00')], costs: [] }),
+      ).toBe('planned');
+    }
+  });
 
-  it.failing(
-    'takes a cost on an asset that is not money: equipment, a first stock',
-    () => {
-      expect(refusal({ costs: [cost(IDS.stock, '80.00')] })).toBe('planned');
-    },
-  );
+  it('takes a cost on an asset that is not money: equipment, a first stock', () => {
+    expect(refusal({ costs: [cost(IDS.stock, '80.00')] })).toBe('planned');
+  });
 
-  it.failing('numbers the replacement’s event after the first', () => {
+  it('numbers the replacement’s event after the first', () => {
     expect(planned({ sequence: 2 }).draft.source.eventId).toBe(
       startingMoneyEventId(2),
     );
   });
 
-  it.failing(
-    'accepts the business’s today, the first day of its books, and the day the money came in',
-    () => {
-      expect(refusal({ date: '2026-03-20' })).toBe('planned');
-      expect(refusal({ date: '2026-01-01' })).toBe('planned');
-    },
-  );
+  it('accepts the business’s today, the first day of its books, and the day the money came in', () => {
+    expect(refusal({ date: '2026-03-20' })).toBe('planned');
+    expect(refusal({ date: '2026-01-01' })).toBe('planned');
+  });
 
   describe('refuses', () => {
-    it.failing('nothing at all', () => {
+    it('nothing at all', () => {
       expect(refusal({ capital: [], costs: [] })).toBe(`${INVALID} nothing`);
     });
 
-    it.failing('more capital lines and costs than a journal holds', () => {
+    it('more capital lines and costs than a journal holds', () => {
       const many = Array.from(
         { length: STARTING_MONEY_RULES.maxItems + 1 },
         (_, n) => cost(IDS.rent, '1.00', { memo: `Cost ${n}` }),
@@ -381,21 +360,18 @@ describe('planning the starting money', () => {
       );
     });
 
-    it.failing(
-      'an amount that is zero, negative, a number, or finer than the currency',
-      () => {
-        for (const amount of ['0', '0.00', '-5.00', 12, '1.234', 'ten', '']) {
-          expect(
-            refusal({ capital: [capital(IDS.bank, amount)], costs: [] }),
-          ).toBe(`${INVALID} amount_invalid`);
-          expect(refusal({ costs: [cost(IDS.rent, amount)] })).toBe(
-            `${INVALID} amount_invalid`,
-          );
-        }
-      },
-    );
+    it('an amount that is zero, negative, a number, or finer than the currency', () => {
+      for (const amount of ['0', '0.00', '-5.00', 12, '1.234', 'ten', '']) {
+        expect(
+          refusal({ capital: [capital(IDS.bank, amount)], costs: [] }),
+        ).toBe(`${INVALID} amount_invalid`);
+        expect(refusal({ costs: [cost(IDS.rent, amount)] })).toBe(
+          `${INVALID} amount_invalid`,
+        );
+      }
+    });
 
-    it.failing('the same account and branch twice in a list', () => {
+    it('the same account and branch twice in a list', () => {
       expect(
         refusal({
           capital: [capital(IDS.bank, '10.00'), capital(IDS.bank, '20.00')],
@@ -403,7 +379,7 @@ describe('planning the starting money', () => {
       ).toBe(`${INVALID} line_repeated`);
     });
 
-    it.failing('capital paid into an account that is not money', () => {
+    it('capital paid into an account that is not money', () => {
       for (const accountId of [IDS.rent, IDS.stock, SHARE_CAPITAL, INCOME]) {
         expect(refusal({ capital: [capital(accountId, '10.00')] })).toBe(
           `${INVALID} not_a_money_account`,
@@ -411,7 +387,7 @@ describe('planning the starting money', () => {
       }
     });
 
-    it.failing('a cost on money, equity, a debt or income', () => {
+    it('a cost on money, equity, a debt or income', () => {
       for (const accountId of [
         IDS.bank,
         MTN_WALLET,
@@ -425,47 +401,41 @@ describe('planning the starting money', () => {
       }
     });
 
-    it.failing(
-      'a chart without the account its ownership needs, and names the role',
-      () => {
-        const missing = (
-          role: string,
-          overrides: Partial<StartingMoneyInput>,
-        ) => {
-          const result = planStartingMoney(
-            input(overrides),
-            context({ chart: chartWithout(role) }),
-          );
-          return result.ok || !isDomainError(result.error)
-            ? 'planned'
-            : `${result.error.code} ${String(result.error.details?.['reason'])} ${String(result.error.details?.['role'])}`;
-        };
-        expect(missing('equity.capital', {})).toBe(
-          `${INVALID} role_missing equity.capital`,
+    it('a chart without the account its ownership needs, and names the role', () => {
+      const missing = (
+        role: string,
+        overrides: Partial<StartingMoneyInput>,
+      ) => {
+        const result = planStartingMoney(
+          input(overrides),
+          context({ chart: chartWithout(role) }),
         );
-        expect(missing('shareholders.current_account', {})).toBe(
-          `${INVALID} role_missing shareholders.current_account`,
-        );
-        expect(missing('equity.owner_capital', { ownership: 'sole' })).toBe(
-          `${INVALID} role_missing equity.owner_capital`,
-        );
-        expect(missing('equity.owner_account', { ownership: 'sole' })).toBe(
-          `${INVALID} role_missing equity.owner_account`,
-        );
-      },
-    );
+        return result.ok || !isDomainError(result.error)
+          ? 'planned'
+          : `${result.error.code} ${String(result.error.details?.['reason'])} ${String(result.error.details?.['role'])}`;
+      };
+      expect(missing('equity.capital', {})).toBe(
+        `${INVALID} role_missing equity.capital`,
+      );
+      expect(missing('shareholders.current_account', {})).toBe(
+        `${INVALID} role_missing shareholders.current_account`,
+      );
+      expect(missing('equity.owner_capital', { ownership: 'sole' })).toBe(
+        `${INVALID} role_missing equity.owner_capital`,
+      );
+      expect(missing('equity.owner_account', { ownership: 'sole' })).toBe(
+        `${INVALID} role_missing equity.owner_account`,
+      );
+    });
 
-    it.failing(
-      'never falls back to another account for a role that is missing',
-      () => {
-        // A company whose chart has only a sole trader's accounts.
-        expect(refusal({}, { chart: chartWithout('equity.capital') })).toBe(
-          `${INVALID} role_missing`,
-        );
-      },
-    );
+    it('never falls back to another account for a role that is missing', () => {
+      // A company whose chart has only a sole trader's accounts.
+      expect(refusal({}, { chart: chartWithout('equity.capital') })).toBe(
+        `${INVALID} role_missing`,
+      );
+    });
 
-    it.failing('asks for no role it does not need', () => {
+    it('asks for no role it does not need', () => {
       // Capital alone needs no account for what is owed.
       expect(
         refusal(
@@ -475,37 +445,34 @@ describe('planning the starting money', () => {
       ).toBe('planned');
     });
 
-    it.failing('a date that is not a date', () => {
+    it('a date that is not a date', () => {
       for (const date of ['10/03/2026', '2026-02-30', '', 20260310]) {
         expect(refusal({ date })).toBe(`${INVALID} date_invalid`);
       }
     });
 
-    it.failing('a date after the business’s today', () => {
+    it('a date after the business’s today', () => {
       expect(refusal({ date: '2026-03-21' })).toBe(`${INVALID} date_in_future`);
     });
 
-    it.failing('a date before the first day of the business’s books', () => {
+    it('a date before the first day of the business’s books', () => {
       expect(refusal({ date: '2025-12-31' })).toBe(`${INVALID} before_books`);
       expect(refusal({}, { periods: [] })).toBe(`${INVALID} before_books`);
     });
 
-    it.failing('a day in a closed period, as every journal is', () => {
+    it('a day in a closed period, as every journal is', () => {
       expect(refusal({}, { periods: createTestPeriods({ 3: 'CLOSED' }) })).toBe(
         `${LEDGER_ERRORS.PERIOD_CLOSED} period_closed`,
       );
     });
 
-    it.failing(
-      'an account the line’s branch may not use, as every journal is',
-      () => {
-        // Rent is kept for branch 1 only.
-        expect(
-          refusal({
-            costs: [cost(IDS.rent, '10.00', { branchId: TEST_BRANCH_2 })],
-          }),
-        ).toBe(`${LEDGER_ERRORS.JOURNAL_INVALID} branch_not_allowed`);
-      },
-    );
+    it('an account the line’s branch may not use, as every journal is', () => {
+      // Rent is kept for branch 1 only.
+      expect(
+        refusal({
+          costs: [cost(IDS.rent, '10.00', { branchId: TEST_BRANCH_2 })],
+        }),
+      ).toBe(`${LEDGER_ERRORS.JOURNAL_INVALID} branch_not_allowed`);
+    });
   });
 });

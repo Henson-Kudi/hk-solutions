@@ -94,12 +94,17 @@ const ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('2330', 'End-of-service benefits provision', 'Provision pour indemnités de fin de service', 'LIABILITY', 'PAYROLL', { parent: '2300' }),
   account('2400', 'Borrowings', 'Emprunts', 'LIABILITY', 'BORROWINGS'),
   account('2410', 'Bank loans', 'Emprunts bancaires', 'LIABILITY', 'BORROWINGS', { parent: '2400' }),
+  // What a company owes its shareholders for money they paid for it (ADR 0142).
+  account('2500', "Shareholders' accounts", 'Comptes des associés', 'LIABILITY', 'SHAREHOLDERS', { branchPolicy: HIDDEN }),
+  account('2510', 'Due to shareholders', 'Dettes envers les associés', 'LIABILITY', 'SHAREHOLDERS', { parent: '2500', role: 'shareholders.current_account', branchPolicy: HIDDEN }),
   account('2900', 'Inter-branch accounts', 'Comptes inter-succursales', 'LIABILITY', 'INTER_BRANCH', { branchPolicy: HIDDEN }),
   account('2910', 'Inter-branch clearing', 'Compte de liaison inter-succursales', 'LIABILITY', 'INTER_BRANCH', { parent: '2900', role: 'inter_branch.clearing', branchPolicy: HIDDEN }),
 
   // 3xxx Equity
-  account('3100', 'Share capital', 'Capital social', 'EQUITY', 'CAPITAL', { branchPolicy: HIDDEN }),
-  account('3200', "Owner's current account", "Compte courant de l'exploitant", 'EQUITY', 'CAPITAL', { branchPolicy: HIDDEN }),
+  account('3100', 'Share capital', 'Capital social', 'EQUITY', 'CAPITAL', { role: 'equity.capital', branchPolicy: HIDDEN }),
+  // A sole establishment's owner: what they bring for good, and for a time (ADR 0142).
+  account('3150', "Owner's capital", "Capital de l'exploitant", 'EQUITY', 'CAPITAL', { role: 'equity.owner_capital', branchPolicy: HIDDEN }),
+  account('3200', "Owner's current account", "Compte courant de l'exploitant", 'EQUITY', 'CAPITAL', { role: 'equity.owner_account', branchPolicy: HIDDEN }),
   account('3300', 'Statutory reserve', 'Réserve légale', 'EQUITY', 'RESERVES', { branchPolicy: HIDDEN }),
   account('3400', 'Retained earnings', 'Résultats non distribués', 'EQUITY', 'RETAINED_EARNINGS', { role: 'equity.retained_earnings', branchPolicy: HIDDEN }),
   account('3500', 'Result for the year', "Résultat de l'exercice", 'EQUITY', 'CURRENT_RESULT', { role: 'equity.current_year_result', branchPolicy: HIDDEN }),
@@ -168,6 +173,11 @@ export const AE_CHART: PackChart = {
       'bank.main',
       'equity.retained_earnings',
       'equity.current_year_result',
+      // Where the owners' money goes, by who owns the business (ADR 0142).
+      'equity.capital',
+      'equity.owner_capital',
+      'equity.owner_account',
+      'shareholders.current_account',
       'fx.gain.trade',
       'fx.loss.trade',
       'fx.gain.financial',

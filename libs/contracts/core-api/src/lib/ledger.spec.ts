@@ -4,6 +4,7 @@ import {
   LEDGER_PREFIX,
   postJournalRequest,
   postOpeningBalancesRequest,
+  postStartingMoneyRequest,
   reopenPeriodRequest,
 } from './ledger';
 
@@ -84,5 +85,26 @@ describe('the books (ADR 0105)', () => {
       const without = { ...body, [field]: undefined };
       expect(postOpeningBalancesRequest.safeParse(without).success).toBe(false);
     }
+  });
+
+  it('take the starting money, in two lists, and what it replaces', () => {
+    const body = {
+      date: '2026-03-10',
+      capital: [{ accountId: ID, branchId: ID, amount: '1000' }],
+      costs: [{ accountId: ID, branchId: ID, amount: '150', memo: 'Fees' }],
+      replaces: null,
+    };
+    expect(postStartingMoneyRequest.parse(body)).toEqual(body);
+    for (const field of ['date', 'capital', 'costs', 'replaces']) {
+      const without = { ...body, [field]: undefined };
+      expect(postStartingMoneyRequest.safeParse(without).success).toBe(false);
+    }
+    // A number is never money.
+    expect(
+      postStartingMoneyRequest.safeParse({
+        ...body,
+        capital: [{ accountId: ID, branchId: ID, amount: 1000 }],
+      }).success,
+    ).toBe(false);
   });
 });

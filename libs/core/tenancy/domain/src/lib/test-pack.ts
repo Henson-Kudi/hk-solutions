@@ -48,8 +48,16 @@ export const createTestBusinessPack = (
   fiscal: { defaultYearStartMonth: 7, legalNumbering: [] },
   business: {
     legalForms: [
-      { key: 'ltd', name: localizedText('Limited company', 'Société') },
-      { key: 'sole', name: localizedText('Sole trader', 'Entrepreneur') },
+      {
+        key: 'ltd',
+        name: localizedText('Limited company', 'Société'),
+        ownership: 'company',
+      },
+      {
+        key: 'sole',
+        name: localizedText('Sole trader', 'Entrepreneur'),
+        ownership: 'sole',
+      },
     ],
     registrationFields: [
       {

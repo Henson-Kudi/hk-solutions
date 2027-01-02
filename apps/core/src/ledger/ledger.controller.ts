@@ -8,10 +8,13 @@ import {
   openFiscalYearRequest,
   openingBalancesPosted,
   openingBalancesView,
+  startingMoneyPosted,
+  startingMoneyView,
   periodList,
   periodView,
   postJournalRequest,
   postOpeningBalancesRequest,
+  postStartingMoneyRequest,
   postingExceptionList,
   reopenPeriodRequest,
   revaluationDone,
@@ -29,6 +32,9 @@ import {
   type PeriodView,
   type PostJournalRequest,
   type PostOpeningBalancesRequest,
+  type PostStartingMoneyRequest,
+  type StartingMoneyPosted,
+  type StartingMoneyView,
   type PostingExceptionList,
   type ReopenPeriodRequest,
   type RevaluationDone,
@@ -308,6 +314,39 @@ export class LedgerController {
       ...body,
     });
     return openingBalancesPosted.parse({
+      ...posted,
+      journal: journalOf(posted.journal),
+      reversal: posted.reversal && journalOf(posted.reversal),
+    });
+  }
+
+  @Get(CORE_LEDGER_ROUTES.startingMoney)
+  @RequirePermission('accounts:view')
+  async startingMoney(
+    @CurrentPrincipal() user: UserPrincipal,
+  ): Promise<StartingMoneyView> {
+    const found = await this.core.startingMoney.getStartingMoney(
+      await inBusiness(this.core, user),
+    );
+    return startingMoneyView.parse({
+      startingMoney: found && { ...found, journal: journalOf(found.journal) },
+    });
+  }
+
+  /** The starting money (ADR 0142): for every business, with or without Accounting. */
+  @Post(CORE_LEDGER_ROUTES.startingMoney)
+  @RequirePermission('accounts:opening_balances')
+  @Idempotent({ transactions: 'own' })
+  async postStartingMoney(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Body(new ZodValidationPipe(postStartingMoneyRequest))
+    body: PostStartingMoneyRequest,
+  ): Promise<StartingMoneyPosted> {
+    const posted = await this.core.startingMoney.postStartingMoney({
+      ...(await inBusiness(this.core, user)),
+      ...body,
+    });
+    return startingMoneyPosted.parse({
       ...posted,
       journal: journalOf(posted.journal),
       reversal: posted.reversal && journalOf(posted.reversal),

@@ -232,8 +232,8 @@ export const createFixturePack = (): CountryPack => {
     },
     business: {
       legalForms: [
-        { key: 'sole_trader', name: text('Sole trader') },
-        { key: 'company', name: text('Company') },
+        { key: 'sole_trader', name: text('Sole trader'), ownership: 'sole' },
+        { key: 'company', name: text('Company'), ownership: 'company' },
       ],
       registrationFields: [
         {

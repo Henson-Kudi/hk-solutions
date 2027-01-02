@@ -90,10 +90,12 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
   {
     key: 'sole_establishment',
     name: localizedText('Sole establishment', 'Entreprise individuelle'),
+    ownership: 'sole',
   },
   {
     key: 'civil_company',
     name: localizedText('Civil company', 'Société civile'),
+    ownership: 'company',
   },
   {
     key: 'llc',
@@ -101,6 +103,7 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Limited liability company (LLC)',
       'Société à responsabilité limitée (LLC)',
     ),
+    ownership: 'company',
   },
   {
     key: 'pjsc',
@@ -108,6 +111,7 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Public joint stock company (PJSC)',
       'Société anonyme publique (PJSC)',
     ),
+    ownership: 'company',
   },
   {
     key: 'prjsc',
@@ -115,10 +119,12 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Private joint stock company (PrJSC)',
       'Société anonyme privée (PrJSC)',
     ),
+    ownership: 'company',
   },
   {
     key: 'partnership',
     name: localizedText('Partnership', 'Société de personnes'),
+    ownership: 'company',
   },
   {
     key: 'branch',
@@ -126,6 +132,7 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Branch of a foreign or UAE company',
       "Succursale d'une société étrangère ou émirienne",
     ),
+    ownership: 'company',
   },
   {
     key: 'free_zone_establishment',
@@ -133,6 +140,7 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Free zone establishment (FZE)',
       'Établissement de zone franche (FZE)',
     ),
+    ownership: 'company',
   },
   {
     key: 'free_zone_company',
@@ -140,6 +148,7 @@ export const AE_LEGAL_FORMS: readonly LegalForm[] = [
       'Free zone company (FZCO, FZ-LLC)',
       'Société de zone franche (FZCO, FZ-LLC)',
     ),
+    ownership: 'company',
   },
 ];
 

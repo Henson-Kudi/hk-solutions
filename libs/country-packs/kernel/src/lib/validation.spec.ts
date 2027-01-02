@@ -299,6 +299,15 @@ describe('findPackIssues', () => {
       'legal form "sole_trader" needs "en" and "fr" names',
     ],
     [
+      'a legal form that does not say who owns it',
+      (d) => {
+        (pick(d.business.legalForms, 0) as { ownership: string }).ownership =
+          'partners';
+      },
+      'business',
+      'legal form "sole_trader" needs an ownership: "sole" or "company"',
+    ],
+    [
       'a registration field listed twice',
       (d) => {
         d.business.registrationFields.push(

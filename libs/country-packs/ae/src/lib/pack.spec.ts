@@ -173,6 +173,10 @@ describe('ae chart of accounts', () => {
     'vat.output': '2210',
     'vat.payable': '2220',
     'inter_branch.clearing': '2910',
+    'shareholders.current_account': '2510',
+    'equity.capital': '3100',
+    'equity.owner_capital': '3150',
+    'equity.owner_account': '3200',
     'equity.retained_earnings': '3400',
     'equity.current_year_result': '3500',
     'income.sales.goods': '4110',
@@ -197,7 +201,7 @@ describe('ae chart of accounts', () => {
   it('has one template, a four-digit IFRS-style chart', () => {
     expect(AE_CHART.templates).toEqual([IFRS_STANDARD]);
     expect(IFRS_STANDARD.framework).toBe('IFRS');
-    expect(IFRS_STANDARD.accounts).toHaveLength(68);
+    expect(IFRS_STANDARD.accounts).toHaveLength(71);
   });
 
   it('maps each role to its account', () => {

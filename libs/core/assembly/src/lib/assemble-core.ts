@@ -117,10 +117,12 @@ import {
   createLedgerAudit,
   createLedgerReports,
   createOpeningBalances,
+  createStartingMoney,
   createPackLedgerProfiles,
   type LedgerReportsService,
   type LedgerService,
   type OpeningBalancesService,
+  type StartingMoneyService,
 } from '@hk/core/ledger/application';
 import {
   createContacts,
@@ -365,6 +367,8 @@ export interface Core {
   ledger: LedgerService;
   /** What the accounts held on the first day the books were kept here. */
   openingBalances: OpeningBalancesService;
+  /** The money a new business's owners put in, and the costs they paid (ADR 0142). */
+  startingMoney: StartingMoneyService;
   /** What the books add up to. */
   reports: LedgerReportsService;
   /** Customers, suppliers and the others the business deals with. */
@@ -868,6 +872,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
   };
   const ledger = createLedger(ledgerParts);
   const openingBalances = createOpeningBalances(ledgerParts);
+  const startingMoney = createStartingMoney(ledgerParts);
   const reports = createLedgerReports(ledgerParts);
   const contacts = createContacts({
     contacts: contactRows,
@@ -1051,6 +1056,7 @@ export const assembleCore = (options: AssembleCoreOptions): Core => {
     chart,
     ledger,
     openingBalances,
+    startingMoney,
     reports,
     contacts,
     catalog,

@@ -1,11 +1,30 @@
-import type { SystemRole } from '@hk/country-packs/kernel';
-import { DomainError, err, type Result } from '@hk/platform/universal';
+import {
+  accountById,
+  accountWithRole,
+  ancestorsOf,
+  type Account,
+  type Chart,
+} from '@hk/core/accounts/domain';
+import type { LegalFormOwnership, SystemRole } from '@hk/country-packs/kernel';
+import {
+  Decimal,
+  DomainError,
+  err,
+  minorUnitsOf,
+  ok,
+  parseCurrencyCode,
+  parseLocalDate,
+  type Result,
+} from '@hk/platform/universal';
 import { LEDGER_ERRORS } from './errors';
 import {
   JOURNAL_RULES,
+  validateJournal,
   type JournalDraft,
+  type JournalLine,
   type LedgerContext,
 } from './journal';
+import { judgePostingDate } from './periods';
 
 /**
  * A new business's starting money (ADR 0142): the money its owners put in,
@@ -29,8 +48,12 @@ export const STARTING_MONEY_RULES = {
 } as const;
 
 /** Who owns the business, as its legal form says (ADR 0142). */
-export const BUSINESS_OWNERSHIPS = ['sole', 'company'] as const;
-export type BusinessOwnership = (typeof BUSINESS_OWNERSHIPS)[number];
+export const BUSINESS_OWNERSHIPS = [
+  'sole',
+  'company',
+] as const satisfies readonly LegalFormOwnership[];
+/** The country pack's, as each legal form gives it. */
+export type BusinessOwnership = LegalFormOwnership;
 
 /** The accounts the starting money goes to, by ownership. */
 export const STARTING_MONEY_ROLES: Readonly<
@@ -116,6 +139,31 @@ export const startingMoneyEventId = (sequence: number): string =>
 export const startingMoneyReversalEventId = (sequence: number): string =>
   `core:business:starting_money:${sequence}:reversal`;
 
+const MONEY_SUBTYPES: ReadonlySet<string> = new Set([
+  'CASH',
+  'BANK',
+  'MOBILE_MONEY',
+]);
+
+/** An asset that is cash, bank or mobile money, itself or by its parents. */
+export const isMoneyAccount = (chart: Chart, account: Account): boolean =>
+  account.type === 'ASSET' &&
+  [account, ...ancestorsOf(chart, account)].some((one) =>
+    MONEY_SUBTYPES.has(one.subtype),
+  );
+
+const invalid = (
+  reason: StartingMoneyIssue,
+  more: Record<string, unknown> = {},
+): Result<never> =>
+  err(
+    new DomainError(
+      LEDGER_ERRORS.STARTING_MONEY_INVALID,
+      'The starting money cannot be recorded as given.',
+      { kind: 'validation', details: { reason, ...more } },
+    ),
+  );
+
 /**
  * Plans the starting money's journal.
  *
@@ -125,20 +173,173 @@ export const startingMoneyReversalEventId = (sequence: number): string =>
  * - Everything a journal must respect is checked as for any journal
  *   (`validateJournal`): the date is in an open period, each account
  *   exists, takes postings and may be used by the line's branch.
- *
- * STUB until the code of ADR 0142: it refuses everything.
+ * - Capital lines come first, then costs, each as its debit line and then
+ *   its credit line, in the order given.
  */
 export const planStartingMoney = (
   input: StartingMoneyInput,
   context: LedgerContext,
 ): Result<StartingMoneyPlan> => {
-  void input;
-  void context;
-  return err(
-    new DomainError(
-      LEDGER_ERRORS.STARTING_MONEY_INVALID,
-      'Starting money cannot be recorded yet.',
-      { kind: 'validation', details: { reason: 'not_built' } },
-    ),
+  const items = input.capital.length + input.costs.length;
+  if (items === 0) return invalid('nothing');
+  if (items > STARTING_MONEY_RULES.maxItems) return invalid('too_many_lines');
+
+  const roles = STARTING_MONEY_ROLES[input.ownership];
+  if (!roles) return invalid('ownership_unknown');
+
+  const date =
+    typeof input.date === 'string' ? parseLocalDate(input.date) : null;
+  if (!date?.ok) return invalid('date_invalid');
+  const postingDate: string = date.value;
+  if (postingDate > input.today) return invalid('date_in_future');
+  const firstDay = context.periods.reduce<string | null>(
+    (first, period) =>
+      first === null || period.startDate < first ? period.startDate : first,
+    null,
   );
+  if (firstDay === null || postingDate < firstDay) {
+    return invalid('before_books');
+  }
+
+  const functional = parseCurrencyCode(context.functionalCurrency);
+  const scale = functional.ok ? minorUnitsOf(functional.value) : 0;
+  /** Above zero, to the currency's decimals; null when it is not that. */
+  const amountOf = (value: unknown): Decimal | null => {
+    const parsed =
+      typeof value === 'string' ? Decimal.parse(value) : { ok: false as const };
+    return !parsed.ok ||
+      !parsed.value.isPositive() ||
+      parsed.value.decimalPlaces() > scale
+      ? null
+      : parsed.value;
+  };
+
+  type Item = StartingCapital & { memo?: string };
+  /** Checks a list; returns its amounts, or the reason it is refused. */
+  const check = (
+    list: readonly Item[],
+    fits: (account: Account) => boolean,
+    wrong: StartingMoneyIssue,
+  ): Decimal[] | StartingMoneyIssue => {
+    const amounts: Decimal[] = [];
+    const seen = new Set<string>();
+    for (const item of list) {
+      const amount = amountOf(item.amount);
+      if (!amount) return 'amount_invalid';
+      const key = `${item.accountId}|${item.branchId}`;
+      if (seen.has(key)) return 'line_repeated';
+      seen.add(key);
+      const account = accountById(context.chart, item.accountId);
+      // An account the chart does not have is the journal's to refuse.
+      if (account && !fits(account)) return wrong;
+      amounts.push(amount);
+    }
+    return amounts;
+  };
+  const capitalAmounts = check(
+    input.capital,
+    (account) => isMoneyAccount(context.chart, account),
+    'not_a_money_account',
+  );
+  if (!Array.isArray(capitalAmounts)) return invalid(capitalAmounts);
+  const costAmounts = check(
+    input.costs,
+    (account) =>
+      account.type === 'EXPENSE' ||
+      (account.type === 'ASSET' && !isMoneyAccount(context.chart, account)),
+    'cost_account_invalid',
+  );
+  if (!Array.isArray(costAmounts)) return invalid(costAmounts);
+
+  /** The account of a role, when the journal needs it. */
+  const roleAccount = (role: SystemRole, needed: boolean) =>
+    needed ? accountWithRole(context.chart, role) : undefined;
+  const capitalAccount = roleAccount(roles.capital, input.capital.length > 0);
+  if (input.capital.length > 0 && !capitalAccount) {
+    return invalid('role_missing', { role: roles.capital });
+  }
+  const owedAccount = roleAccount(roles.owed, input.costs.length > 0);
+  if (input.costs.length > 0 && !owedAccount) {
+    return invalid('role_missing', { role: roles.owed });
+  }
+
+  const lines: JournalLine[] = [];
+  const pair = (
+    debitAccount: string,
+    creditAccount: string,
+    branchId: string,
+    amount: Decimal,
+    memo: string | undefined,
+  ) => {
+    const value = amount.toFixed(scale);
+    const note = memo === undefined ? {} : { memo };
+    lines.push(
+      {
+        accountId: debitAccount,
+        debit: value,
+        credit: '0',
+        amountTxn: value,
+        branchId,
+        ...note,
+      },
+      {
+        accountId: creditAccount,
+        debit: '0',
+        credit: value,
+        amountTxn: `-${value}`,
+        branchId,
+        ...note,
+      },
+    );
+  };
+  input.capital.forEach((item, at) => {
+    pair(
+      item.accountId,
+      capitalAccount?.id ?? '',
+      item.branchId,
+      capitalAmounts[at] as Decimal,
+      undefined,
+    );
+  });
+  input.costs.forEach((item, at) => {
+    pair(
+      item.accountId,
+      owedAccount?.id ?? '',
+      item.branchId,
+      costAmounts[at] as Decimal,
+      item.memo,
+    );
+  });
+
+  const total = (amounts: Decimal[]) =>
+    amounts
+      .reduce((sum, one) => sum.plus(one), Decimal.from('0'))
+      .toFixed(scale);
+  const eventId = startingMoneyEventId(input.sequence);
+  const period = judgePostingDate(postingDate, context).period;
+  const draft = validateJournal(
+    {
+      journalType: 'GENERAL',
+      postingDate,
+      documentDate: postingDate,
+      periodId: period?.id ?? '',
+      source: {
+        product: 'core',
+        documentType: 'core.starting_money',
+        documentId: eventId,
+        eventId,
+      },
+      currency: context.functionalCurrency,
+      exchangeRate: '1',
+      lines,
+    },
+    context,
+  );
+  return draft.ok
+    ? ok({
+        draft: draft.value,
+        capital: total(capitalAmounts),
+        costs: total(costAmounts),
+      })
+    : draft;
 };
