@@ -261,16 +261,13 @@ describe('the business, as the other services of core need it', () => {
       expect(await profiles.currenciesOf('ZZ')).toEqual([]);
     });
 
-    it.failing(
-      'give the products a country’s pack offers, and not the ones it does not',
-      async () => {
-        expect(await profiles.productsOf(COUNTRY)).toEqual({
-          sales: 'AVAILABLE',
-          inventory: 'BETA',
-        });
-        expect(await profiles.productsOf('ZZ')).toEqual({});
-      },
-    );
+    it('give the products a country’s pack offers, and not the ones it does not', async () => {
+      expect(await profiles.productsOf(COUNTRY)).toEqual({
+        sales: 'AVAILABLE',
+        inventory: 'BETA',
+      });
+      expect(await profiles.productsOf('ZZ')).toEqual({});
+    });
   });
   describe('today, where the business is', () => {
     const inZone = async (timeZone: string) => {

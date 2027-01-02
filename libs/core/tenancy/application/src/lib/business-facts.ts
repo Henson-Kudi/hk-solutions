@@ -128,10 +128,17 @@ export const createBusinessProfiles = (
       const pack = packs.find(country);
       return pack.ok ? pack.value.currencies.functional : [];
     },
-    // STUB until the code of ADR 0144: it offers nothing.
     productsOf: async (country) => {
-      void country;
-      return {};
+      const pack = packs.find(country);
+      if (!pack.ok) return {};
+      const offered: Partial<
+        Record<keyof CountryPack['products'], 'AVAILABLE' | 'BETA'>
+      > = {};
+      for (const [key, status] of Object.entries(pack.value.products)) {
+        if (status === 'AVAILABLE' || status === 'BETA')
+          offered[key as keyof CountryPack['products']] = status;
+      }
+      return offered;
     },
   };
 };

@@ -4,6 +4,7 @@ import {
   ENTITLEMENTS_PREFIX,
   changeProductsRequest,
   entitlementView,
+  offerView,
   quoteQuery,
   switchCycleRequest,
 } from './billing';
@@ -41,6 +42,35 @@ describe('the question of a price', () => {
     ['usage of its own', { products: 'sales', cycle: 'monthly', users: '1' }],
   ])('refuses %s', (_what, query) => {
     expect(quoteQuery.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('what a business is offered', () => {
+  const offer = {
+    currency: 'XTS',
+    base: { monthly: '5000', included: { users: 2 } },
+    products: [
+      { key: 'sales', status: 'AVAILABLE', monthly: '10000', included: {} },
+    ],
+    bundles: [],
+    meters: { users: [{ upTo: null, unitPrice: '1500' }] },
+    yearlyMonthsCharged: 10,
+    trialDays: 30,
+  };
+
+  it('reads an offer', () => {
+    expect(offerView.parse(offer)).toEqual(offer);
+  });
+
+  it('never offers core, nor a product the country does not have', () => {
+    for (const product of [
+      { ...offer.products[0], key: 'core' },
+      { ...offer.products[0], status: 'UNAVAILABLE' },
+    ]) {
+      expect(
+        offerView.safeParse({ ...offer, products: [product] }).success,
+      ).toBe(false);
+    }
   });
 });
 

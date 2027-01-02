@@ -5,6 +5,7 @@ import {
   changeProductsRequest,
   chargeView,
   entitlementView,
+  offerView,
   quoteQuery,
   quoteView,
   subscriptionView,
@@ -14,6 +15,7 @@ import {
   type ChangeProductsRequest,
   type ChargeView,
   type EntitlementList,
+  type OfferView,
   type QuoteQuery,
   type QuoteView,
   type SubscriptionView,
@@ -131,6 +133,15 @@ export class BillingController {
         products: query.products,
         cycle: query.cycle,
       }),
+    );
+  }
+
+  /** What it may choose, from the prices it would be quoted (ADR 0144). */
+  @Get(CORE_BILLING_ROUTES.offer)
+  @RequirePermission('billing:view')
+  async offer(@CurrentPrincipal() user: UserPrincipal): Promise<OfferView> {
+    return offerView.parse(
+      await this.core.billing.offer(await inBusiness(this.core, user)),
     );
   }
 

@@ -5,6 +5,7 @@ import {
   GATEWAY_FORWARD_SCOPE,
   billingAccountView,
   entitlementList,
+  offerView,
   quoteView,
   signedUp,
 } from '@hk/contracts/core-api';
@@ -186,6 +187,27 @@ describeWithPostgres('what a business has and pays', () => {
     });
   });
 
+  it('says what it may choose: what the book sells and the country offers', async () => {
+    const answer = await get(owner, CORE_BILLING_ROUTES.offer);
+    expect(answer.status).toBe(200);
+    const offer = offerView.parse(answer.body);
+    // The test book prices Payroll, which Cameroon's pack does not offer yet.
+    expect(offer.products.map(({ key, status }) => [key, status])).toEqual([
+      ['sales', 'AVAILABLE'],
+      ['purchases', 'AVAILABLE'],
+      ['inventory', 'AVAILABLE'],
+      ['pos', 'AVAILABLE'],
+      ['hr', 'AVAILABLE'],
+    ]);
+    expect(offer.bundles.map(({ key }) => key)).toEqual(['retail']);
+    expect(offer).toMatchObject({
+      currency: 'XAF',
+      base: { monthly: '5000', included: { users: 2, branches: 1 } },
+      yearlyMonthsCharged: 10,
+      trialDays: 30,
+    });
+  });
+
   it('says what a choice would cost, line by line', async () => {
     const answer = await get(owner, quoteRoute('pos,sales,inventory'));
     expect(answer.status).toBe(200);
@@ -329,7 +351,11 @@ describeWithPostgres('what a business has and pays', () => {
     const accountant = await member('accountant');
     expect(await standings(cashier, [])).toMatchObject({ sales: 'TRIAL' });
     expect((await accountOf(accountant)).subscription).not.toBeNull();
-    for (const route of [ACCOUNT, quoteRoute('sales')]) {
+    for (const route of [
+      ACCOUNT,
+      quoteRoute('sales'),
+      CORE_BILLING_ROUTES.offer,
+    ]) {
       // The role does not allow it, whatever the token says.
       expect((await get(cashier, route)).status).toBe(403);
       // The token does not say it.

@@ -9,8 +9,8 @@ import { AE_BOOK, CM_BOOK } from './pricing.fixtures';
 /**
  * ⚑ Money path: what a business may choose, and at what price (ADR 0144).
  * These tests were written before the code, against the contract in
- * offer.ts, and are not changed when the code is built: only `it.failing`
- * becomes `it`.
+ * offer.ts (PR #258), and were not changed when the code was built: only
+ * `it.failing` became `it`.
  *
  * Every price is invented, and the countries are the tests' own.
  */
@@ -29,48 +29,42 @@ const keys = (offer: ReturnType<typeof offerOf>) =>
   offer.products.map((product) => product.key);
 
 describe('what a book offers in a country', () => {
-  it.failing(
-    'offers what the book prices and the country has, with each price and status',
-    () => {
-      const offer = offerOf(CM_BOOK, SHOPS);
-      expect(offer.products).toEqual([
-        { key: 'sales', status: 'AVAILABLE', monthly: '10000', included: {} },
-        {
-          key: 'purchases',
-          status: 'AVAILABLE',
-          monthly: '6000',
-          included: {},
-        },
-        {
-          key: 'inventory',
-          status: 'AVAILABLE',
-          monthly: '8000',
-          included: { warehouses: 1 },
-        },
-        {
-          key: 'pos',
-          status: 'AVAILABLE',
-          monthly: '7000',
-          included: { users: 1 },
-        },
-        { key: 'hr', status: 'BETA', monthly: '6000', included: {} },
-      ]);
-    },
-  );
+  it('offers what the book prices and the country has, with each price and status', () => {
+    const offer = offerOf(CM_BOOK, SHOPS);
+    expect(offer.products).toEqual([
+      { key: 'sales', status: 'AVAILABLE', monthly: '10000', included: {} },
+      {
+        key: 'purchases',
+        status: 'AVAILABLE',
+        monthly: '6000',
+        included: {},
+      },
+      {
+        key: 'inventory',
+        status: 'AVAILABLE',
+        monthly: '8000',
+        included: { warehouses: 1 },
+      },
+      {
+        key: 'pos',
+        status: 'AVAILABLE',
+        monthly: '7000',
+        included: { users: 1 },
+      },
+      { key: 'hr', status: 'BETA', monthly: '6000', included: {} },
+    ]);
+  });
 
-  it.failing(
-    'leaves out what the country does not have, and what the book does not price',
-    () => {
-      const offer = offerOf(CM_BOOK, SHOPS);
-      // Payroll is priced but not offered here; Accounting is offered but not priced.
-      expect(keys(offer)).not.toContain('payroll');
-      expect(keys(offer)).not.toContain('accounting');
-      expect(keys(offer)).toContain('sales');
-      expect(offerOf(CM_BOOK, {}).products).toEqual([]);
-    },
-  );
+  it('leaves out what the country does not have, and what the book does not price', () => {
+    const offer = offerOf(CM_BOOK, SHOPS);
+    // Payroll is priced but not offered here; Accounting is offered but not priced.
+    expect(keys(offer)).not.toContain('payroll');
+    expect(keys(offer)).not.toContain('accounting');
+    expect(keys(offer)).toContain('sales');
+    expect(offerOf(CM_BOOK, {}).products).toEqual([]);
+  });
 
-  it.failing('keeps only the bundles whose products are all offered', () => {
+  it('keeps only the bundles whose products are all offered', () => {
     expect(offerOf(CM_BOOK, SHOPS).bundles).toEqual([
       {
         key: 'retail',
@@ -83,31 +77,28 @@ describe('what a book offers in a country', () => {
     expect(offerOf(CM_BOOK, noTills).bundles).toEqual([]);
   });
 
-  it.failing(
-    'leaves out a product whose requirement cannot be had, and in turn what needed it',
-    () => {
-      // Point of sale needs Sales and Inventory.
-      const { inventory, ...noStock } = SHOPS;
-      void inventory;
-      expect(keys(offerOf(CM_BOOK, noStock))).toEqual([
-        'sales',
-        'purchases',
-        'hr',
-      ]);
-      // Inventory needs Sales or Purchases: without both, it goes, and Point of sale with it.
-      expect(
-        keys(
-          offerOf(CM_BOOK, {
-            inventory: 'AVAILABLE',
-            pos: 'AVAILABLE',
-            hr: 'BETA',
-          }),
-        ),
-      ).toEqual(['hr']);
-    },
-  );
+  it('leaves out a product whose requirement cannot be had, and in turn what needed it', () => {
+    // Point of sale needs Sales and Inventory.
+    const { inventory, ...noStock } = SHOPS;
+    void inventory;
+    expect(keys(offerOf(CM_BOOK, noStock))).toEqual([
+      'sales',
+      'purchases',
+      'hr',
+    ]);
+    // Inventory needs Sales or Purchases: without both, it goes, and Point of sale with it.
+    expect(
+      keys(
+        offerOf(CM_BOOK, {
+          inventory: 'AVAILABLE',
+          pos: 'AVAILABLE',
+          hr: 'BETA',
+        }),
+      ),
+    ).toEqual(['hr']);
+  });
 
-  it.failing('asks the requirements it is given', () => {
+  it('asks the requirements it is given', () => {
     const hrNeedsPurchases: ProductDependencies = {
       ...PRODUCT_DEPENDENCIES,
       hr: ['purchases'],
@@ -121,24 +112,19 @@ describe('what a book offers in a country', () => {
     ]);
   });
 
-  it.failing(
-    'lists products in catalog order, whatever the order of the book',
-    () => {
-      const reversed: PriceBook = {
-        ...CM_BOOK,
-        products: Object.fromEntries(
-          Object.entries(CM_BOOK.products).reverse(),
-        ),
-      };
-      expect(keys(offerOf(reversed, SHOPS))).toEqual([
-        'sales',
-        'purchases',
-        'inventory',
-        'pos',
-        'hr',
-      ]);
-    },
-  );
+  it('lists products in catalog order, whatever the order of the book', () => {
+    const reversed: PriceBook = {
+      ...CM_BOOK,
+      products: Object.fromEntries(Object.entries(CM_BOOK.products).reverse()),
+    };
+    expect(keys(offerOf(reversed, SHOPS))).toEqual([
+      'sales',
+      'purchases',
+      'inventory',
+      'pos',
+      'hr',
+    ]);
+  });
 
   it('gives the book’s currency, base, extras, yearly terms and trial', () => {
     const offer = offerOf(AE_BOOK, {

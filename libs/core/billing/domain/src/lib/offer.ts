@@ -1,5 +1,7 @@
 import {
   PRODUCT_DEPENDENCIES,
+  PRODUCT_KEYS,
+  optionsOf,
   type ProductDependencies,
   type ProductKey,
 } from '@hk/contracts/product-manifest';
@@ -53,20 +55,54 @@ export interface Offer {
  *   the book.
  * - A bundle is kept only when every one of its products is offered.
  *
- * STUB until the code of ADR 0144: it offers nothing.
  */
 export const offerOf = (
   book: PriceBook,
   country: CountryProducts,
   dependencies: ProductDependencies = PRODUCT_DEPENDENCIES,
 ): Offer => {
-  void country;
-  void dependencies;
+  const statusOf = (key: ProductKey): OfferedStatus | null => {
+    const status = country[key];
+    return status === 'AVAILABLE' || status === 'BETA' ? status : null;
+  };
+  const offered = new Set(
+    PRODUCT_KEYS.filter(
+      (key) => book.products[key] !== undefined && statusOf(key) !== null,
+    ),
+  );
+  // Leave out what cannot have its requirements, until nothing more goes.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const key of [...offered]) {
+      const met = dependencies[key].every((requirement) =>
+        optionsOf(requirement).some((option) => offered.has(option)),
+      );
+      if (!met) {
+        offered.delete(key);
+        changed = true;
+      }
+    }
+  }
+  const products: OfferedProduct[] = [];
+  for (const key of PRODUCT_KEYS) {
+    const price = book.products[key];
+    const status = statusOf(key);
+    if (!offered.has(key) || price === undefined || status === null) continue;
+    products.push({
+      key,
+      status,
+      monthly: price.monthly,
+      included: price.included,
+    });
+  }
   return {
     currency: book.currency,
     base: { monthly: book.base.monthly, included: book.base.included },
-    products: [],
-    bundles: [],
+    products,
+    bundles: book.bundles.filter((bundle) =>
+      bundle.products.every((key) => offered.has(key)),
+    ),
     meters: book.meters,
     yearlyMonthsCharged: book.yearlyMonthsCharged,
     trialDays: book.trialDays,

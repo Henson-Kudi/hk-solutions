@@ -269,6 +269,22 @@ export const createBilling = (options: BillingOptions): BillingService => {
     return profile;
   };
 
+  /** The book a business is quoted on: its subscription's, else the current one. */
+  const quotedBook = async (
+    scope: BusinessScope,
+    country: string,
+  ): Promise<PriceBook> => {
+    const held = await unitOfWork.tenant(scope, () =>
+      subscriptions.getSubscription(),
+    );
+    const onBook = held
+      ? await unitOfWork.system(() =>
+          priceBooks.findBook(held.subscription.priceBookId),
+        )
+      : null;
+    return onBook ?? (await currentBook(country, scope.tenantId));
+  };
+
   return {
     publishPriceBook: async ({ staff, book: input }) => {
       if (!staff.permissions.includes(BILLING_STAFF_PERMISSIONS.priceBooks)) {
@@ -334,26 +350,17 @@ export const createBilling = (options: BillingOptions): BillingService => {
     quote: async ({ scope, actor, products, cycle }) => {
       need(actor, BILLING_PERMISSIONS.view);
       const profile = await profileOf(scope);
-      const held = await unitOfWork.tenant(scope, () =>
-        subscriptions.getSubscription(),
-      );
-      const onBook = held
-        ? await unitOfWork.system(() =>
-            priceBooks.findBook(held.subscription.priceBookId),
-          )
-        : null;
-      const book =
-        onBook ?? (await currentBook(profile.country, scope.tenantId));
+      const book = await quotedBook(scope, profile.country);
       return valueOf(
         priceQuote(book, { products, cycle }, await usage.counts(scope)),
       );
     },
 
-    // STUB until the code of ADR 0144: it offers nothing, to anyone.
-    offer: async (input) => {
-      void input;
-      void offerOf;
-      throw new Error('The offer is not built yet.');
+    offer: async ({ scope, actor }) => {
+      need(actor, BILLING_PERMISSIONS.view);
+      const profile = await profileOf(scope);
+      const book = await quotedBook(scope, profile.country);
+      return offerOf(book, await profiles.productsOf(profile.country));
     },
 
     startSubscription: async ({ scope, actor, products, cycle }) => {
