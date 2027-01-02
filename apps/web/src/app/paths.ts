@@ -4,7 +4,7 @@ export const setupPath = (businessId: string) => `/b/${businessId}/setup`;
 /** A step of setting a business up that comes after its books. */
 export const setupStepPath = (
   businessId: string,
-  step: 'start' | 'money' | 'starting-money' | 'opening-balances',
+  step: 'start' | 'money' | 'starting-money' | 'opening-balances' | 'products',
   startingPoint?: 'new' | 'existing',
 ) =>
   `${setupPath(businessId)}/${step}${

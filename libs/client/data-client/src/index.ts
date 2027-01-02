@@ -34,6 +34,12 @@ export {
   type RenameAccount,
 } from './lib/core/chart-port';
 export { httpLedger, type LedgerPort } from './lib/core/ledger-port';
+export {
+  httpBilling,
+  type BillingPort,
+  type Selection,
+} from './lib/core/billing-port';
+export { FakeBilling } from './lib/core/fake-billing';
 export { FakeLedger, type FakeLedgerOptions } from './lib/core/fake-ledger';
 export {
   FakeChart,

@@ -169,6 +169,90 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
       'The starting money has already been changed once. A further correction is made as an ordinary entry.',
 
+    'onboarding.products.title': 'Choose your products',
+    'onboarding.products.description':
+      'Add or remove products any time. You pay only for what’s switched on.',
+    'onboarding.products.choose': 'Choose what you need',
+    'onboarding.products.alwaysOn': 'Always on',
+    'onboarding.products.beta': 'Beta',
+    'onboarding.products.neededBy': 'Needed by {products}',
+    'onboarding.products.needed':
+      '{product} is needed by {products}. To remove it, untick those first.',
+    'onboarding.products.plan': 'Your plan',
+    'onboarding.products.cycle': 'Billing',
+    'onboarding.products.monthly': 'Monthly',
+    'onboarding.products.yearly': 'Yearly',
+    'onboarding.products.none': 'No product chosen yet.',
+    'onboarding.products.count':
+      '{count, plural, one {# product} other {# products}}: {products}',
+    'onboarding.products.perMonth': 'Per month',
+    'onboarding.products.perYear': 'Per year',
+    'onboarding.products.yearlySaving':
+      '{months, plural, one {# month} other {# months}} free each year',
+    'onboarding.products.trial':
+      'Free for {days} days. We’ll remind you before the trial ends, and you can change products before paying.',
+    'onboarding.products.noTrial':
+      'Your first payment is asked for once you start.',
+    'onboarding.products.quoteFailed': 'We couldn’t work out the price.',
+    'onboarding.products.chooseOne': 'Choose at least one product.',
+    'onboarding.products.startFailed':
+      'We couldn’t start your products. Try again.',
+    'onboarding.products.startTrial': 'Start my free trial',
+    'onboarding.products.start': 'Start using HK Solutions',
+    'onboarding.products.failed': 'We couldn’t load the products.',
+    'onboarding.products.notSold':
+      'HK isn’t sold in your country yet, so there are no products to choose.',
+    'onboarding.product.core': 'Core',
+    'onboarding.product.core.text':
+      'Your books, contacts, items, documents and reports.',
+    'onboarding.product.accounting': 'Accounting',
+    'onboarding.product.accounting.text':
+      'Journals, period close, statutory reports and your accountant’s access.',
+    'onboarding.product.sales': 'Invoicing & Sales',
+    'onboarding.product.sales.text':
+      'Quotes, invoices, receipts, payments and reminders.',
+    'onboarding.product.purchases': 'Purchases & Expenses',
+    'onboarding.product.purchases.text':
+      'Orders, bills and expenses, with their receipts.',
+    'onboarding.product.tax': 'Tax',
+    'onboarding.product.tax.text': 'VAT returns and filing deadlines.',
+    'onboarding.product.banking': 'Banking',
+    'onboarding.product.banking.text':
+      'Statements, reconciliation and transfers.',
+    'onboarding.product.inventory': 'Inventory',
+    'onboarding.product.inventory.text':
+      'Stock in each branch and warehouse, transfers and counts.',
+    'onboarding.product.pos': 'Point of sale',
+    'onboarding.product.pos.text':
+      'Tills that keep selling offline, with cash sessions.',
+    'onboarding.product.storefront': 'Online shop',
+    'onboarding.product.storefront.text':
+      'Sell online with self-checkout and pre-orders.',
+    'onboarding.product.hr': 'HR',
+    'onboarding.product.hr.text': 'Employees, contracts, leave and attendance.',
+    'onboarding.product.payroll': 'Payroll',
+    'onboarding.product.payroll.text':
+      'Payslips, contributions and salary payments.',
+    'onboarding.product.assets': 'Fixed assets',
+    'onboarding.product.assets.text':
+      'A register of equipment, with its depreciation.',
+    'onboarding.product.projects': 'Projects',
+    'onboarding.product.projects.text':
+      'Budgets, time and profit for each project.',
+    'onboarding.product.crm': 'CRM',
+    'onboarding.product.crm.text': 'Leads, deals and follow-ups.',
+    'onboarding.product.budgeting': 'Budgeting',
+    'onboarding.product.budgeting.text':
+      'Budgets for each account, against what happened.',
+    'onboarding.product.multi_business': 'Several businesses',
+    'onboarding.product.multi_business.text':
+      'Reports across the businesses of your account.',
+    'problem.BILLING_PRICE_BOOK_NOT_FOUND':
+      'HK isn’t sold in your country yet, so there are no products to choose.',
+    'problem.BILLING_PRODUCT_NOT_OFFERED':
+      'One of these products isn’t offered to your business. Reload the page and choose again.',
+    'problem.BILLING_REQUIREMENT_MISSING':
+      'A product you chose needs another one. Tick it and try again.',
     'onboarding.step.opening': 'Opening balances',
     'onboarding.opening.title': 'Your opening balances',
     'onboarding.opening.description':
@@ -414,6 +498,90 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'problem.LEDGER_STARTING_MONEY_NOT_REPLACEABLE':
       'L’argent de départ a déjà été modifié une fois. Toute autre correction se fait par une écriture ordinaire.',
 
+    'onboarding.products.title': 'Choisissez vos produits',
+    'onboarding.products.description':
+      'Ajoutez ou retirez des produits à tout moment. Vous ne payez que ce qui est activé.',
+    'onboarding.products.choose': 'Choisissez ce qu’il vous faut',
+    'onboarding.products.alwaysOn': 'Toujours inclus',
+    'onboarding.products.beta': 'Bêta',
+    'onboarding.products.neededBy': 'Requis par {products}',
+    'onboarding.products.needed':
+      '{product} est requis par {products}. Pour le retirer, décochez d’abord ceux-ci.',
+    'onboarding.products.plan': 'Votre formule',
+    'onboarding.products.cycle': 'Facturation',
+    'onboarding.products.monthly': 'Mensuelle',
+    'onboarding.products.yearly': 'Annuelle',
+    'onboarding.products.none': 'Aucun produit choisi pour l’instant.',
+    'onboarding.products.count':
+      '{count, plural, one {# produit} other {# produits}} : {products}',
+    'onboarding.products.perMonth': 'Par mois',
+    'onboarding.products.perYear': 'Par an',
+    'onboarding.products.yearlySaving':
+      '{months, plural, one {# mois offert} other {# mois offerts}} chaque année',
+    'onboarding.products.trial':
+      'Gratuit pendant {days} jours. Nous vous préviendrons avant la fin de l’essai, et vous pourrez changer de produits avant de payer.',
+    'onboarding.products.noTrial':
+      'Le premier paiement vous est demandé dès le départ.',
+    'onboarding.products.quoteFailed': 'Nous n’avons pas pu calculer le prix.',
+    'onboarding.products.chooseOne': 'Choisissez au moins un produit.',
+    'onboarding.products.startFailed':
+      'Nous n’avons pas pu activer vos produits. Réessayez.',
+    'onboarding.products.startTrial': 'Commencer mon essai gratuit',
+    'onboarding.products.start': 'Commencer avec HK Solutions',
+    'onboarding.products.failed': 'Nous n’avons pas pu charger les produits.',
+    'onboarding.products.notSold':
+      'HK n’est pas encore vendu dans votre pays : aucun produit à choisir.',
+    'onboarding.product.core': 'Socle',
+    'onboarding.product.core.text':
+      'Vos comptes, contacts, articles, documents et rapports.',
+    'onboarding.product.accounting': 'Comptabilité',
+    'onboarding.product.accounting.text':
+      'Écritures, clôtures, états financiers et accès de votre comptable.',
+    'onboarding.product.sales': 'Facturation et ventes',
+    'onboarding.product.sales.text':
+      'Devis, factures, reçus, paiements et relances.',
+    'onboarding.product.purchases': 'Achats et dépenses',
+    'onboarding.product.purchases.text':
+      'Commandes, factures fournisseurs et dépenses, avec leurs justificatifs.',
+    'onboarding.product.tax': 'Fiscalité',
+    'onboarding.product.tax.text': 'Déclarations de TVA et échéances.',
+    'onboarding.product.banking': 'Banque',
+    'onboarding.product.banking.text': 'Relevés, rapprochement et virements.',
+    'onboarding.product.inventory': 'Stock',
+    'onboarding.product.inventory.text':
+      'Le stock de chaque agence et entrepôt, transferts et inventaires.',
+    'onboarding.product.pos': 'Caisse',
+    'onboarding.product.pos.text':
+      'Des caisses qui vendent même hors ligne, avec leurs sessions.',
+    'onboarding.product.storefront': 'Boutique en ligne',
+    'onboarding.product.storefront.text':
+      'Vendez en ligne, avec paiement en ligne et précommandes.',
+    'onboarding.product.hr': 'RH',
+    'onboarding.product.hr.text': 'Employés, contrats, congés et présences.',
+    'onboarding.product.payroll': 'Paie',
+    'onboarding.product.payroll.text':
+      'Bulletins de paie, cotisations et versement des salaires.',
+    'onboarding.product.assets': 'Immobilisations',
+    'onboarding.product.assets.text':
+      'Le registre des équipements et leurs amortissements.',
+    'onboarding.product.projects': 'Projets',
+    'onboarding.product.projects.text':
+      'Budget, temps et marge de chaque projet.',
+    'onboarding.product.crm': 'CRM',
+    'onboarding.product.crm.text':
+      'Prospects, affaires et relances commerciales.',
+    'onboarding.product.budgeting': 'Budgets',
+    'onboarding.product.budgeting.text':
+      'Des budgets par compte, comparés au réalisé.',
+    'onboarding.product.multi_business': 'Plusieurs entreprises',
+    'onboarding.product.multi_business.text':
+      'Des rapports sur toutes les entreprises de votre compte.',
+    'problem.BILLING_PRICE_BOOK_NOT_FOUND':
+      'HK n’est pas encore vendu dans votre pays : aucun produit à choisir.',
+    'problem.BILLING_PRODUCT_NOT_OFFERED':
+      'Un de ces produits n’est pas proposé à votre entreprise. Rechargez la page et choisissez à nouveau.',
+    'problem.BILLING_REQUIREMENT_MISSING':
+      'Un produit choisi en demande un autre. Cochez-le et réessayez.',
     'onboarding.step.opening': 'Soldes d’ouverture',
     'onboarding.opening.title': 'Vos soldes d’ouverture',
     'onboarding.opening.description':

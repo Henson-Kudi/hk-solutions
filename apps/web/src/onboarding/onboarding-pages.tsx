@@ -2,6 +2,7 @@ import {
   CompanyStep,
   MoneyStep,
   OpeningBalancesStep,
+  ProductsStep,
   RoleStep,
   STARTING_POINTS,
   SecurityGate,
@@ -62,9 +63,9 @@ const progressKey = (businessId: string) =>
 /**
  * /b/:businessId/setup: the steps after the company, from where the
  * business stands (GET /onboarding): the person's role, then the books
- * from the country's chart, then the starting point and the money. The
- * first balances and the products come in c2b, c2c and c3; until then the
- * person goes on to Home from the money.
+ * from the country's chart, then the starting point, the money, the
+ * starting money or the opening balances, and the products, which open
+ * the business and lead Home.
  */
 export function SetupPage() {
   const { businessId = '' } = useParams();
@@ -224,7 +225,8 @@ export function OpeningBalancesPage() {
   const main = branches.data.branches.find((one) => one.isMain);
   if (country === undefined || main === undefined)
     return <Navigate to={businessPath(businessId)} replace />;
-  const home = () => void navigate(businessPath(businessId));
+  const next = () =>
+    void navigate(setupStepPath(businessId, 'products', 'existing'));
   return (
     <OpeningBalancesStep
       country={country}
@@ -240,8 +242,8 @@ export function OpeningBalancesPage() {
       onBack={() =>
         void navigate(setupStepPath(businessId, 'money', 'existing'))
       }
-      onContinue={home}
-      onSkip={home}
+      onContinue={next}
+      onSkip={next}
     />
   );
 }
@@ -275,7 +277,8 @@ export function StartingMoneyPage() {
   const main = branches.data.branches.find((one) => one.isMain);
   if (business === undefined || country === undefined || main === undefined)
     return <Navigate to={businessPath(businessId)} replace />;
-  const home = () => void navigate(businessPath(businessId));
+  const next = () =>
+    void navigate(setupStepPath(businessId, 'products', 'new'));
   return (
     <StartingMoneyStep
       country={country}
@@ -287,8 +290,53 @@ export function StartingMoneyPage() {
       today={todayHere()}
       topEnd={<AccountMenu showBusinesses />}
       onBack={() => void navigate(setupStepPath(businessId, 'money', 'new'))}
-      onContinue={home}
-      onSkip={home}
+      onContinue={next}
+      onSkip={next}
+    />
+  );
+}
+
+/**
+ * The last step: the products the business switches on, and their trial.
+ * It opens the business to its team, then Home. Back goes to the step
+ * before it, starting money or opening balances.
+ */
+export function ProductsPage() {
+  const { businessId = '' } = useParams();
+  const [search] = useSearchParams();
+  const { billing, onboarding } = useServices();
+  const queries = useQueryClient();
+  const navigate = useNavigate();
+  const access = useAccess(businessId);
+  const from = search.get('from');
+  const startingPoint = isStartingPoint(from) ? from : undefined;
+  if (access.isPending) return <Starting />;
+  if (access.isError)
+    return <LoadFailedPage onRetry={() => void access.refetch()} />;
+  return (
+    <ProductsStep
+      billing={billing}
+      onboarding={onboarding}
+      place={{ businessId }}
+      focus={access.data.homeFocus}
+      startingPoint={startingPoint}
+      topEnd={<AccountMenu showBusinesses />}
+      onBack={() =>
+        void navigate(
+          startingPoint === 'existing'
+            ? setupStepPath(businessId, 'opening-balances', 'existing')
+            : setupStepPath(businessId, 'starting-money', 'new'),
+        )
+      }
+      onDone={() => {
+        // Open now, with its products: every answer about it changes.
+        void queries
+          .invalidateQueries({ queryKey: queryKeys.business(businessId) })
+          .then(() =>
+            queries.invalidateQueries({ queryKey: queryKeys.businesses }),
+          )
+          .then(() => navigate(businessPath(businessId), { replace: true }));
+      }}
     />
   );
 }

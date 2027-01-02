@@ -12,6 +12,7 @@
     "@hk/client/forms": "0.0.1",
     "@hk/client/i18n": "0.0.1",
     "@hk/contracts/core-api": "0.0.1",
+    "@hk/contracts/product-manifest": "0.0.1",
     "@hk/platform/universal": "0.0.1",
     "react": "^19.0.0",
     "react-hook-form": "^7.94.0",

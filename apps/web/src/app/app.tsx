@@ -18,6 +18,7 @@ import {
   NewBusinessPage,
   OpeningBalancesPage,
   SetupPage,
+  ProductsPage,
   StartingMoneyPage,
   StartingPointPage,
 } from '../onboarding/onboarding-pages';
@@ -71,6 +72,10 @@ export const ROUTES: RouteObject[] = [
           {
             path: 'b/:businessId/setup/starting-money',
             element: <StartingMoneyPage />,
+          },
+          {
+            path: 'b/:businessId/setup/products',
+            element: <ProductsPage />,
           },
           {
             path: 'b/:businessId',

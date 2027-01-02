@@ -9,11 +9,13 @@ import {
   createApiClient,
   createTransport,
   httpChart,
+  httpBilling,
   httpLedger,
   httpCore,
   httpOnboarding,
   httpSecurity,
   type ChartPort,
+  type BillingPort,
   type LedgerPort,
   type CorePort,
   type OnboardingPort,
@@ -45,6 +47,8 @@ export interface Services {
   readonly chart: ChartPort;
   /** The business's ledger, for its starting money. */
   readonly ledger: LedgerPort;
+  /** What the business may choose of HK's products, and their price. */
+  readonly billing: BillingPort;
   readonly passkeys?: PasskeyDevice;
   readonly storage: ChoiceStorage | null;
 }
@@ -100,6 +104,7 @@ export function browserServices(): Services {
     onboarding: httpOnboarding(client),
     chart: httpChart(client),
     ledger: httpLedger(client),
+    billing: httpBilling(client),
     passkeys: browserPasskeyDevice(),
     storage: browserStorage(),
   };

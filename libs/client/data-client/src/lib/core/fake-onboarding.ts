@@ -1,6 +1,8 @@
 import type {
   BusinessStarted,
+  ChooseProductsRequest,
   OnboardingProgress,
+  ProductsChosen,
   RegistrationChecked,
   SetUpBooksRequest,
   StartBusinessRequest,
@@ -15,6 +17,8 @@ export interface FakeOnboardingOptions {
   readonly strongFactor?: boolean;
   /** Fields another of the person's businesses has: what the check answers. */
   readonly shared?: RegistrationChecked['shared'];
+  /** How long the trials it starts last; none when 0. 30 when left out. */
+  readonly trialDays?: number;
 }
 
 interface Held {
@@ -37,6 +41,11 @@ export class FakeOnboarding implements OnboardingPort {
   readonly started: StartBusinessRequest[] = [];
   /** The requests to set up books, as they came. */
   readonly books: SetUpBooksRequest[] = [];
+  /** The products chosen, as they came. */
+  readonly chosen: ChooseProductsRequest[] = [];
+  private readonly chosenByKey = new Map<string, ProductsChosen>();
+  /** What each business chose first, and keeps. */
+  private readonly subscribed = new Map<string, ChooseProductsRequest>();
   private readonly held = new Map<string, Held>();
   private readonly byKey = new Map<string, BusinessStarted>();
   private next = 1;
@@ -128,6 +137,71 @@ export class FakeOnboarding implements OnboardingPort {
     this.calls.push('progress');
     this.heldFor(place);
     return this.progressOf(place.businessId);
+  }
+
+  /**
+   * As core: the first choice starts the subscription and the trials, marks
+   * the step done and opens the business; a later one keeps what is there.
+   * A business the fake core has but this fake did not start counts as
+   * having its books.
+   */
+  async chooseProducts(
+    place: Place,
+    request: ChooseProductsRequest,
+    idempotencyKey: string,
+  ): Promise<ProductsChosen> {
+    this.calls.push('chooseProducts');
+    const again = this.chosenByKey.get(idempotencyKey);
+    if (again !== undefined) return again;
+    const found = this.core.held(place.businessId);
+    if (found === undefined)
+      throw new ApiProblem({ status: 403, code: 'IDENTITY_ACCESS_DENIED' });
+    const held = this.held.get(place.businessId) ?? {
+      books: true,
+      products: false,
+    };
+    this.held.set(place.businessId, held);
+    const started = !held.products;
+    const days = this.options.trialDays ?? 30;
+    const trialEndsAt =
+      started && days > 0
+        ? new Date(Date.UTC(2027, 0, 2 + days)).toISOString()
+        : null;
+    if (started) {
+      this.chosen.push(request);
+      this.subscribed.set(place.businessId, request);
+      held.products = true;
+      const standing = days > 0 ? ('TRIAL' as const) : ('ACTIVE' as const);
+      this.core.add({
+        ...found,
+        business: {
+          ...found.business,
+          status: held.books ? 'ACTIVE' : found.business.status,
+        },
+        entitlements: [
+          ...found.entitlements.filter(
+            (each) => !request.products.some((key) => key === each.product),
+          ),
+          ...request.products.map((product) => ({
+            product,
+            standing,
+            endsAt: trialEndsAt,
+            nextChangeAt: trialEndsAt,
+            included: {},
+          })),
+        ],
+      });
+    }
+    const kept = this.subscribed.get(place.businessId) ?? request;
+    const answer: ProductsChosen = {
+      started,
+      products: [...kept.products],
+      cycle: kept.cycle,
+      trialEndsAt,
+      progress: this.progressOf(place.businessId),
+    };
+    this.chosenByKey.set(idempotencyKey, answer);
+    return answer;
   }
 
   async setUpBooks(place: Place, request: SetUpBooksRequest) {
