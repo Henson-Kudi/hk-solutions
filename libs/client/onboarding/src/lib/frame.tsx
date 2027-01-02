@@ -9,7 +9,6 @@ export const ONBOARDING_STEPS = [
   'start',
   'money',
   'starting',
-  'setup',
   'products',
 ] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];

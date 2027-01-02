@@ -145,6 +145,7 @@ export {
   PasskeyIcon,
   PeopleIcon,
   PersonIcon,
+  SettingsIcon,
   PhoneIcon,
   SellIcon,
   TaxIcon,

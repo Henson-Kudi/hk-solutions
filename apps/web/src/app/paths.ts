@@ -11,6 +11,9 @@ export const setupStepPath = (
     startingPoint === undefined ? '' : `?from=${startingPoint}`
   }`;
 export const NEW_BUSINESS_PATH = '/new-business';
+/** A settings page of a business; without one, the first the person sees. */
+export const settingsPath = (businessId: string, page?: string) =>
+  `${businessPath(businessId)}/settings${page === undefined ? '' : `/${page}`}`;
 
 /** Where a business opens: its setup while that is unfinished, else Home. */
 export const openPath = (business: {

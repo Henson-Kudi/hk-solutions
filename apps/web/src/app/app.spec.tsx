@@ -384,6 +384,7 @@ describe('the web app', () => {
       'Accounting',
       'Reports',
       'Tax',
+      'Settings',
     ]);
     // Accounting is in the plan, on trial; Sales is not.
     const described = (name: string) =>
@@ -412,6 +413,57 @@ describe('the web app', () => {
     ).toEqual(['Home', 'Contacts']);
     // One branch, theirs: nothing to switch.
     expect(screen.queryByRole('button', { name: /Switch branch/ })).toBeNull();
+  });
+
+  it('opens the chart of accounts in settings, and goes back to the app', async () => {
+    const { router, chart, user } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}`,
+    });
+    await heading('Boutique du Port');
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    await heading('Chart of accounts');
+    expect(at(router)).toBe(`/b/${PORT_ID}/settings/accounts`);
+    expect(screen.getByText(/Accounts from the SYSCOHADA chart/)).toBeTruthy();
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    expect(
+      within(menu)
+        .getByRole('link', { name: 'Chart of accounts' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+
+    // The business's own chart, found by code; the owner may change it.
+    const account = chart
+      .chartOf(PORT_ID)
+      .find((one) => one.isPostable && !one.locked);
+    expect(account).toBeDefined();
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search by code or name' }),
+      account?.code ?? '',
+    );
+    expect(
+      screen.getByRole('button', {
+        name: `Edit ${account?.code} ${account?.name.en}`,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add an account' })).toBeTruthy();
+
+    await user.click(
+      within(menu).getByRole('link', { name: 'Back to the app' }),
+    );
+    await heading('Boutique du Port');
+    expect(at(router)).toBe(`/b/${PORT_ID}`);
+  });
+
+  it('keeps settings from a member with no settings page, and sends them home', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      businesses: [ATELIER],
+      path: `/b/${ATELIER_ID}/settings/accounts`,
+    });
+    await heading('Atelier Example');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}`);
+    expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull();
   });
 
   it('leads a section the person may not see back home', async () => {

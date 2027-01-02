@@ -30,6 +30,8 @@ export {
 } from './lib/core/security-port';
 export {
   httpChart,
+  type AccountsQuery,
+  type ChangeAccount,
   type ChartPort,
   type RenameAccount,
 } from './lib/core/chart-port';

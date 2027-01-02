@@ -5,11 +5,13 @@ import {
 } from '@hk/client/design-system';
 import { FORMS_MESSAGES } from '@hk/client/forms';
 import { ONBOARDING_MESSAGES } from '@hk/client/onboarding';
+import { SETTINGS_MESSAGES } from '@hk/client/settings';
 import { COMMON_MESSAGES, mergeCatalogs } from '@hk/client/i18n';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { RouterProvider, type RouteObject } from 'react-router';
 import { ResetPasswordPage, SignInPage, SignUpPage } from '../auth/auth-pages';
+import { SettingsLayout, SettingsPage } from '../settings/settings-pages';
 import { BusinessLayout } from '../business/business-layout';
 import { HomePage, SectionPage } from '../business/business-pages';
 import { ChooseBusinessPage, StartPage } from '../business/choose-business';
@@ -32,6 +34,7 @@ export const CATALOGS = mergeCatalogs(
   FORMS_MESSAGES,
   AUTH_MESSAGES,
   ONBOARDING_MESSAGES,
+  SETTINGS_MESSAGES,
   WEB_MESSAGES,
 );
 
@@ -76,6 +79,14 @@ export const ROUTES: RouteObject[] = [
           {
             path: 'b/:businessId/setup/products',
             element: <ProductsPage />,
+          },
+          {
+            path: 'b/:businessId/settings',
+            element: <SettingsLayout />,
+            children: [
+              { index: true, element: null },
+              { path: ':page', element: <SettingsPage /> },
+            ],
           },
           {
             path: 'b/:businessId',

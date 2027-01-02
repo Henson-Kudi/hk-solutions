@@ -12,6 +12,19 @@ const PACKS = [cmPack, aePack];
 /** What setting a business up asks of each country: its pack. */
 export const SETUP_COUNTRIES: readonly CountrySetup[] = PACKS;
 
+/**
+ * The accounting framework of a country's charts, as "SYSCOHADA", when its
+ * charts share one; the chart of accounts names it.
+ */
+export function frameworkOf(country: string): string | undefined {
+  const frameworks = new Set(
+    PACKS.find((pack) => pack.code === country)?.chart.templates.map(
+      (template) => template.framework,
+    ) ?? [],
+  );
+  return frameworks.size === 1 ? [...frameworks][0] : undefined;
+}
+
 export const SERVED_COUNTRIES: readonly CountryCode[] = PACKS.map(
   (pack) => pack.code,
 );

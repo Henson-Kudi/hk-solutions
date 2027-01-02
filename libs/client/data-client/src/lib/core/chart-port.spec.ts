@@ -75,6 +75,133 @@ describe('the chart over HTTP', () => {
   });
 });
 
+describe('keeping the chart over HTTP', () => {
+  it('lists the archived too, changes, archives and restores, each with its key', async () => {
+    const shop = fakeAccount({
+      id: '01940000-0000-7000-8000-0000000000d1',
+      code: '6222',
+    });
+    const { fetch, asked } = recordingFetch(
+      json(200, { accounts: [shop] }),
+      json(200, shop),
+      json(200, { ...shop, status: 'ARCHIVED' }),
+      json(200, shop),
+    );
+    const chart = httpChart(client(fetch));
+    await chart.accounts(place, undefined, { includeArchived: true });
+    await chart.changeAccount(
+      place,
+      shop.id,
+      { currency: 'USD', version: 1 },
+      'change-key',
+    );
+    await chart.archiveAccount(place, shop.id, 'archive-key');
+    await chart.restoreAccount(place, shop.id, 'restore-key');
+
+    expect(asked.map((each) => `${each.init.method} ${each.url}`)).toEqual([
+      'GET /v1/accounts?includeArchived=true',
+      `PATCH /v1/accounts/${shop.id}`,
+      `POST /v1/accounts/${shop.id}/archive`,
+      `POST /v1/accounts/${shop.id}/restore`,
+    ]);
+    expect(JSON.parse(String(asked[1]?.init.body))).toEqual({
+      currency: 'USD',
+      version: 1,
+    });
+    expect(asked.slice(1).map((each) => each.init.headers)).toMatchObject([
+      { [IDEMPOTENCY_KEY_HEADER]: 'change-key' },
+      { [IDEMPOTENCY_KEY_HEADER]: 'archive-key' },
+      { [IDEMPOTENCY_KEY_HEADER]: 'restore-key' },
+    ]);
+  });
+});
+
+describe('the fake chart keeping accounts', () => {
+  const RENT = fakeAccount({
+    id: '01940000-0000-7000-8000-0000000000d2',
+    code: '622',
+    type: 'EXPENSE',
+    isPostable: false,
+  });
+  const SHOP = fakeAccount({
+    id: '01940000-0000-7000-8000-0000000000d3',
+    code: '6222',
+    type: 'EXPENSE',
+    parentId: RENT.id,
+  });
+  const kept = () => {
+    const chart = new FakeChart();
+    chart.set(BUSINESS, [CASH, RENT, SHOP]);
+    return chart;
+  };
+
+  it('keeps a locked account’s code, and a currency once posted to', async () => {
+    const chart = kept();
+    expect(
+      await codeOf(() =>
+        chart.changeAccount(place, CASH.id, { code: '570', version: 1 }, 'a'),
+      ),
+    ).toBe('ACCOUNTS_LOCKED');
+    chart.withPostings.add(SHOP.id);
+    expect(
+      await codeOf(() =>
+        chart.changeAccount(
+          place,
+          SHOP.id,
+          { currency: 'EUR', version: 1 },
+          'b',
+        ),
+      ),
+    ).toBe('ACCOUNTS_CURRENCY_FIXED');
+    const renamed = await chart.changeAccount(
+      place,
+      CASH.id,
+      { branchPolicy: 'HIDDEN_IN_BRANCHES', version: 1 },
+      'c',
+    );
+    expect(renamed).toMatchObject({
+      branchPolicy: 'HIDDEN_IN_BRANCHES',
+      version: 2,
+    });
+    expect(
+      await codeOf(() =>
+        chart.changeAccount(
+          place,
+          SHOP.id,
+          { branchPolicy: 'BRANCH_RESTRICTED', version: 1 },
+          'd',
+        ),
+      ),
+    ).toBe('ACCOUNTS_BRANCH_POLICY_INVALID');
+  });
+
+  it('archives only an account free of money, roles and open sub-accounts, then restores it', async () => {
+    const chart = kept();
+    expect(await codeOf(() => chart.archiveAccount(place, CASH.id, 'a'))).toBe(
+      'ACCOUNTS_LOCKED',
+    );
+    expect(await codeOf(() => chart.archiveAccount(place, RENT.id, 'b'))).toBe(
+      'ACCOUNTS_HAS_CHILDREN',
+    );
+    chart.withBalance.add(SHOP.id);
+    expect(await codeOf(() => chart.archiveAccount(place, SHOP.id, 'c'))).toBe(
+      'ACCOUNTS_BALANCE_NOT_ZERO',
+    );
+    chart.withBalance.clear();
+    await chart.archiveAccount(place, SHOP.id, 'd');
+    expect(
+      (await chart.accounts(place)).accounts.map((one) => one.code),
+    ).toEqual(['571', '622']);
+    expect(
+      (
+        await chart.accounts(place, undefined, { includeArchived: true })
+      ).accounts.map((one) => `${one.code} ${one.status}`),
+    ).toEqual(['571 ACTIVE', '622 ACTIVE', '6222 ARCHIVED']);
+    await chart.restoreAccount(place, SHOP.id, 'e');
+    expect((await chart.accounts(place)).accounts).toHaveLength(3);
+  });
+});
+
 describe('the fake chart', () => {
   const chartWithCash = () => {
     const chart = new FakeChart();
