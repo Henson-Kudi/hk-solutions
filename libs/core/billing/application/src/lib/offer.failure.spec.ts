@@ -22,8 +22,8 @@ import type { Actor, BusinessScope, StaffActor } from './ports';
 /**
  * ⚑ Money path: what a business may choose, and at what price (ADR 0144).
  * These tests were written before the code, against the contract in
- * billing.ts, and are not changed when the code is built: only
- * `it.failing` becomes `it`.
+ * billing.ts (PR #258), and were not changed when the code was built:
+ * only `it.failing` became `it`.
  *
  * Every price, id and name is invented.
  */
@@ -103,78 +103,64 @@ const priceOf = (
 ) => offer.products.find((product) => product.key === key)?.monthly;
 
 describe('what a business is offered', () => {
-  it.failing(
-    'is what the book prices and the country offers, with the trial',
-    async () => {
-      const made = world();
-      await made.publish();
-      const offer = await made.offer();
-      expect(offer.products.map((product) => product.key)).toEqual([
-        'sales',
-        'purchases',
-        'inventory',
-        'pos',
-        'hr',
-      ]);
-      expect(offer.products.at(-1)).toMatchObject({
-        key: 'hr',
-        status: 'BETA',
-      });
-      expect(offer).toMatchObject({
-        currency: 'XAF',
-        base: { monthly: '5000', included: { users: 2, branches: 1 } },
-        yearlyMonthsCharged: 10,
-        trialDays: 30,
-      });
-      expect(offer.bundles.map((bundle) => bundle.key)).toEqual(['retail']);
-    },
-  );
+  it('is what the book prices and the country offers, with the trial', async () => {
+    const made = world();
+    await made.publish();
+    const offer = await made.offer();
+    expect(offer.products.map((product) => product.key)).toEqual([
+      'sales',
+      'purchases',
+      'inventory',
+      'pos',
+      'hr',
+    ]);
+    expect(offer.products.at(-1)).toMatchObject({
+      key: 'hr',
+      status: 'BETA',
+    });
+    expect(offer).toMatchObject({
+      currency: 'XAF',
+      base: { monthly: '5000', included: { users: 2, branches: 1 } },
+      yearlyMonthsCharged: 10,
+      trialDays: 30,
+    });
+    expect(offer.bundles.map((bundle) => bundle.key)).toEqual(['retail']);
+  });
 
-  it.failing(
-    'is for whoever may see billing, in a business that exists',
-    async () => {
-      const made = world();
-      await made.publish();
-      expect((await made.offer(accountant)).products).not.toEqual([]);
-      expect(await errorOf(() => made.offer(cashier))).toBe(
-        BILLING_APP_ERRORS.ACCESS_DENIED,
-      );
-      expect(await errorOf(() => made.offer(owner, NOWHERE))).toBe(
-        BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
-      );
-    },
-  );
+  it('is for whoever may see billing, in a business that exists', async () => {
+    const made = world();
+    await made.publish();
+    expect((await made.offer(accountant)).products).not.toEqual([]);
+    expect(await errorOf(() => made.offer(cashier))).toBe(
+      BILLING_APP_ERRORS.ACCESS_DENIED,
+    );
+    expect(await errorOf(() => made.offer(owner, NOWHERE))).toBe(
+      BILLING_APP_ERRORS.BUSINESS_NOT_FOUND,
+    );
+  });
 
-  it.failing(
-    'is refused where HK publishes no book for the country',
-    async () => {
-      expect(await errorOf(() => world().offer())).toBe(
-        BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
-      );
-    },
-  );
+  it('is refused where HK publishes no book for the country', async () => {
+    expect(await errorOf(() => world().offer())).toBe(
+      BILLING_APP_ERRORS.PRICE_BOOK_NOT_FOUND,
+    );
+  });
 
-  it.failing(
-    'is priced from the book the business is on, not from a later one',
-    async () => {
-      const made = world();
-      await made.publish();
-      await made.billing.startSubscription({
-        scope: SHOP,
-        actor: owner,
-        products: ['sales'],
-        cycle: 'monthly',
-      });
-      await made.publish(CM_BOOK_V2);
-      expect(priceOf(await made.offer(), 'sales')).toBe('10000');
-      // A business with no subscription yet is offered the current book.
-      expect(priceOf(await made.offer(owner, ELSEWHERE), 'sales')).toBe(
-        '12000',
-      );
-    },
-  );
+  it('is priced from the book the business is on, not from a later one', async () => {
+    const made = world();
+    await made.publish();
+    await made.billing.startSubscription({
+      scope: SHOP,
+      actor: owner,
+      products: ['sales'],
+      cycle: 'monthly',
+    });
+    await made.publish(CM_BOOK_V2);
+    expect(priceOf(await made.offer(), 'sales')).toBe('10000');
+    // A business with no subscription yet is offered the current book.
+    expect(priceOf(await made.offer(owner, ELSEWHERE), 'sales')).toBe('12000');
+  });
 
-  it.failing('is priced from the book negotiated for its tenant', async () => {
+  it('is priced from the book negotiated for its tenant', async () => {
     const made = world();
     await made.publish();
     await made.publish({

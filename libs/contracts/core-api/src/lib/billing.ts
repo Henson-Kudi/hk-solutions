@@ -21,6 +21,8 @@ export const CORE_BILLING_ROUTES = {
   account: '/billing',
   /** GET: what a choice of products would cost. `billing:view`. */
   quote: '/billing/quote',
+  /** GET: what it may choose, at what price, and the trial. `billing:view`. */
+  offer: '/billing/offer',
   /** POST: the charge for the next period, to pay it. `billing:manage`. */
   charges: '/billing/charges',
   /** POST: adds products. `billing:manage`. */
@@ -101,6 +103,52 @@ export const quoteView = z.object({
   extras: counts,
 });
 export type QuoteView = z.infer<typeof quoteView>;
+
+const amount = z.string();
+const meterTier = z.object({
+  /** Extras up to this many at this price; null for the last tier. */
+  upTo: z.number().nullable(),
+  /** Per extra, per month. */
+  unitPrice: amount,
+});
+
+/**
+ * What a business may choose of HK's products, and at what price (ADR
+ * 0144): what its price book sells and its country offers. A selection is
+ * then priced by /billing/quote.
+ */
+export const offerView = z.object({
+  currency: z.string(),
+  /** The platform fee per business, per month, and what it includes. */
+  base: z.object({ monthly: amount, included: counts }),
+  /** In catalog order. */
+  products: z.array(
+    z.object({
+      key: product,
+      /** BETA: offered, and still being finished in this country. */
+      status: z.enum(['AVAILABLE', 'BETA']),
+      /** Per month. */
+      monthly: amount,
+      included: counts,
+    }),
+  ),
+  /** Products that cost less together. */
+  bundles: z.array(
+    z.object({
+      key: z.string(),
+      products: z.array(product),
+      /** "10" for ten per cent off the monthly prices of its products. */
+      discountPercent: z.string(),
+    }),
+  ),
+  /** The price of extras past what is included, by what is counted. */
+  meters: z.record(z.string(), z.array(meterTier)),
+  /** Months charged for a year: 10 for "pay 10, get 12". */
+  yearlyMonthsCharged: z.number(),
+  /** How long a trial lasts. A product tried before has none. */
+  trialDays: z.number(),
+});
+export type OfferView = z.infer<typeof offerView>;
 
 export const chargeView = z.object({
   id: z.uuid(),
