@@ -8,9 +8,11 @@ import {
 import {
   createApiClient,
   createTransport,
+  httpChart,
   httpCore,
   httpOnboarding,
   httpSecurity,
+  type ChartPort,
   type CorePort,
   type OnboardingPort,
   type SecurityPort,
@@ -27,7 +29,7 @@ export interface ChoiceStorage {
 /**
  * What the screens talk to. The browser gets the real ones over the
  * gateway; the tests give fakes (FakeAuth, FakeCore, FakeSecurity,
- * FakeOnboarding), so every screen runs
+ * FakeOnboarding, FakeChart), so every screen runs
  * without a server.
  */
 export interface Services {
@@ -37,6 +39,8 @@ export interface Services {
   readonly security: SecurityPort;
   /** Starting a business and setting it up. */
   readonly onboarding: OnboardingPort;
+  /** The business's chart of accounts: its tills, banks and wallets. */
+  readonly chart: ChartPort;
   readonly passkeys?: PasskeyDevice;
   readonly storage: ChoiceStorage | null;
 }
@@ -90,6 +94,7 @@ export function browserServices(): Services {
     core: httpCore(client),
     security: httpSecurity(client),
     onboarding: httpOnboarding(client),
+    chart: httpChart(client),
     passkeys: browserPasskeyDevice(),
     storage: browserStorage(),
   };

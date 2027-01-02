@@ -38,6 +38,26 @@ export interface CountrySetup {
     }[];
     readonly registrationFields: readonly SetupField[];
   };
+  /** The country's chart: where a till, a bank or a wallet goes. */
+  readonly chart: {
+    /** The first is the one a business starts with. */
+    readonly templates: readonly {
+      readonly accounts: readonly {
+        readonly code: string;
+        readonly subtype: string;
+        readonly parentCode?: string;
+        readonly systemRole?: string;
+      }[];
+    }[];
+    /** A pattern every account code matches, where the country has one. */
+    readonly codePattern?: RegExp;
+  };
+  /** How people pay there: the mobile money services name the wallets. */
+  readonly payments: readonly {
+    readonly key: string;
+    readonly name: LocalizedText;
+    readonly kind: string;
+  }[];
 }
 
 /**

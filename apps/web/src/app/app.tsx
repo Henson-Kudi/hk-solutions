@@ -13,7 +13,12 @@ import { ResetPasswordPage, SignInPage, SignUpPage } from '../auth/auth-pages';
 import { BusinessLayout } from '../business/business-layout';
 import { HomePage, SectionPage } from '../business/business-pages';
 import { ChooseBusinessPage, StartPage } from '../business/choose-business';
-import { NewBusinessPage, SetupPage } from '../onboarding/onboarding-pages';
+import {
+  MoneyPage,
+  NewBusinessPage,
+  SetupPage,
+  StartingPointPage,
+} from '../onboarding/onboarding-pages';
 import { NotFound, Root, SignedInOnly, SignedOutOnly } from './frame';
 import { WEB_MESSAGES } from './messages';
 import { ServicesProvider, type Services } from './services';
@@ -52,6 +57,11 @@ export const ROUTES: RouteObject[] = [
           { path: 'businesses', element: <ChooseBusinessPage /> },
           { path: 'new-business', element: <NewBusinessPage /> },
           { path: 'b/:businessId/setup', element: <SetupPage /> },
+          {
+            path: 'b/:businessId/setup/start',
+            element: <StartingPointPage />,
+          },
+          { path: 'b/:businessId/setup/money', element: <MoneyPage /> },
           {
             path: 'b/:businessId',
             element: <BusinessLayout />,

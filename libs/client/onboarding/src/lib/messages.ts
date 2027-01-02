@@ -66,6 +66,60 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
     'onboarding.role.other.body': 'A plain Home you arrange yourself.',
     'onboarding.role.failed': 'We couldn’t save your choice. Try again.',
 
+    'onboarding.back': 'Back',
+
+    'onboarding.start.title': 'Where are you starting from?',
+    'onboarding.start.description':
+      'This decides how we set up your books on their first day.',
+    'onboarding.start.new': 'A new business',
+    'onboarding.start.new.body':
+      'Nothing recorded yet. Next we’ll ask for the money you put in and the first costs you paid yourself, such as registration.',
+    'onboarding.start.existing': 'An existing business, moving to HK Solutions',
+    'onboarding.start.existing.body':
+      'You’ve been trading. Type the balances from your last day in your old books. Importing from other software comes later.',
+    'onboarding.start.existing.note':
+      'You enter opening balances once, as of your last day in the old system. After that, each year carries over by itself.',
+
+    'onboarding.money.title': 'Where does your money go?',
+    'onboarding.money.description':
+      'Add the bank accounts, mobile money wallets and cash tills the business uses.',
+    'onboarding.money.list': 'Where the business keeps its money',
+    'onboarding.money.empty':
+      'Nothing added yet. Add each place the business keeps money.',
+    'onboarding.money.kind.bank': 'Bank account',
+    'onboarding.money.kind.mobile_money': 'Mobile money',
+    'onboarding.money.kind.cash': 'Cash till',
+    'onboarding.money.add.bank': 'Add a bank account',
+    'onboarding.money.add.mobile_money': 'Add a wallet',
+    'onboarding.money.add.cash': 'Add a cash till',
+    'onboarding.money.balance.new': 'Set in the next step',
+    'onboarding.money.balance.existing': 'Set with your balances',
+    'onboarding.money.note.new':
+      'Next you’ll say which of these your capital went into. Bank feeds and statement uploads are set up later, from each account.',
+    'onboarding.money.note.existing':
+      'Next you’ll type what each of these held on your last day in the old books. Bank feeds and statement uploads are set up later, from each account.',
+    'onboarding.money.edit': 'Edit',
+    'onboarding.money.editNamed': 'Edit {name}',
+    'onboarding.money.rename': 'Rename {name}',
+    'onboarding.money.name': 'Name',
+    'onboarding.money.name.bank': 'Bank and account',
+    'onboarding.money.name.bankHint':
+      'As you’d say it: “City Bank, current account”.',
+    'onboarding.money.name.cash': 'Name of the till',
+    'onboarding.money.name.cashHint': 'Where it is: “Till, market stall”.',
+    'onboarding.money.service': 'Service',
+    'onboarding.money.label': 'Which wallet (optional)',
+    'onboarding.money.labelHint': 'To tell two apart: “Shop phone”.',
+    'onboarding.money.save': 'Save',
+    'onboarding.money.cancel': 'Cancel',
+    'onboarding.money.full':
+      'There is no room left for another one of these in your chart. Add it later from the chart of accounts.',
+    'onboarding.money.failed': 'We couldn’t load your accounts.',
+    'problem.ACCOUNTS_CHANGED_MEANWHILE':
+      'Someone changed this account meanwhile. Check the name and try again.',
+    'problem.ACCOUNTS_CODE_TAKEN':
+      'That account number was just taken. Try again to use the next one.',
+
     'problem.TENANCY_REGISTRATION_INVALID': 'Check the registration details.',
     'problem.TENANCY_TENANT_LIMIT':
       'You own as many accounts as are allowed. Add the business to one of them.',
@@ -137,6 +191,63 @@ export const ONBOARDING_MESSAGES = defineCatalogs({
       'Un accueil simple que vous organisez vous-même.',
     'onboarding.role.failed':
       'Impossible d’enregistrer votre choix. Réessayez.',
+
+    'onboarding.back': 'Retour',
+
+    'onboarding.start.title': 'D’où partez-vous ?',
+    'onboarding.start.description':
+      'Cela décide comment nous préparons votre comptabilité pour son premier jour.',
+    'onboarding.start.new': 'Une nouvelle entreprise',
+    'onboarding.start.new.body':
+      'Rien n’est encore enregistré. Nous vous demanderons ensuite l’argent apporté et les premiers frais payés vous-même, comme l’immatriculation.',
+    'onboarding.start.existing':
+      'Une entreprise existante, qui passe à HK Solutions',
+    'onboarding.start.existing.body':
+      'Vous êtes déjà en activité. Saisissez les soldes de votre dernier jour dans l’ancienne comptabilité. L’import depuis d’autres logiciels viendra plus tard.',
+    'onboarding.start.existing.note':
+      'Vous saisissez les soldes d’ouverture une seule fois, à votre dernier jour dans l’ancien système. Ensuite, chaque exercice se reporte tout seul.',
+
+    'onboarding.money.title': 'Où va votre argent ?',
+    'onboarding.money.description':
+      'Ajoutez les comptes bancaires, portefeuilles de monnaie mobile et caisses de l’entreprise.',
+    'onboarding.money.list': 'Où l’entreprise garde son argent',
+    'onboarding.money.empty':
+      'Rien pour l’instant. Ajoutez chaque endroit où l’entreprise garde de l’argent.',
+    'onboarding.money.kind.bank': 'Compte bancaire',
+    'onboarding.money.kind.mobile_money': 'Monnaie mobile',
+    'onboarding.money.kind.cash': 'Caisse',
+    'onboarding.money.add.bank': 'Ajouter un compte bancaire',
+    'onboarding.money.add.mobile_money': 'Ajouter un portefeuille',
+    'onboarding.money.add.cash': 'Ajouter une caisse',
+    'onboarding.money.balance.new': 'Fixé à l’étape suivante',
+    'onboarding.money.balance.existing': 'Fixé avec vos soldes',
+    'onboarding.money.note.new':
+      'Ensuite, vous direz sur lequel votre capital a été versé. Les flux bancaires et l’import de relevés se règlent plus tard, depuis chaque compte.',
+    'onboarding.money.note.existing':
+      'Ensuite, vous saisirez ce que chacun contenait à votre dernier jour dans l’ancienne comptabilité. Les flux bancaires et l’import de relevés se règlent plus tard, depuis chaque compte.',
+    'onboarding.money.edit': 'Modifier',
+    'onboarding.money.editNamed': 'Modifier {name}',
+    'onboarding.money.rename': 'Renommer {name}',
+    'onboarding.money.name': 'Nom',
+    'onboarding.money.name.bank': 'Banque et compte',
+    'onboarding.money.name.bankHint':
+      'Comme vous le diriez : « Banque de la Ville, compte courant ».',
+    'onboarding.money.name.cash': 'Nom de la caisse',
+    'onboarding.money.name.cashHint':
+      'Où elle est : « Caisse, étal du marché ».',
+    'onboarding.money.service': 'Service',
+    'onboarding.money.label': 'Quel portefeuille (facultatif)',
+    'onboarding.money.labelHint':
+      'Pour en distinguer deux : « Téléphone de la boutique ».',
+    'onboarding.money.save': 'Enregistrer',
+    'onboarding.money.cancel': 'Annuler',
+    'onboarding.money.full':
+      'Votre plan comptable n’a plus de place pour un autre compte de ce type. Ajoutez-le plus tard depuis le plan comptable.',
+    'onboarding.money.failed': 'Impossible de charger vos comptes.',
+    'problem.ACCOUNTS_CHANGED_MEANWHILE':
+      'Quelqu’un a modifié ce compte entre-temps. Vérifiez le nom et réessayez.',
+    'problem.ACCOUNTS_CODE_TAKEN':
+      'Ce numéro de compte vient d’être pris. Réessayez pour utiliser le suivant.',
 
     'problem.TENANCY_REGISTRATION_INVALID':
       'Vérifiez les informations d’immatriculation.',

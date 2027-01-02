@@ -1,11 +1,24 @@
-import { CompanyStep, RoleStep, SecurityGate } from '@hk/client/onboarding';
+import {
+  CompanyStep,
+  MoneyStep,
+  RoleStep,
+  STARTING_POINTS,
+  SecurityGate,
+  StartStep,
+  type StartingPoint,
+} from '@hk/client/onboarding';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import {
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { SETUP_COUNTRIES, defaultCountry } from '../app/countries';
 import { AccountMenu, LoadFailedPage, Starting } from '../app/frame';
 import { useServices } from '../app/services';
-import { businessPath, setupPath } from '../app/paths';
-import { queryKeys, useAccess } from '../business/queries';
+import { businessPath, setupPath, setupStepPath } from '../app/paths';
+import { queryKeys, useAccess, useMyBusinesses } from '../business/queries';
 
 /**
  * /new-business: the account secured first (ADR 0095), then the company.
@@ -40,9 +53,10 @@ const progressKey = (businessId: string) =>
 
 /**
  * /b/:businessId/setup: the steps after the company, from where the
- * business stands (GET /onboarding). Part c1 has the person's role, then
- * the books from the country's chart; the starting point, money and
- * products come in c2 and c3, and until then the person goes on to Home.
+ * business stands (GET /onboarding): the person's role, then the books
+ * from the country's chart, then the starting point and the money. The
+ * first balances and the products come in c2b, c2c and c3; until then the
+ * person goes on to Home from the money.
  */
 export function SetupPage() {
   const { businessId = '' } = useParams();
@@ -65,6 +79,10 @@ export function SetupPage() {
         }}
       />
     );
+  // Books set up and products still to choose: the steps between them
+  // keep nothing on the server yet, so they start again from the first.
+  if (progress.data.next === 'products')
+    return <Navigate to={setupStepPath(businessId, 'start')} replace />;
   if (progress.data.next !== 'books')
     return <Navigate to={businessPath(businessId)} replace />;
   return (
@@ -77,8 +95,69 @@ export function SetupPage() {
         await queries.invalidateQueries({
           queryKey: queryKeys.business(businessId),
         });
-        void navigate(businessPath(businessId), { replace: true });
+        void navigate(setupStepPath(businessId, 'start'), { replace: true });
       }}
+    />
+  );
+}
+
+const isStartingPoint = (value: string | null): value is StartingPoint =>
+  STARTING_POINTS.some((point) => point === value);
+
+/**
+ * /b/:businessId/setup/start: a new business, or one moving its books to
+ * HK. The choice travels in the address to the steps after it.
+ */
+export function StartingPointPage() {
+  const { businessId = '' } = useParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const from = search.get('from');
+  return (
+    <StartStep
+      initial={isStartingPoint(from) ? from : null}
+      topEnd={<AccountMenu showBusinesses />}
+      onChoose={(point) =>
+        void navigate(setupStepPath(businessId, 'money', point))
+      }
+    />
+  );
+}
+
+/**
+ * /b/:businessId/setup/money: the business's tills, banks and wallets,
+ * added to its chart beneath the accounts of its country's template.
+ */
+export function MoneyPage() {
+  const { businessId = '' } = useParams();
+  const [search] = useSearchParams();
+  const { chart } = useServices();
+  const navigate = useNavigate();
+  const businesses = useMyBusinesses();
+  const from = search.get('from');
+  if (!isStartingPoint(from))
+    return <Navigate to={setupStepPath(businessId, 'start')} replace />;
+  if (businesses.isPending) return <Starting />;
+  if (businesses.isError)
+    return <LoadFailedPage onRetry={() => void businesses.refetch()} />;
+  const business = businesses.data.businesses.find(
+    (one) => one.businessId === businessId,
+  );
+  // A business started a moment ago may be missing from the list kept
+  // from before: wait for the list being fetched again.
+  if (business === undefined && businesses.isFetching) return <Starting />;
+  const country = SETUP_COUNTRIES.find((one) => one.code === business?.country);
+  if (country === undefined)
+    return <Navigate to={businessPath(businessId)} replace />;
+  return (
+    <MoneyStep
+      country={country}
+      chart={chart}
+      place={{ businessId }}
+      startingPoint={from}
+      topEnd={<AccountMenu showBusinesses />}
+      onBack={() => void navigate(setupStepPath(businessId, 'start', from))}
+      onContinue={() => void navigate(businessPath(businessId))}
     />
   );
 }

@@ -12,5 +12,22 @@ export {
 } from './lib/frame';
 export { CompanyStep, type CompanyStepProps } from './lib/company-step';
 export { RoleStep, type RoleStepProps } from './lib/role-step';
+export {
+  STARTING_POINTS,
+  StartStep,
+  type StartStepProps,
+  type StartingPoint,
+} from './lib/start-step';
+export { MoneyStep, type MoneyStepProps } from './lib/money-step';
+export {
+  MONEY_KINDS,
+  moneyAccounts,
+  moneyHomes,
+  planMoneyAccount,
+  walletProviders,
+  type MoneyAccount,
+  type MoneyHome,
+  type MoneyKind,
+} from './lib/money-accounts';
 export { SecurityGate, type SecurityGateProps } from './lib/security-gate';
 export { ONBOARDING_MESSAGES } from './lib/messages';
