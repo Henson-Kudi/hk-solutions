@@ -245,6 +245,13 @@ export const TEST_CHART_PROFILE: ChartProfile = {
   template: TEST_CHART_TEMPLATE,
   codePattern: TEST_CODE_PATTERN,
   requiredRoles: ['cash.main', 'ar.trade'],
+  // Made up, as the template: roles the test template holds, and some not.
+  productRoles: {
+    core: ['cash.main', 'bank.main', 'mobile_money.main'],
+    sales: ['ar.trade', 'income.sales.goods', 'vat.output'],
+    purchases: ['ap.trade', 'vat.input'],
+    inventory: ['inventory.goods', 'ar.trade'],
+  },
 };
 
 /** Gives every business the same profile, FOR TESTS. */

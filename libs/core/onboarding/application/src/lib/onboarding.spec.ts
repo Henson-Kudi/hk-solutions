@@ -54,6 +54,8 @@ const world = (
     timeZone?: string;
     fiscalYearStartMonth?: number;
     held?: { hasPasskey: boolean; hasAuthenticator: boolean };
+    /** The roles the chart lacks, for whatever products are asked. */
+    lacking?: readonly string[];
   } = {},
 ) => {
   /** Everything that wrote something, in order. */
@@ -87,6 +89,9 @@ const world = (
   let accounts = 0;
   let periods = 0;
   let subscription: StoredSubscription | null = null;
+  /** The products the chart was asked about, each time. */
+  const askedRoles: (readonly string[])[] = [];
+  let lacking = options.lacking ?? [];
 
   const services = {
     security: {
@@ -143,6 +148,14 @@ const world = (
         accounts = 40;
         return [];
       },
+      // Reading: it is not something done.
+      missingRoles: async ({ products }: { products: readonly string[] }) => {
+        askedRoles.push(products);
+        return lacking.map((role) => ({
+          role,
+          template: null,
+        }));
+      },
     },
     ledger: {
       listPeriods: async () => Array.from({ length: periods }, () => ({})),
@@ -192,6 +205,11 @@ const world = (
   return {
     onboarding,
     done,
+    askedRoles,
+    /** From now on, the chart lacks these roles. */
+    lack: (roles: readonly string[]) => {
+      lacking = roles;
+    },
     books,
     products,
     failNext: (part: Part) => {
@@ -323,6 +341,72 @@ describe('from a new business to one that is open', () => {
       'openFiscalYear 2027-01-01',
       'completeSetupStep chart',
     ]);
+  });
+});
+
+/**
+ * FAILURE-PATH TESTS FOR A MONEY PATH (ADR 0145), written and merged before
+ * the code and marked `it.failing`. When the code lands, `it.failing`
+ * becomes `it` and nothing else in a test changes. If a test looks wrong,
+ * stop and raise it. Do not edit it to make the code pass.
+ */
+describe('choosing products for a chart that lacks their accounts (ADR 0145)', () => {
+  it.failing(
+    'refuses, names how many and the first, and starts nothing',
+    async () => {
+      const made = world({ lacking: ['vat.output', 'inventory.goods'] });
+      await made.books();
+      made.done.length = 0;
+      let refusal: unknown = null;
+      try {
+        await made.products();
+      } catch (error) {
+        refusal = error;
+      }
+      expect(isDomainError(refusal) && refusal.code).toBe(
+        ONBOARDING_ERRORS.CHART_ROLES_MISSING,
+      );
+      expect(isDomainError(refusal) && refusal.kind).toBe('validation');
+      expect(isDomainError(refusal) && refusal.details).toEqual({
+        count: 2,
+        first: 'vat.output',
+      });
+      expect(made.done).toEqual([]);
+      expect(made.status()).toBe('SETUP');
+    },
+  );
+
+  it.failing(
+    'asks the chart about the products chosen, before the subscription',
+    async () => {
+      const made = world();
+      await made.books();
+      await made.products();
+      expect(made.askedRoles).toEqual([['sales', 'inventory']]);
+    },
+  );
+
+  it('starts the subscription when the chart holds every role', async () => {
+    const made = world();
+    await made.books();
+    const chosen = await made.products();
+    expect(chosen.started).toBe(true);
+    expect(made.done).toContain('startSubscription sales+inventory monthly');
+  });
+
+  it('keeps the subscription a business has, without asking the chart', async () => {
+    const made = world();
+    await made.products();
+    made.askedRoles.length = 0;
+    made.lack(['vat.output']);
+    const again = await made.onboarding.chooseProducts({
+      scope: SHOP,
+      actor: owner,
+      products: ['purchases'],
+      cycle: 'monthly',
+    });
+    expect(again.started).toBe(false);
+    expect(made.askedRoles).toEqual([]);
   });
 });
 

@@ -69,6 +69,7 @@ export const createPackChartProfiles = (
       template,
       codePattern: chart.codePattern ?? null,
       requiredRoles: [...requiredRoles],
+      productRoles: chart.requiredRoles,
     };
   },
 });

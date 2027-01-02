@@ -19,7 +19,11 @@ import {
   type Takeover,
 } from '@hk/core/accounts/domain';
 import type { SystemRole } from '@hk/country-packs/kernel';
-import { DomainError, type DomainErrorKind } from '@hk/platform/universal';
+import {
+  DomainError,
+  type DomainErrorKind,
+  type LocalizedText,
+} from '@hk/platform/universal';
 import type {
   AccountLedger,
   AccountRepository,
@@ -55,6 +59,7 @@ export const CHART_USE_CASES = {
     offline: false,
   },
   importChart: { name: 'core.accounts.import_chart', offline: false },
+  missingRoles: { name: 'core.accounts.missing_roles', offline: false },
   addAccount: { name: 'core.accounts.add_account', offline: false },
   changeAccount: { name: 'core.accounts.change_account', offline: false },
   assignRole: { name: 'core.accounts.assign_role', offline: false },
@@ -114,6 +119,15 @@ export interface ChartImportPreview {
   suggestedMapping: Record<string, string>;
 }
 
+/**
+ * A role the business's products post to that no active account holds,
+ * with the account of the country's template that holds it, if any.
+ */
+export interface MissingRole {
+  role: SystemRole;
+  template: { code: string; name: LocalizedText } | null;
+}
+
 export interface ChartOfAccountsService {
   /**
    * The chart, by code. With `branchId`, only what that branch sees; a
@@ -135,6 +149,14 @@ export interface ChartOfAccountsService {
   importChart(
     input: InBusiness & { csv: unknown; roleMapping?: unknown },
   ): Promise<Account[]>;
+  /**
+   * The roles of `core` and of these products that no active account
+   * holds: core's first, then each product's in the order given, each in
+   * the pack's order, once (ADR 0145). Reads only. `accounts:view`.
+   */
+  missingRoles(
+    input: InBusiness & { products: readonly string[] },
+  ): Promise<MissingRole[]>;
   /**
    * Adds an account. When it is the first sub-account of an account in
    * use, it takes over that account's role, and the ledger moves the
@@ -621,11 +643,17 @@ export const createChartOfAccounts = (
       );
     });
 
+  // Written after its failure-path tests (ADR 0145): not there yet.
+  const rolesMissing: ChartOfAccountsService['missingRoles'] = async () => {
+    throw new Error('missingRoles is not written yet (ADR 0145)');
+  };
+
   return {
     listAccounts,
     createChartFromTemplate,
     previewChartImport,
     importChart,
+    missingRoles: rolesMissing,
     addAccount,
     changeAccount,
     assignRole,

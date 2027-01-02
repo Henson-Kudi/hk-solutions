@@ -28,6 +28,11 @@ export const ONBOARDING_ERRORS = {
    * session, and onboarding does not depend on identity.
    */
   STRONG_FACTOR_REQUIRED: 'IDENTITY_STRONG_FACTOR_REQUIRED',
+  /**
+   * The chart lacks an account for a role the products chosen post to
+   * (ADR 0145). Details: how many, and the first.
+   */
+  CHART_ROLES_MISSING: 'ONBOARDING_CHART_ROLES_MISSING',
 } as const;
 
 /**

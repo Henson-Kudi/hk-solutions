@@ -116,6 +116,11 @@ describe('the chart’s profile, from the country pack', () => {
     ]);
   });
 
+  it('gives the roles of core and every product, whatever is turned on (ADR 0145)', async () => {
+    const profile = await profilesFor().current();
+    expect(profile.productRoles).toEqual(CHART.requiredRoles);
+  });
+
   it('requires nothing more for a product the pack lists no role for', async () => {
     const profile = await profilesFor({ enabled: ['hr'] }).current();
     expect(profile.requiredRoles).toEqual(['cash.main', 'bank.main']);
