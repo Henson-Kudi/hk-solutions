@@ -1,6 +1,7 @@
 import { FakeAuth, SessionStore, type FakeAccount } from '@hk/client/auth';
 import {
   FakeChart,
+  FakeLedger,
   FakeCore,
   FakeOnboarding,
   fakeChartFromTemplate,
@@ -180,6 +181,7 @@ export async function renderApp(options: RenderAppOptions = {}) {
         : fakeChartFromTemplate(pack.chart.templates[0]?.accounts ?? []);
     },
   });
+  const ledger = new FakeLedger();
   const storage = options.storage ?? memoryStorage();
   const router = createMemoryRouter(ROUTES, {
     initialEntries: [options.path ?? '/'],
@@ -187,7 +189,15 @@ export async function renderApp(options: RenderAppOptions = {}) {
   const user = userEvent.setup();
   render(
     <App
-      services={{ auth: store, core, security, onboarding, chart, storage }}
+      services={{
+        auth: store,
+        core,
+        security,
+        onboarding,
+        chart,
+        ledger,
+        storage,
+      }}
       queryClient={createQueryClient()}
       router={router}
       locale={options.locale ?? 'en'}
@@ -200,6 +210,7 @@ export async function renderApp(options: RenderAppOptions = {}) {
     security,
     onboarding,
     chart,
+    ledger,
     storage,
     router,
     user,

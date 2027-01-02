@@ -81,7 +81,7 @@ describe('setting a business up', () => {
 
   it('starts a business with only what its country needs from the start', async () => {
     const { onboarding, onStarted, user } = company();
-    expect(screen.getByText('Step 1 of 6')).toBeTruthy();
+    expect(screen.getByText('Step 1 of 7')).toBeTruthy();
     expect(screen.getByText(/taxes and documents for Northland/)).toBeTruthy();
     // The tax number may wait for the first invoice: offered, not asked.
     expect(screen.queryByRole('textbox', { name: /Taxpayer/ })).toBeNull();
@@ -178,7 +178,7 @@ describe('setting a business up', () => {
       />,
       'fr-CM',
     );
-    expect(screen.getByText('Étape 1 sur 6')).toBeTruthy();
+    expect(screen.getByText('Étape 1 sur 7')).toBeTruthy();
     expect(screen.getByText(/documents pour : Pays du Nord/)).toBeTruthy();
   });
 });

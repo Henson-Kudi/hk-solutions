@@ -15,6 +15,7 @@ export {
 } from './lib/form';
 export {
   FormCodeField,
+  FormDateField,
   FormDecimalField,
   FormSearchSelect,
   FormSelect,
@@ -22,6 +23,7 @@ export {
   FormTextField,
   type Bound,
   type FormCodeFieldProps,
+  type FormDateFieldProps,
   type FormDecimalFieldProps,
   type FormPhoneFieldProps,
   type FormSearchSelectProps,
@@ -32,6 +34,7 @@ export {
   amount,
   choice,
   code,
+  day,
   decimal,
   optionalChoice,
   phone,

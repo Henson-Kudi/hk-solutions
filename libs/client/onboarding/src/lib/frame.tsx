@@ -8,6 +8,7 @@ export const ONBOARDING_STEPS = [
   'role',
   'start',
   'money',
+  'starting',
   'setup',
   'products',
 ] as const;

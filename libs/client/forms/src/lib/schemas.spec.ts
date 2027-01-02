@@ -2,6 +2,7 @@ import {
   amount,
   choice,
   code,
+  day,
   decimal,
   FORM_RULE,
   optionalChoice,
@@ -82,6 +83,22 @@ describe('choice', () => {
 
   it('may be left empty when optional', () => {
     expect(optionalChoice().parse(null)).toBeNull();
+  });
+});
+
+describe('day', () => {
+  it('keeps the ISO day, and needs a whole one', () => {
+    expect(day().parse('2027-01-02')).toBe('2027-01-02');
+    expect(rulesOf(day().safeParse(null))).toEqual(['invalid_type']);
+    expect(rulesOf(day().safeParse('2/1/2027'))).toEqual(['invalid_format']);
+  });
+
+  it('keeps to its first and last days, which are allowed', () => {
+    const range = day({ min: '2026-01-01', max: '2027-01-02' });
+    expect(range.parse('2027-01-02')).toBe('2027-01-02');
+    expect(range.parse('2026-01-01')).toBe('2026-01-01');
+    expect(rulesOf(range.safeParse('2027-01-03'))).toEqual(['dayNotAfter']);
+    expect(rulesOf(range.safeParse('2025-12-31'))).toEqual(['dayNotBefore']);
   });
 });
 

@@ -46,7 +46,25 @@ function ruleMessage(intl: IntlShape, rule: FormRule): string {
       );
     case 'phone':
       return t({ id: PHONE_MESSAGES[rule.problem] });
+    case 'dayNotBefore':
+      return t(
+        { id: 'forms.error.dayNotBefore' },
+        { day: dayText(intl, rule.first) },
+      );
+    case 'dayNotAfter':
+      return t(
+        { id: 'forms.error.dayNotAfter' },
+        { day: dayText(intl, rule.last) },
+      );
   }
+}
+
+/** "2 Jan 2027", the locale's way: the ISO day read at noon UTC stays that day. */
+function dayText(intl: IntlShape, isoDay: string): string {
+  return new Intl.DateTimeFormat(intl.locale, {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  }).format(new Date(`${isoDay}T12:00:00Z`));
 }
 
 const isFormRule = (params: unknown): params is FormRule =>
