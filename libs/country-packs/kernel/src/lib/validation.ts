@@ -26,6 +26,7 @@ import {
   TAX_TREATMENTS,
   isProductOffered,
   type ChartTemplate,
+  type ChartTemplateAccount,
   type CountryPack,
   type FieldDef,
   type TaxCodeDef,
@@ -488,6 +489,35 @@ export const findPackIssues = (pack: CountryPack): PackIssue[] => {
     report('chart', 'requiredRoles.core is empty');
   }
 
+  // The first costs' accounts: the same in every template, postable, and
+  // an expense or an asset that is not money (ADR 0143).
+  const startingCosts = pack.chart?.startingCosts ?? [];
+  for (const key of duplicates(startingCosts.map((kind) => kind.key))) {
+    report('chart', `startingCosts: "${key}" is listed twice`);
+  }
+  for (const code of duplicates(
+    startingCosts.map((kind) => kind.accountCode),
+  )) {
+    report('chart', `startingCosts: account "${code}" is given to two kinds`);
+  }
+  for (const kind of startingCosts) {
+    if (!SNAKE_KEY.test(kind.key)) {
+      report(
+        'chart',
+        `startingCosts: "${kind.key}" is not a lower snake case key`,
+      );
+    }
+    for (const template of templates) {
+      const problem = startingCostProblem(template.accounts, kind.accountCode);
+      if (problem !== null) {
+        report(
+          'chart',
+          `startingCosts.${kind.key}: account "${kind.accountCode}" ${problem} in template "${template.key}"`,
+        );
+      }
+    }
+  }
+
   // ── posting rules ──
   const rules = pack.postingRules?.rules ?? [];
   if (rules.length === 0) {
@@ -905,3 +935,35 @@ export const findUnconfirmedValues = (
   check('tax on advances', pack.tax.advances.source);
   return found;
 };
+
+const SNAKE_KEY = /^[a-z][a-z0-9_]*$/;
+const MONEY_SUBTYPES: ReadonlySet<string> = new Set([
+  'CASH',
+  'BANK',
+  'MOBILE_MONEY',
+]);
+
+/** Why a template's account cannot take a first cost, or null when it can. */
+function startingCostProblem(
+  accounts: readonly ChartTemplateAccount[],
+  code: string,
+): string | null {
+  const byCode = new Map(accounts.map((account) => [account.code, account]));
+  const account = byCode.get(code);
+  if (account === undefined) return 'is missing';
+  if (accounts.some((other) => other.parentCode === code)) {
+    return 'has sub-accounts';
+  }
+  if (account.type === 'EXPENSE') return null;
+  if (account.type !== 'ASSET') return 'is neither an expense nor an asset';
+  // Money, at any depth, is where capital goes, not a cost (ADR 0142).
+  let current: ChartTemplateAccount | undefined = account;
+  for (let depth = 0; current && depth <= MAX_CHART_DEPTH; depth += 1) {
+    if (MONEY_SUBTYPES.has(current.subtype)) return 'is money';
+    current =
+      current.parentCode === undefined
+        ? undefined
+        : byCode.get(current.parentCode);
+  }
+  return null;
+}

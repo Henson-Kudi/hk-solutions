@@ -147,6 +147,7 @@ these before proposing a change to how the repo is structured.
 | [0140](./0140-what-home-is-arranged-around.md)                              | What a person’s Home is arranged around                                         | Accepted                           |
 | [0141](./0141-registration-numbers-across-accounts.md)                      | Registration numbers held in several accounts, for staff                        | Accepted                           |
 | [0142](./0142-starting-money.md)                                            | A new business’s starting money                                                 | Accepted                           |
+| [0143](./0143-first-costs-per-country.md)                                   | The first costs a country's pack offers                                         | Accepted                           |
 
 ## Adding one
 

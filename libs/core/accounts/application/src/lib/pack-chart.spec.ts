@@ -36,6 +36,7 @@ const SECOND_TEMPLATE = { ...TEST_CHART_TEMPLATE, key: 'test.second' };
 const CHART: PackChart = {
   templates: [TEST_CHART_TEMPLATE, SECOND_TEMPLATE],
   codePattern: TEST_CODE_PATTERN,
+  startingCosts: [],
   requiredRoles: {
     core: ['cash.main', 'bank.main'],
     sales: ['ar.trade', 'income.sales.goods', 'cash.main'],
