@@ -343,6 +343,28 @@ export const createOnboarding = (
       const who = within(input);
 
       const existing = await billing.getSubscription(who);
+      // The chart must hold what the products will post to (ADR 0145): an
+      // imported one may not. Refused before anything is started. With no
+      // chart yet, the books come after and check these products' roles
+      // themselves (ADR 0146), so either order still works.
+      if (existing === null && (await chart.listAccounts(who)).length > 0) {
+        const missing = await chart.missingRoles({
+          ...who,
+          products: input.products,
+        });
+        if (missing.length > 0)
+          throw new DomainError(
+            ONBOARDING_ERRORS.CHART_ROLES_MISSING,
+            'The chart has no account for a role these products post to.',
+            {
+              kind: 'validation',
+              details: {
+                count: missing.length,
+                first: missing[0]?.role ?? null,
+              },
+            },
+          );
+      }
       const subscription =
         existing ??
         (

@@ -14,8 +14,8 @@ import type { Actor, BusinessScope } from './ports';
 
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (ADR 0145). Written, reviewed and
- * merged before the code, marked `it.failing`. When the code lands,
- * `it.failing` becomes `it` and nothing else in a test changes. If a test
+ * merged before the code (PR 262), marked `it.failing`. When the code
+ * landed, `it.failing` became `it` and nothing else in a test changed. If a test
  * looks wrong, stop and raise it. Do not edit it to make the code pass.
  *
  * Which roles a chart lacks for the products a business is about to start:
@@ -76,45 +76,39 @@ const errorOf = async (action: () => Promise<unknown>): Promise<string> => {
 };
 
 describe('the roles a chart lacks for the products chosen (ADR 0145)', () => {
-  it.failing(
-    'names core’s first, then each product’s, with the template’s account',
-    async () => {
-      const made = await world();
-      expect(await missing(made, ['sales'])).toEqual([
-        {
-          role: 'mobile_money.main',
-          template: {
-            code: '141',
-            name: localizedText('Wallets', 'Portefeuilles'),
-          },
+  it('names core’s first, then each product’s, with the template’s account', async () => {
+    const made = await world();
+    expect(await missing(made, ['sales'])).toEqual([
+      {
+        role: 'mobile_money.main',
+        template: {
+          code: '141',
+          name: localizedText('Wallets', 'Portefeuilles'),
         },
-        { role: 'vat.output', template: null },
-      ]);
-    },
-  );
+      },
+      { role: 'vat.output', template: null },
+    ]);
+  });
 
-  it.failing(
-    'counts only the products chosen, in the order given, each role once',
-    async () => {
-      const made = await world();
-      expect(
-        (await missing(made, ['inventory', 'purchases', 'sales'])).map(
-          (one) => one.role,
-        ),
-      ).toEqual([
-        'mobile_money.main',
-        'inventory.goods',
-        'ap.trade',
-        'vat.input',
-        'vat.output',
-      ]);
-      expect((await missing(made, [])).map((one) => one.role)).toEqual([
-        'mobile_money.main',
-      ]);
-    },
-  );
+  it('counts only the products chosen, in the order given, each role once', async () => {
+    const made = await world();
+    expect(
+      (await missing(made, ['inventory', 'purchases', 'sales'])).map(
+        (one) => one.role,
+      ),
+    ).toEqual([
+      'mobile_money.main',
+      'inventory.goods',
+      'ap.trade',
+      'vat.input',
+      'vat.output',
+    ]);
+    expect((await missing(made, [])).map((one) => one.role)).toEqual([
+      'mobile_money.main',
+    ]);
+  });
 
-  it.failing('does not count a role an archived account holds', async () => {
+  it('does not count a role an archived account holds', async () => {
     const chart = createTestChart().map((account) =>
       account.systemRole === 'ar.trade'
         ? { ...account, status: 'ARCHIVED' as const }
@@ -128,7 +122,7 @@ describe('the roles a chart lacks for the products chosen (ADR 0145)', () => {
     ]);
   });
 
-  it.failing('lacks every role for a business with no chart yet', async () => {
+  it('lacks every role for a business with no chart yet', async () => {
     const made = await world([]);
     expect((await missing(made, ['sales'])).map((one) => one.role)).toEqual([
       'cash.main',
@@ -140,16 +134,13 @@ describe('the roles a chart lacks for the products chosen (ADR 0145)', () => {
     ]);
   });
 
-  it.failing(
-    'answers someone who may view the chart, and only them',
-    async () => {
-      const made = await world();
-      expect(await missing(made, ['sales'], viewer)).toHaveLength(2);
-      expect(await errorOf(() => missing(made, ['sales'], stranger))).toBe(
-        'ACCOUNTS_ACCESS_DENIED',
-      );
-    },
-  );
+  it('answers someone who may view the chart, and only them', async () => {
+    const made = await world();
+    expect(await missing(made, ['sales'], viewer)).toHaveLength(2);
+    expect(await errorOf(() => missing(made, ['sales'], stranger))).toBe(
+      'ACCOUNTS_ACCESS_DENIED',
+    );
+  });
 
   it('changes nothing and records nothing', async () => {
     const made = await world();

@@ -3,6 +3,8 @@ import {
   CORE_ACCOUNT_ROUTES,
   addAccountRequest,
   changeAccountRequest,
+  missingRolesQuery,
+  missingRolesView,
   previewChartImportRequest,
 } from './accounts';
 import { CORE_PUBLIC_ROUTES } from './gateway';
@@ -62,5 +64,20 @@ describe('the chart of accounts (ADR 0104)', () => {
       previewChartImportRequest.safeParse(file(IMPORTED_CHART_MAX_LENGTH + 1))
         .success,
     ).toBe(false);
+  });
+
+  it('asks which roles are missing for products, by key (ADR 0145)', () => {
+    expect(missingRolesQuery.parse({ products: 'sales,inventory' })).toEqual({
+      products: ['sales', 'inventory'],
+    });
+    for (const wrong of [{ products: '' }, { products: 'sales,cars' }, {}])
+      expect(missingRolesQuery.safeParse(wrong).success).toBe(false);
+    const answer = {
+      roles: [
+        { role: 'vat.output', template: { code: '4431', name } },
+        { role: 'fx.loss.provision', template: null },
+      ],
+    };
+    expect(missingRolesView.parse(answer)).toEqual(answer);
   });
 });

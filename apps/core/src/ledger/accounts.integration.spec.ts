@@ -7,6 +7,7 @@ import {
   accountList,
   accountView,
   chartImportPreview,
+  missingRolesView,
   roleAssigned,
   signedUp,
   type AccountView,
@@ -458,6 +459,23 @@ describeWithPostgres('the chart of accounts', () => {
     });
     expect(unreadable.status).toBe(422);
     expect(unreadable.body.code).toBe(ACCOUNT_ERRORS.IMPORT_INVALID);
+  });
+
+  it('says which roles products would lack, and none on the country’s chart (ADR 0145)', async () => {
+    const asked = `${ROUTES.missingRoles}?products=sales,purchases,inventory`;
+    const viewer = await member('viewer');
+    const answer = await send(viewer, 'get', asked);
+    expect(answer.status).toBe(200);
+    expect(missingRolesView.parse(answer.body)).toEqual({ roles: [] });
+
+    const unknown = await send(
+      owner,
+      'get',
+      `${ROUTES.missingRoles}?products=cars`,
+    );
+    expect(unknown.status).toBe(400);
+    const none = { permissions: [] };
+    expect((await send(owner, 'get', asked, undefined, none)).status).toBe(403);
   });
 
   it('writes each change in the trail of the business, with codes and no name', async () => {

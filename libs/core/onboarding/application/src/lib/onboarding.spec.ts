@@ -346,45 +346,39 @@ describe('from a new business to one that is open', () => {
 
 /**
  * FAILURE-PATH TESTS FOR A MONEY PATH (ADR 0145), written and merged before
- * the code and marked `it.failing`. When the code lands, `it.failing`
- * becomes `it` and nothing else in a test changes. If a test looks wrong,
+ * the code (PR 262) and marked `it.failing`. When the code landed,
+ * `it.failing` became `it` and nothing else in a test changed. If a test looks wrong,
  * stop and raise it. Do not edit it to make the code pass.
  */
 describe('choosing products for a chart that lacks their accounts (ADR 0145)', () => {
-  it.failing(
-    'refuses, names how many and the first, and starts nothing',
-    async () => {
-      const made = world({ lacking: ['vat.output', 'inventory.goods'] });
-      await made.books();
-      made.done.length = 0;
-      let refusal: unknown = null;
-      try {
-        await made.products();
-      } catch (error) {
-        refusal = error;
-      }
-      expect(isDomainError(refusal) && refusal.code).toBe(
-        ONBOARDING_ERRORS.CHART_ROLES_MISSING,
-      );
-      expect(isDomainError(refusal) && refusal.kind).toBe('validation');
-      expect(isDomainError(refusal) && refusal.details).toEqual({
-        count: 2,
-        first: 'vat.output',
-      });
-      expect(made.done).toEqual([]);
-      expect(made.status()).toBe('SETUP');
-    },
-  );
-
-  it.failing(
-    'asks the chart about the products chosen, before the subscription',
-    async () => {
-      const made = world();
-      await made.books();
+  it('refuses, names how many and the first, and starts nothing', async () => {
+    const made = world({ lacking: ['vat.output', 'inventory.goods'] });
+    await made.books();
+    made.done.length = 0;
+    let refusal: unknown = null;
+    try {
       await made.products();
-      expect(made.askedRoles).toEqual([['sales', 'inventory']]);
-    },
-  );
+    } catch (error) {
+      refusal = error;
+    }
+    expect(isDomainError(refusal) && refusal.code).toBe(
+      ONBOARDING_ERRORS.CHART_ROLES_MISSING,
+    );
+    expect(isDomainError(refusal) && refusal.kind).toBe('validation');
+    expect(isDomainError(refusal) && refusal.details).toEqual({
+      count: 2,
+      first: 'vat.output',
+    });
+    expect(made.done).toEqual([]);
+    expect(made.status()).toBe('SETUP');
+  });
+
+  it('asks the chart about the products chosen, before the subscription', async () => {
+    const made = world();
+    await made.books();
+    await made.products();
+    expect(made.askedRoles).toEqual([['sales', 'inventory']]);
+  });
 
   it('starts the subscription when the chart holds every role', async () => {
     const made = world();
@@ -406,6 +400,15 @@ describe('choosing products for a chart that lacks their accounts (ADR 0145)', (
       cycle: 'monthly',
     });
     expect(again.started).toBe(false);
+    expect(made.askedRoles).toEqual([]);
+  });
+});
+
+describe('choosing products before the books (ADR 0146)', () => {
+  it('checks no chart there is not, and leaves the check to the books', async () => {
+    const made = world({ lacking: ['vat.output'] });
+    const chosen = await made.products();
+    expect(chosen.started).toBe(true);
     expect(made.askedRoles).toEqual([]);
   });
 });

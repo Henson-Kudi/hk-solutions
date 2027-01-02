@@ -150,6 +150,7 @@ these before proposing a change to how the repo is structured.
 | [0143](./0143-first-costs-per-country.md)                                   | The first costs a country's pack offers                                         | Accepted                           |
 | [0144](./0144-what-a-business-is-offered.md)                                | What a business is offered                                                      | Accepted                           |
 | [0145](./0145-a-chart-holds-what-its-products-post-to.md)                   | A chart holds what its products post to                                         | Accepted                           |
+| [0146](./0146-no-chart-yet-the-books-check-the-products.md)                 | With no chart yet, the books check the products                                 | Accepted                           |
 
 ## Adding one
 

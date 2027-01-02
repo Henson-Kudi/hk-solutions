@@ -1,3 +1,4 @@
+import { PRODUCT_KEYS } from '@hk/contracts/product-manifest';
 import { z } from 'zod';
 import { IMPORTED_CHART_MAX_LENGTH } from './onboarding';
 
@@ -28,6 +29,11 @@ export const CORE_ACCOUNT_ROUTES = {
   restore: '/accounts/:accountId/restore',
   /** PUT: which account plays a role, such as "ar.trade". `accounts:update`. */
   role: '/accounts/roles/:role',
+  /**
+   * GET: the roles of core and of `?products=` that no account plays yet,
+   * each with the country's account for it (ADR 0145). `accounts:view`.
+   */
+  missingRoles: '/accounts/roles/missing',
   /** POST: reads a CSV file and says what is missing. Stores nothing. `accounts:create`. */
   importPreview: '/accounts/import/preview',
 } as const;
@@ -196,6 +202,28 @@ export const roleAssigned = z.object({
   holder: accountView.nullable(),
 });
 export type RoleAssigned = z.infer<typeof roleAssigned>;
+
+/** In an address: "?products=sales,inventory". */
+export const missingRolesQuery = z.strictObject({
+  products: z
+    .string()
+    .max(500)
+    .transform((value) => value.split(','))
+    .pipe(z.array(z.enum(PRODUCT_KEYS)).min(1).max(PRODUCT_KEYS.length)),
+});
+export type MissingRolesQuery = z.infer<typeof missingRolesQuery>;
+
+export const missingRolesView = z.object({
+  /** Core's first, then each product's in the order asked. */
+  roles: z.array(
+    z.object({
+      role: z.string(),
+      /** The account of the country's chart that plays it, or null. */
+      template: z.object({ code: z.string(), name: nameView }).nullable(),
+    }),
+  ),
+});
+export type MissingRolesView = z.infer<typeof missingRolesView>;
 
 export const chartImportPreview = z.object({
   /** How many accounts the file holds. */
