@@ -112,4 +112,6 @@ export const createTestBusinessPack = (
     ],
     prefill: { region: 'regime' },
   },
+  // One of each standing, so that what is offered can be told apart (ADR 0144).
+  products: { sales: 'AVAILABLE', inventory: 'BETA', payroll: 'UNAVAILABLE' },
 });

@@ -1,9 +1,11 @@
 import { PRODUCT_KEYS, type ProductKey } from '@hk/contracts/product-manifest';
 import {
   BILLING_ERRORS,
+  offerOf,
   parsePriceBook,
   priceQuote,
   type BillingCycle,
+  type Offer,
   type PriceBook,
   type Quote,
   type UsageCounts,
@@ -41,6 +43,7 @@ export const BILLING_USE_CASES = {
   currentPriceBook: { name: 'core.billing.current_price_book', offline: false },
   quoteFor: { name: 'core.billing.quote_for', offline: false },
   quote: { name: 'core.billing.quote', offline: false },
+  offer: { name: 'core.billing.offer', offline: false },
   startSubscription: {
     name: 'core.billing.start_subscription',
     offline: false,
@@ -152,6 +155,18 @@ export interface BillingService {
       cycle: BillingCycle;
     },
   ): Promise<Quote>;
+
+  /**
+   * What the business may choose, and at what price (ADR 0144). Needs
+   * `billing:view`. From the book a quote would be priced from: the one
+   * its subscription is on, else the current book of its tenant or its
+   * country. Only what its country's pack offers (`offerOf`).
+   *
+   * - Rejects with BILLING_BUSINESS_NOT_FOUND when there is no such
+   *   business, and with BILLING_PRICE_BOOK_NOT_FOUND when no book is
+   *   published for its country.
+   */
+  offer(input: InBusiness): Promise<Offer>;
 
   /**
    * A business chooses its products. Needs `billing:manage`.
@@ -332,6 +347,13 @@ export const createBilling = (options: BillingOptions): BillingService => {
       return valueOf(
         priceQuote(book, { products, cycle }, await usage.counts(scope)),
       );
+    },
+
+    // STUB until the code of ADR 0144: it offers nothing, to anyone.
+    offer: async (input) => {
+      void input;
+      void offerOf;
+      throw new Error('The offer is not built yet.');
     },
 
     startSubscription: async ({ scope, actor, products, cycle }) => {

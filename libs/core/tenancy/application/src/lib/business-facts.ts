@@ -1,3 +1,4 @@
+import type { CountryPack } from '@hk/country-packs/kernel';
 import type { Business } from '@hk/core/tenancy/domain';
 import { toLocalDate, type Clock } from '@hk/platform/universal';
 import { businessNotFound, enterBusiness, type Actor } from './entry';
@@ -81,6 +82,18 @@ export interface BusinessProfilesAdapter {
    * so it needs no unit of work.
    */
   currenciesOf(country: string): Promise<readonly string[]>;
+  /**
+   * The products a country's pack offers, AVAILABLE or BETA (ADR 0144): an
+   * UNAVAILABLE one is left out. Empty for a country HK does not serve.
+   * Reads no business, so it needs no unit of work.
+   */
+  productsOf(
+    country: string,
+  ): Promise<
+    Partial<
+      Readonly<Record<keyof CountryPack['products'], 'AVAILABLE' | 'BETA'>>
+    >
+  >;
 }
 
 export const createBusinessProfiles = (
@@ -114,6 +127,11 @@ export const createBusinessProfiles = (
     currenciesOf: async (country) => {
       const pack = packs.find(country);
       return pack.ok ? pack.value.currencies.functional : [];
+    },
+    // STUB until the code of ADR 0144: it offers nothing.
+    productsOf: async (country) => {
+      void country;
+      return {};
     },
   };
 };

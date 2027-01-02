@@ -105,7 +105,13 @@ export interface Business extends BusinessIdentity {
 /** The parts of a country pack a business's identity is checked against. */
 export type BusinessPack = Pick<
   CountryPack,
-  'code' | 'currencies' | 'timeZones' | 'fiscal' | 'business' | 'address'
+  | 'code'
+  | 'currencies'
+  | 'timeZones'
+  | 'fiscal'
+  | 'business'
+  | 'address'
+  | 'products'
 >;
 
 const fail = (
