@@ -228,6 +228,20 @@ export type MissingRolesView = z.infer<typeof missingRolesView>;
 export const chartImportPreview = z.object({
   /** How many accounts the file holds. */
   accounts: z.number().int(),
+  /** Each of them, in the file's order, to choose from for a role. */
+  rows: z.array(
+    z.object({
+      code: z.string(),
+      name: nameView,
+      /** As the file writes it: checked when the chart is imported. */
+      type: z.string(),
+      parentCode: z.string().nullable(),
+      /** The role the file gives it. */
+      role: z.string().nullable(),
+      /** No account of the file is beneath it. */
+      isPostable: z.boolean(),
+    }),
+  ),
   /** Roles the business's products need that no account in it plays yet. */
   unmappedRoles: z.array(z.string()),
   /** For those, the accounts of the file that may suit, by code. */

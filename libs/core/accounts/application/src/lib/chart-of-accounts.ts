@@ -110,9 +110,24 @@ interface OnAccount extends InBranch {
   expectedVersion?: number;
 }
 
+/** An account of a chart file, as read, for a person to choose from. */
+export interface ChartImportAccount {
+  code: string;
+  name: { en: string; fr: string };
+  /** As the file writes it: checked when the chart is imported. */
+  type: string;
+  parentCode: string | null;
+  /** The role the file gives it, or null. */
+  role: string | null;
+  /** Whether it can take postings: no account of the file is beneath it. */
+  isPostable: boolean;
+}
+
 export interface ChartImportPreview {
   /** How many accounts the file holds. */
   accounts: number;
+  /** Each of them, in the file's order. */
+  rows: ChartImportAccount[];
   /** The roles the business's products need that no account holds yet. */
   unmappedRoles: SystemRole[];
   /** For those roles, the accounts the country's template suggests, by code. */
@@ -429,8 +444,17 @@ export const createChartOfAccounts = (
           mapping,
           profile.requiredRoles,
         );
+        const parents = new Set(rows.value.map((row) => row.parentCode));
         return {
           accounts: rows.value.length,
+          rows: rows.value.map((row) => ({
+            code: row.code,
+            name: { en: row.nameEn, fr: row.nameFr },
+            type: row.type,
+            parentCode: row.parentCode,
+            role: row.role,
+            isPostable: !parents.has(row.code),
+          })),
           unmappedRoles: unmapped,
           suggestedMapping: suggestRoleMapping(
             rows.value,
