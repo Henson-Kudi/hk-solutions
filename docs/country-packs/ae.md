@@ -164,7 +164,7 @@ Questions:
 ## 7. Chart of accounts
 
 **The UAE prescribes no chart of accounts.** IFRS sets what the statements show, not account
-numbers. The chart in `libs/country-packs/ae/src/lib/chart.ts` is our own: 68 accounts in a
+numbers. The chart in `libs/country-packs/ae/src/lib/chart.ts` is our own: 73 accounts in a
 four-digit layout (1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx income, 5xxx expenses).
 
 The accounts the software posts to automatically:
@@ -210,6 +210,21 @@ Questions:
     continuously, should purchases go straight to inventory (1410) and 5120 be dropped?
 21. Exchange differences are split between trade balances and cash and loans, because the
     Cameroon chart must split them. Is one pair of accounts enough here?
+
+**First costs (ADR 0143).** When a new business records its starting money, the owners can list
+what they paid themselves to set it up. IFRS expenses start-up costs (IAS 38.69(a)). Added for
+this: 5270 Licences and government fees, and 5280 Professional fees.
+
+| Kind                              | Account | Name                         |
+| --------------------------------- | ------- | ---------------------------- |
+| Trade licence and government fees | 5270    | Licences and government fees |
+| Professional fees                 | 5280    | Professional fees            |
+| Equipment and furniture           | 1610    | Equipment and furniture      |
+| First stock of goods              | 5120    | Purchases of goods           |
+
+- The registration is paid with the trade licence, so one kind covers both. Should the licence
+  itself, which is renewed every year, be a prepayment spread over the year rather than an
+  expense on the day?
 
 ## 8. Business identity
 

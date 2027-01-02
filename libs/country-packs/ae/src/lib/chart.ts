@@ -134,6 +134,8 @@ const ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('5240', 'Delivery and transport on sales', 'Transport sur ventes', 'EXPENSE', 'OPERATING', { parent: '5200', role: 'expense.sales.transport' }),
   account('5250', 'Bank and payment charges', 'Frais bancaires et de paiement', 'EXPENSE', 'OPERATING', { parent: '5200' }),
   account('5260', 'Depreciation', 'Dotations aux amortissements', 'EXPENSE', 'DEPRECIATION', { parent: '5200' }),
+  account('5270', 'Licences and government fees', 'Licences et frais administratifs', 'EXPENSE', 'OPERATING', { parent: '5200' }),
+  account('5280', 'Professional fees', 'Honoraires', 'EXPENSE', 'OPERATING', { parent: '5200' }),
   account('5290', 'Rounding differences', "Écarts d'arrondi", 'EXPENSE', 'OPERATING', { parent: '5200', role: 'rounding.difference' }),
   account('5300', 'Finance costs', 'Charges financières', 'EXPENSE', 'FINANCIAL'),
   account('5310', 'Interest expense', "Charges d'intérêts", 'EXPENSE', 'FINANCIAL', { parent: '5300' }),
@@ -154,8 +156,61 @@ export const IFRS_STANDARD: ChartTemplate = {
   accounts: ACCOUNTS,
 };
 
+/**
+ * The costs owners often pay before a business opens (ADR 0143). IFRS
+ * expenses start-up costs (IAS 38.69(a)); equipment is an asset. In the
+ * UAE the registration is paid with the licence, so one kind covers both.
+ * A first stock goes to purchases; the Stock product keeps the stock
+ * balance with its quantities.
+ */
+const AE_STARTING_COSTS = [
+  {
+    key: 'licences',
+    name: localizedText(
+      'Trade licence and government fees',
+      'Licence commerciale et frais administratifs',
+    ),
+    hint: localizedText(
+      'Licence, establishment card, registration',
+      "Licence, carte d'établissement, enregistrement",
+    ),
+    accountCode: '5270',
+  },
+  {
+    key: 'legal',
+    name: localizedText('Professional fees', 'Honoraires'),
+    hint: localizedText(
+      'Lawyer, notary, business setup consultant',
+      "Avocat, notaire, consultant en création d'entreprise",
+    ),
+    accountCode: '5280',
+  },
+  {
+    key: 'equipment',
+    name: localizedText('Equipment and furniture', 'Matériel et mobilier'),
+    hint: localizedText(
+      'Bought for the business, to keep',
+      "Acheté pour l'entreprise, pour durer",
+    ),
+    accountCode: '1610',
+  },
+  {
+    key: 'stock',
+    name: localizedText(
+      'First stock of goods',
+      'Premier stock de marchandises',
+    ),
+    hint: localizedText(
+      'Goods bought to resell',
+      'Marchandises achetées pour être revendues',
+    ),
+    accountCode: '5120',
+  },
+];
+
 export const AE_CHART: PackChart = {
   templates: [IFRS_STANDARD],
+  startingCosts: AE_STARTING_COSTS,
   // Four digits, the first being the class: 1 assets to 5 expenses.
   codePattern: /^[1-5]\d{3}$/,
   revaluation: {

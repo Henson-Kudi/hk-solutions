@@ -273,6 +273,7 @@ export const createFixturePack = (): CountryPack => {
     },
     chart: {
       codePattern: /^[1-9]\d+$/,
+      startingCosts: [],
       requiredRoles: {
         core: ['ar.trade', 'cash.main'],
         sales: ['income.sales.goods', 'vat.output'],

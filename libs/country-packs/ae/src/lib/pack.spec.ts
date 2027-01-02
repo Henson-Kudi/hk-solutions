@@ -201,7 +201,24 @@ describe('ae chart of accounts', () => {
   it('has one template, a four-digit IFRS-style chart', () => {
     expect(AE_CHART.templates).toEqual([IFRS_STANDARD]);
     expect(IFRS_STANDARD.framework).toBe('IFRS');
-    expect(IFRS_STANDARD.accounts).toHaveLength(71);
+    expect(IFRS_STANDARD.accounts).toHaveLength(73);
+  });
+
+  it('offers the first costs owners pay, the licence and registration as one (ADR 0143)', () => {
+    const accountOf = (code: string) =>
+      IFRS_STANDARD.accounts.find((account) => account.code === code);
+    expect(
+      AE_CHART.startingCosts.map((kind) => [
+        kind.key,
+        kind.accountCode,
+        accountOf(kind.accountCode)?.name.en,
+      ]),
+    ).toEqual([
+      ['licences', '5270', 'Licences and government fees'],
+      ['legal', '5280', 'Professional fees'],
+      ['equipment', '1610', 'Equipment and furniture'],
+      ['stock', '5120', 'Purchases of goods'],
+    ]);
   });
 
   it('maps each role to its account', () => {

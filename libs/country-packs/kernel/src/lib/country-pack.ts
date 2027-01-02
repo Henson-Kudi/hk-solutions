@@ -221,6 +221,27 @@ export interface PackChart {
    * (ADR 0118). Left out, a business of this country cannot revalue.
    */
   readonly revaluation?: PackRevaluation;
+  /**
+   * The costs owners often pay themselves before a business opens, and the
+   * account each goes to when the business records its starting money
+   * (ADR 0142, ADR 0143). Offered in this order.
+   */
+  readonly startingCosts: readonly StartingCostKind[];
+}
+
+/**
+ * A kind of cost paid to set a business up: the registration, the notary,
+ * a first stock. Its account is in every template, can be posted to, and
+ * is an expense or an asset that is not money (ADR 0143).
+ */
+export interface StartingCostKind {
+  /** Stable, lower snake case: "registration". */
+  readonly key: string;
+  readonly name: LocalizedText;
+  /** What it covers, in the country's words: "RCCM, statutes' registration". */
+  readonly hint: LocalizedText;
+  /** The account's code, the same in every template. */
+  readonly accountCode: string;
 }
 
 /**

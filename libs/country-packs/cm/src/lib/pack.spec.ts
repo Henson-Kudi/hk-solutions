@@ -242,8 +242,34 @@ describe('cm chart of accounts', () => {
     for (const account of SYSCOHADA_SMT.accounts) {
       expect(normal.get(account.code)).toBe(account);
     }
-    expect(SYSCOHADA_NORMAL.accounts).toHaveLength(116);
-    expect(SYSCOHADA_SMT.accounts).toHaveLength(100);
+    expect(SYSCOHADA_NORMAL.accounts).toHaveLength(125);
+    expect(SYSCOHADA_SMT.accounts).toHaveLength(109);
+  });
+
+  it('offers the first costs owners pay, each on its SYSCOHADA account (ADR 0143)', () => {
+    const accountOf = (code: string) =>
+      SYSCOHADA_NORMAL.accounts.find((account) => account.code === code);
+    expect(
+      CM_CHART.startingCosts.map((kind) => [
+        kind.key,
+        kind.accountCode,
+        accountOf(kind.accountCode)?.name.fr,
+      ]),
+    ).toEqual([
+      ['registration', '6468', 'Autres droits'],
+      ['legal', '6324', 'Honoraires des professions règlementées'],
+      ['licences', '6412', 'Patentes, licences et taxes annexes'],
+      ['equipment', '244', 'Matériel et mobilier'],
+      ['stock', '6011', 'Achats de marchandises dans la Région'],
+    ]);
+    // In the SMT too: a very small business pays the same first costs.
+    for (const kind of CM_CHART.startingCosts) {
+      expect(
+        SYSCOHADA_SMT.accounts.some(
+          (account) => account.code === kind.accountCode,
+        ),
+      ).toBe(true);
+    }
   });
 
   it.each([SYSCOHADA_NORMAL, SYSCOHADA_SMT])(

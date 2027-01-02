@@ -157,8 +157,8 @@ Questions:
 
 ## 5. Chart of accounts
 
-Two templates: **système normal** (104 accounts) and **SMT, système minimal de trésorerie**
-(87 accounts). The full lists are in `libs/country-packs/cm/src/lib/chart.ts`.
+Two templates: **système normal** (125 accounts) and **SMT, système minimal de trésorerie**
+(109 accounts). The full lists are in `libs/country-packs/cm/src/lib/chart.ts`.
 
 **Checked against the handbook (28 November 2026).** Every account number and French name was
 compared with the Acte uniforme relatif au droit comptable et à l'information financière (Journal
@@ -248,6 +248,24 @@ Questions:
       7015, and exports to 7012?
 25. What common accounts are missing from the normal list for a small trading or service
     business?
+
+**First costs (ADR 0143).** When a new business records its starting money, the owners can list
+what they paid themselves to set it up. SYSCOHADA révisé no longer keeps set-up costs as an
+asset: each is an expense by its nature. Added for this, with the handbook's numbers and names
+(pages 254 and 255): 632, 6324, 6325, 6328, 6412, 646, 6461, 6462 and 6468, in both templates.
+
+| Kind                          | Account | Name                                    |
+| ----------------------------- | ------- | --------------------------------------- |
+| Registration and stamp duties | 6468    | Autres droits                           |
+| Notary and legal fees         | 6324    | Honoraires des professions règlementées |
+| Business licence (patente)    | 6412    | Patentes, licences et taxes annexes     |
+| Equipment and furniture       | 244     | Matériel et mobilier                    |
+| First stock of goods          | 6011    | Achats de marchandises dans la Région   |
+
+- Registering a company's statutes: is 6468 "autres droits" right, or does part of it belong in
+  6462 "droits de timbre"? Should the RCCM filing fees go to 6325 "frais d'actes"?
+- A first stock bought by the owner goes to purchases (6011), not to 311, because the Stock
+  product keeps the stock balance with its quantities. Is that acceptable at the start?
 
 ## 6. Business identity
 

@@ -115,6 +115,25 @@ describe('findPackIssues', () => {
     expect(findPackIssues(createFixturePack())).toEqual([]);
   });
 
+  it('accepts first costs on an asset that is not money', () => {
+    const pack = createFixturePack();
+    const draft = {
+      ...pack,
+      chart: {
+        ...pack.chart,
+        startingCosts: [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '411',
+          },
+        ],
+      },
+    };
+    expect(findPackIssues(draft)).toEqual([]);
+  });
+
   it.each<[string, (draft: Draft) => void, PackArea, string]>([
     // identity
     [
@@ -483,6 +502,138 @@ describe('findPackIssues', () => {
       },
       'chart',
       'requiredRoles.core is empty',
+    ],
+    [
+      'a first cost on an account the chart lacks',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '9999',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts.fees: account "9999" is missing in template "fixture.standard"',
+    ],
+    [
+      'a first cost on an account with sub-accounts',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '41',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts.fees: account "41" has sub-accounts in template "fixture.standard"',
+    ],
+    [
+      'a first cost on money',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '57',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts.fees: account "57" is money in template "fixture.standard"',
+    ],
+    [
+      'a first cost on a liability',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '4431',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts.fees: account "4431" is neither an expense nor an asset in template "fixture.standard"',
+    ],
+    [
+      'a first cost on income',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '70',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts.fees: account "70" is neither an expense nor an asset in template "fixture.standard"',
+    ],
+    [
+      'a first cost kind listed twice',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '411',
+          },
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '445',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts: "fees" is listed twice',
+    ],
+    [
+      'one account for two first cost kinds',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '411',
+          },
+          {
+            key: 'stamps',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '411',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts: account "411" is given to two kinds',
+    ],
+    [
+      'a first cost key not in snake case',
+      (d) => {
+        d.chart.startingCosts = [
+          {
+            key: 'Fees',
+            name: text('Fees'),
+            hint: text('Fees paid'),
+            accountCode: '411',
+          },
+        ];
+      },
+      'chart',
+      'startingCosts: "Fees" is not a lower snake case key',
     ],
     // posting rules
     [

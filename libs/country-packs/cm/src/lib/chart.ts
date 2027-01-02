@@ -175,8 +175,17 @@ const NORMAL_ACCOUNTS: readonly ChartTemplateAccount[] = [
   account('631', 'Frais bancaires', 'Bank charges', 'EXPENSE', 'OPERATING', { parent: '63' }),
   account('6317', 'Frais sur instruments monnaie électronique', 'Electronic money fees', 'EXPENSE', 'OPERATING', { parent: '631' }),
   account('6318', 'Autres frais bancaires', 'Other bank charges', 'EXPENSE', 'OPERATING', { parent: '631' }),
+  account('632', "Rémunérations d'intermédiaires et de conseils", 'Fees for intermediaries and advisers', 'EXPENSE', 'OPERATING', { parent: '63' }),
+  account('6324', 'Honoraires des professions règlementées', 'Fees of regulated professions (notary, lawyer, accountant)', 'EXPENSE', 'OPERATING', { parent: '632' }),
+  account('6325', "Frais d'actes et de contentieux", 'Costs of legal deeds and litigation', 'EXPENSE', 'OPERATING', { parent: '632' }),
+  account('6328', 'Divers frais', 'Sundry fees', 'EXPENSE', 'OPERATING', { parent: '632' }),
   account('64', 'Impôts et taxes', 'Taxes and duties', 'EXPENSE', 'TAXES'),
   account('641', 'Impôts et taxes directs', 'Direct taxes and duties', 'EXPENSE', 'TAXES', { parent: '64' }),
+  account('6412', 'Patentes, licences et taxes annexes', 'Business licence (patente), licences and related taxes', 'EXPENSE', 'TAXES', { parent: '641' }),
+  account('646', "Droits d'enregistrement", 'Registration duties', 'EXPENSE', 'TAXES', { parent: '64' }),
+  account('6461', 'Droits de mutation', 'Transfer duties', 'EXPENSE', 'TAXES', { parent: '646' }),
+  account('6462', 'Droits de timbre', 'Stamp duties', 'EXPENSE', 'TAXES', { parent: '646' }),
+  account('6468', 'Autres droits', 'Other registration duties', 'EXPENSE', 'TAXES', { parent: '646' }),
   account('65', 'Autres charges', 'Other expenses', 'EXPENSE', 'OPERATING'),
   account('656', 'Perte de change sur créances et dettes commerciales', 'Exchange losses on trade receivables and payables', 'EXPENSE', 'OPERATING', { parent: '65', role: 'fx.loss.trade' }),
   account('658', 'Charges diverses', 'Sundry expenses', 'EXPENSE', 'OPERATING', { parent: '65' }),
@@ -272,8 +281,73 @@ export const SYSCOHADA_SMT: ChartTemplate = {
   accounts: NORMAL_ACCOUNTS.filter((item) => !NOT_IN_SMT.has(item.code)),
 };
 
+/**
+ * The costs owners often pay before a business opens (ADR 0143). SYSCOHADA
+ * révisé no longer keeps set-up costs as an asset: each is an expense by
+ * its nature when it is paid. Equipment is an asset. A first stock goes to
+ * purchases, as under the periodic method, and not to 311: the Stock
+ * product keeps that balance with its quantities.
+ */
+const CM_STARTING_COSTS = [
+  {
+    key: 'registration',
+    name: localizedText(
+      'Registration and stamp duties',
+      "Droits d'enregistrement et de timbre",
+    ),
+    hint: localizedText(
+      'Registering the statutes, stamps',
+      'Enregistrement des statuts, timbres',
+    ),
+    accountCode: '6468',
+  },
+  {
+    key: 'legal',
+    name: localizedText(
+      'Notary and legal fees',
+      'Frais de notaire et honoraires',
+    ),
+    hint: localizedText(
+      'Notary, lawyer, accountant',
+      'Notaire, avocat, expert-comptable',
+    ),
+    accountCode: '6324',
+  },
+  {
+    key: 'licences',
+    name: localizedText('Business licence (patente)', 'Patente et licences'),
+    hint: localizedText(
+      'The patente and other licences',
+      'La patente et les autres licences',
+    ),
+    accountCode: '6412',
+  },
+  {
+    key: 'equipment',
+    name: localizedText('Equipment and furniture', 'Matériel et mobilier'),
+    hint: localizedText(
+      'Bought for the business, to keep',
+      "Acheté pour l'entreprise, pour durer",
+    ),
+    accountCode: '244',
+  },
+  {
+    key: 'stock',
+    name: localizedText(
+      'First stock of goods',
+      'Premier stock de marchandises',
+    ),
+    hint: localizedText(
+      'Goods bought to resell',
+      'Marchandises achetées pour être revendues',
+    ),
+    accountCode: '6011',
+  },
+];
+
 export const CM_CHART: PackChart = {
   templates: [SYSCOHADA_NORMAL, SYSCOHADA_SMT],
+  startingCosts: CM_STARTING_COSTS,
   // A SYSCOHADA code starts with its class digit and has at least two digits.
   codePattern: /^[1-9]\d+$/,
   revaluation: {
