@@ -643,10 +643,34 @@ export const createChartOfAccounts = (
       );
     });
 
-  // Written after its failure-path tests (ADR 0145): not there yet.
-  const rolesMissing: ChartOfAccountsService['missingRoles'] = async () => {
-    throw new Error('missingRoles is not written yet (ADR 0145)');
-  };
+  const rolesMissing: ChartOfAccountsService['missingRoles'] = (input) =>
+    within(input, CHART_PERMISSIONS.view, async () => {
+      const profile = await profiles.current();
+      const held = new Set(
+        (await accounts.list())
+          .filter((account) => account.status === 'ACTIVE')
+          .flatMap((account) =>
+            account.systemRole === null ? [] : [account.systemRole],
+          ),
+      );
+      // Core's first, then each product's in the order asked, each once.
+      const wanted = new Set<SystemRole>();
+      for (const owner of ['core', ...input.products])
+        for (const role of profile.productRoles[owner] ?? [])
+          if (!held.has(role)) wanted.add(role);
+      return [...wanted].map((role) => {
+        const example = profile.template.accounts.find(
+          (account) => account.systemRole === role,
+        );
+        return {
+          role,
+          template:
+            example === undefined
+              ? null
+              : { code: example.code, name: example.name },
+        };
+      });
+    });
 
   return {
     listAccounts,

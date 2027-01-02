@@ -3,9 +3,11 @@ import {
   CORE_AUTH_ROUTES,
   CORE_BUSINESS_ROUTES,
   CORE_ME_ROUTES,
+  CORE_ACCOUNT_ROUTES,
   CORE_ONBOARDING_ROUTES,
   GATEWAY_FORWARD_SCOPE,
   booksSetUp,
+  chartImportPreview,
   businessStarted,
   businessView,
   myBusinesses,
@@ -19,6 +21,7 @@ import { AE_BOOK, CM_BOOK } from '@hk/core/billing/domain';
 import { giveFakePasskey } from '@hk/core/identity/application';
 import { IDENTITY_ERRORS } from '@hk/core/identity/domain';
 import { ONBOARDING_ERRORS } from '@hk/core/onboarding/domain';
+import { cmPack } from '@hk/country-packs/cm';
 import { TENANCY_ERRORS } from '@hk/core/tenancy/domain';
 import { postgresTestUrl } from '@hk/platform/testing';
 import request from 'supertest';
@@ -382,6 +385,75 @@ describeWithPostgres('setting a business up', () => {
       (await books(userId, scope, { from: 'template' })).body,
     );
     expect(last.progress.complete).toBe(true);
+  });
+
+  /**
+   * A chart file holding only the accounts of Cameroon's template that play
+   * core's roles: enough for the books, not for Sales (ADR 0145).
+   */
+  const coreOnlyCsv = () => {
+    const core = new Set(cmPack.chart.requiredRoles['core'] ?? []);
+    const rows = (cmPack.chart.templates[0]?.accounts ?? [])
+      .filter(
+        (account) =>
+          account.systemRole !== undefined && core.has(account.systemRole),
+      )
+      .map((account) =>
+        [
+          account.code,
+          account.name.en.replaceAll(',', ' '),
+          account.name.fr.replaceAll(',', ' '),
+          account.type,
+          account.subtype,
+          account.systemRole,
+        ].join(','),
+      );
+    return ['code,name_en,name_fr,type,subtype,role', ...rows].join('\n');
+  };
+
+  it('refuses products whose accounts an imported chart lacks (ADR 0145)', async () => {
+    const userId = await person();
+    const scope = await opened(userId);
+    const made = await books(userId, scope, {
+      from: 'import',
+      csv: coreOnlyCsv(),
+    });
+    expect(made.status).toBe(200);
+    const refused = await choose(userId, scope, ['sales']);
+    expect(refused.status).toBe(422);
+    expect(refused.body.code).toBe(ONBOARDING_ERRORS.CHART_ROLES_MISSING);
+    expect((await progressOf(userId, scope)).next).toBe('products');
+
+    const missing = await send(
+      userId,
+      scope,
+      'get',
+      `${CORE_ACCOUNT_ROUTES.missingRoles}?products=sales`,
+      undefined,
+      ['accounts:view'],
+    );
+    expect(missing.status).toBe(200);
+    expect(
+      missing.body.roles.map((one: { role: string }) => one.role),
+    ).toContain('ar.trade');
+  });
+
+  it('asks an import for the accounts of products chosen first (ADR 0146)', async () => {
+    const userId = await person();
+    const scope = await opened(userId);
+    expect((await choose(userId, scope, ['sales'])).status).toBe(200);
+    const preview = await send(
+      userId,
+      scope,
+      'post',
+      CORE_ACCOUNT_ROUTES.importPreview,
+      { csv: coreOnlyCsv() },
+      ['accounts:create'],
+    );
+    expect(preview.status).toBe(200);
+    expect(chartImportPreview.parse(preview.body).unmappedRoles).toContain(
+      'ar.trade',
+    );
   });
 
   it('refuses a chart file that is not one, and leaves the books to do', async () => {

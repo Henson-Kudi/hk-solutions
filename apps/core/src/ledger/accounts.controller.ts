@@ -9,6 +9,8 @@ import {
   changeAccountRequest,
   chartImportPreview,
   listAccountsQuery,
+  missingRolesQuery,
+  missingRolesView,
   previewChartImportRequest,
   roleAssigned,
   type AccountAdded,
@@ -20,6 +22,8 @@ import {
   type ChangeAccountRequest,
   type ChartImportPreview,
   type ListAccountsQuery,
+  type MissingRolesQuery,
+  type MissingRolesView,
   type PreviewChartImportRequest,
   type RoleAssigned,
 } from '@hk/contracts/core-api';
@@ -193,6 +197,20 @@ export class AccountsController {
         accountId: body.accountId,
       }),
     );
+  }
+
+  @Get(CORE_ACCOUNT_ROUTES.missingRoles)
+  @RequirePermission('accounts:view')
+  async missingRoles(
+    @CurrentPrincipal() user: UserPrincipal,
+    @Query(new ZodValidationPipe(missingRolesQuery)) query: MissingRolesQuery,
+  ): Promise<MissingRolesView> {
+    return missingRolesView.parse({
+      roles: await this.core.chart.missingRoles({
+        ...(await inBusiness(this.core, user)),
+        products: query.products,
+      }),
+    });
   }
 
   @Post(CORE_ACCOUNT_ROUTES.importPreview)
