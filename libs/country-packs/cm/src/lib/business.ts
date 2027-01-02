@@ -79,6 +79,7 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
   {
     key: 'ei',
     name: localizedText('Sole proprietorship', 'Entreprise individuelle'),
+    ownership: 'sole',
   },
   {
     key: 'sarl',
@@ -86,10 +87,12 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
       'Private limited company (SARL)',
       'Société à responsabilité limitée (SARL)',
     ),
+    ownership: 'company',
   },
   {
     key: 'sa',
     name: localizedText('Public limited company (SA)', 'Société anonyme (SA)'),
+    ownership: 'company',
   },
   {
     key: 'sas',
@@ -97,6 +100,7 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
       'Simplified joint-stock company (SAS)',
       'Société par actions simplifiée (SAS)',
     ),
+    ownership: 'company',
   },
   {
     key: 'snc',
@@ -104,6 +108,7 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
       'General partnership (SNC)',
       'Société en nom collectif (SNC)',
     ),
+    ownership: 'company',
   },
   {
     key: 'scs',
@@ -111,6 +116,7 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
       'Limited partnership (SCS)',
       'Société en commandite simple (SCS)',
     ),
+    ownership: 'company',
   },
   {
     key: 'gie',
@@ -118,14 +124,17 @@ export const CM_LEGAL_FORMS: readonly LegalForm[] = [
       'Economic interest group (GIE)',
       "Groupement d'intérêt économique (GIE)",
     ),
+    ownership: 'company',
   },
   {
     key: 'cooperative',
     name: localizedText('Cooperative society', 'Société coopérative'),
+    ownership: 'company',
   },
   {
     key: 'association',
     name: localizedText('Association', 'Association'),
+    ownership: 'company',
   },
 ];
 

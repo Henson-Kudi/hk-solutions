@@ -99,6 +99,45 @@ describe('the ledger’s profile, from the country pack', () => {
     expect(profile.revaluation).toBeUndefined();
   });
 
+  describe('who owns the business (ADR 0142)', () => {
+    const withForms = (legalForm?: string) =>
+      createPackLedgerProfiles({
+        business: {
+          current: async () => ({
+            country: 'XX',
+            currency: 'XTS',
+            ...(legalForm === undefined ? {} : { legalForm }),
+          }),
+        },
+        packs: {
+          find: () =>
+            ok({
+              postingRules: { rules: TEST_POSTING_RULES },
+              business: {
+                legalForms: [
+                  { key: 'sole_trader', ownership: 'sole' as const },
+                  { key: 'company', ownership: 'company' as const },
+                ],
+              },
+            }),
+        },
+      }).current();
+
+    it('is what the pack says of the business’s legal form', async () => {
+      expect((await withForms('sole_trader')).ownership).toBe('sole');
+      expect((await withForms('company')).ownership).toBe('company');
+    });
+
+    it('is left out for a form the pack does not know, or no form', async () => {
+      expect((await withForms('guild')).ownership).toBeUndefined();
+      expect((await withForms()).ownership).toBeUndefined();
+      expect(
+        (await profilesFor({ country: 'XX', currency: 'XTS' }).current())
+          .ownership,
+      ).toBeUndefined();
+    });
+  });
+
   it('rejects, as the registry does, for a country that is not served', async () => {
     expect(
       await codeOf(() =>

@@ -168,6 +168,9 @@ describe('cm pack', () => {
 describe('cm chart of accounts', () => {
   // The table an accountant reviews: which account holds each role.
   const EXPECTED_ROLES = {
+    'equity.capital': '101',
+    'equity.owner_capital': '103',
+    'equity.owner_account': '104',
     'equity.retained_earnings': '121',
     'equity.current_year_result': '131',
     'inter_branch.clearing': '185',
@@ -181,6 +184,7 @@ describe('cm chart of accounts', () => {
     'fx.unrealised.gain.payables': '4793',
     'fx.loss.provision': '4991',
     customer_advances: '4191',
+    'shareholders.current_account': '4621',
     'vat.output': '4431',
     'vat.payable': '4441',
     'vat.credit': '4449',
@@ -238,8 +242,8 @@ describe('cm chart of accounts', () => {
     for (const account of SYSCOHADA_SMT.accounts) {
       expect(normal.get(account.code)).toBe(account);
     }
-    expect(SYSCOHADA_NORMAL.accounts).toHaveLength(114);
-    expect(SYSCOHADA_SMT.accounts).toHaveLength(97);
+    expect(SYSCOHADA_NORMAL.accounts).toHaveLength(116);
+    expect(SYSCOHADA_SMT.accounts).toHaveLength(100);
   });
 
   it.each([SYSCOHADA_NORMAL, SYSCOHADA_SMT])(

@@ -137,7 +137,18 @@ export interface LegalForm {
   /** Stable key stored on the business: "sarl", "llc". */
   readonly key: string;
   readonly name: LocalizedText;
+  /**
+   * Who owns a business of this form: one person, or a company or other
+   * entity of several (ADR 0142). It says which accounts the owners'
+   * money goes to: SYSCOHADA 103 and 104 for an individual enterprise,
+   * 101 and 462 for any other entity.
+   */
+  readonly ownership: LegalFormOwnership;
 }
+
+/** Who owns a business of a legal form (ADR 0142). */
+export const LEGAL_FORM_OWNERSHIPS = ['sole', 'company'] as const;
+export type LegalFormOwnership = (typeof LEGAL_FORM_OWNERSHIPS)[number];
 
 export interface FieldDef {
   /** Stable key the value is stored under: "niu", "trn", "emirate". */

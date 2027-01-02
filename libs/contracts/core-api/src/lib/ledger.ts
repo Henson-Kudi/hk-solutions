@@ -9,7 +9,7 @@ import { z } from 'zod';
  * from its events, not from here.
  *
  * Journals and periods come with the Accounting product; opening balances
- * with every business.
+ * and the starting money with every business.
  */
 export const LEDGER_PREFIX = '/ledger';
 
@@ -40,6 +40,12 @@ export const CORE_LEDGER_ROUTES = {
    * replaces them. `accounts:opening_balances`.
    */
   openingBalances: '/ledger/opening-balances',
+  /**
+   * GET: the money the owners put in and the costs they paid, as it stands,
+   * or null. `accounts:view`. POST: records it, or replaces it once (ADR
+   * 0142). `accounts:opening_balances`.
+   */
+  startingMoney: '/ledger/starting-money',
   /** GET: the events that could not be posted. `journals:view`. */
   exceptions: '/ledger/exceptions',
   /** POST: tries one again, its cause put right. `journals:create`. */
@@ -166,6 +172,30 @@ export const postOpeningBalancesRequest = z.strictObject({
 export type PostOpeningBalancesRequest = z.infer<
   typeof postOpeningBalancesRequest
 >;
+
+export const postStartingMoneyRequest = z.strictObject({
+  /** The day the money came in: not after today. */
+  date,
+  /** The money the owners put in, and the cash, bank or wallet it went to. */
+  capital: z
+    .array(z.strictObject({ accountId: id, branchId: id, amount }))
+    .max(1000),
+  /** The costs the owners paid themselves, and what each was for. */
+  costs: z
+    .array(
+      z.strictObject({
+        accountId: id,
+        branchId: id,
+        amount,
+        /** What it was: "Notary's fees". */
+        memo: text(500).optional(),
+      }),
+    )
+    .max(1000),
+  /** The journal this replaces, as it was read. Null for none. */
+  replaces: id.nullable(),
+});
+export type PostStartingMoneyRequest = z.infer<typeof postStartingMoneyRequest>;
 
 export const journalView = z.object({
   id,
@@ -296,6 +326,27 @@ export const openingBalancesPosted = z.object({
   replayed: z.boolean(),
 });
 export type OpeningBalancesPosted = z.infer<typeof openingBalancesPosted>;
+
+const starting = {
+  journal: journalView,
+  /** How many times it has been replaced. */
+  replacements: z.number().int(),
+  mayReplace: z.boolean(),
+};
+
+export const startingMoneyView = z.object({
+  startingMoney: z.object(starting).nullable(),
+});
+export type StartingMoneyView = z.infer<typeof startingMoneyView>;
+
+export const startingMoneyPosted = z.object({
+  ...starting,
+  /** The journal that undid the one replaced, or null. */
+  reversal: journalView.nullable(),
+  /** These same figures stood already: nothing was posted. */
+  replayed: z.boolean(),
+});
+export type StartingMoneyPosted = z.infer<typeof startingMoneyPosted>;
 
 export const postingExceptionView = z.object({
   id,

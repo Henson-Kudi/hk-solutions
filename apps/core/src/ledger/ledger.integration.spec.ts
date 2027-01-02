@@ -14,6 +14,8 @@ import {
   journalView,
   openingBalancesPosted,
   openingBalancesView,
+  startingMoneyPosted,
+  startingMoneyView,
   periodList,
   postingExceptionList,
   profitAndLossView,
@@ -467,6 +469,100 @@ describeWithPostgres('the books', () => {
     expect(
       openingBalancesView.parse(stands.body).opening?.journal.lines[0]?.debit,
     ).toBe('6000');
+  });
+
+  it('records a company’s starting money on 101 and 4621, then replaces it once (ADR 0142)', async () => {
+    const none = await send('get', ROUTES.startingMoney);
+    expect(startingMoneyView.parse(none.body).startingMoney).toBeNull();
+    const starting = (amount: string, replaces: string | null) => ({
+      date: periods[0]?.startDate,
+      capital: [{ accountId: account('571'), branchId: main, amount }],
+      // The first month's rent, paid by a shareholder.
+      costs: [
+        {
+          accountId: account('622'),
+          branchId: main,
+          amount: '150000',
+          memo: 'Rent',
+        },
+      ],
+      replaces,
+    });
+    const first = await send(
+      'post',
+      ROUTES.startingMoney,
+      starting('500000', null),
+    );
+    expect(first.status).toBe(201);
+    const posted = startingMoneyPosted.parse(first.body);
+    expect(posted).toMatchObject({
+      replacements: 0,
+      mayReplace: true,
+      reversal: null,
+      replayed: false,
+    });
+    // A SARL is a company: its capital is 101, and what it owes for the rent is 4621.
+    expect(
+      posted.journal.lines.map((one) => [one.accountId, one.debit, one.credit]),
+    ).toEqual([
+      [account('571'), '500000', '0'],
+      [account('101'), '0', '500000'],
+      [account('622'), '150000', '0'],
+      [account('4621'), '0', '150000'],
+    ]);
+
+    const blind = await send(
+      'post',
+      ROUTES.startingMoney,
+      starting('600000', null),
+    );
+    expect(blind.status).toBe(409);
+    expect(blind.body.code).toBe(LEDGER_ERRORS.STARTING_MONEY_EXISTS);
+
+    const second = await send(
+      'post',
+      ROUTES.startingMoney,
+      starting('600000', posted.journal.id),
+    );
+    expect(startingMoneyPosted.parse(second.body)).toMatchObject({
+      replacements: 1,
+      mayReplace: false,
+      reversal: { reversalOf: posted.journal.id },
+    });
+    const third = await send(
+      'post',
+      ROUTES.startingMoney,
+      starting('700000', startingMoneyPosted.parse(second.body).journal.id),
+    );
+    expect(third.status).toBe(409);
+    expect(third.body.code).toBe(LEDGER_ERRORS.STARTING_MONEY_NOT_REPLACEABLE);
+    const stands = await send('get', ROUTES.startingMoney);
+    expect(
+      startingMoneyView.parse(stands.body).startingMoney?.journal.lines[0]
+        ?.debit,
+    ).toBe('600000');
+  });
+
+  it('refuses starting money without the permission, and money dated after today', async () => {
+    const body = {
+      date: periods[0]?.startDate,
+      capital: [{ accountId: account('571'), branchId: main, amount: '1000' }],
+      costs: [],
+      replaces: null,
+    };
+    const denied = await send('post', ROUTES.startingMoney, body, {
+      permissions: ['accounts:view', 'journals:create'],
+    });
+    expect(denied.status).toBe(403);
+    const later = await send('post', ROUTES.startingMoney, {
+      ...body,
+      date: '2999-01-01',
+    });
+    expect(later.status).toBe(422);
+    expect(later.body).toMatchObject({
+      code: LEDGER_ERRORS.STARTING_MONEY_INVALID,
+    });
+    expect(await journals()).toBe(0);
   });
 
   it('lists what could not be posted, and tries it again', async () => {
