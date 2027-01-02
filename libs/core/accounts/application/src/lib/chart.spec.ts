@@ -148,8 +148,29 @@ describe('a first chart', () => {
       actor: accountant,
       csv,
     });
+    const row = (
+      code: string,
+      en: string,
+      fr: string,
+      parentCode: string | null,
+      role: string | null,
+      isPostable: boolean,
+    ) => ({
+      code,
+      name: { en, fr },
+      type: 'ASSET',
+      parentCode,
+      role,
+      isPostable,
+    });
     expect(preview).toEqual({
       accounts: 3,
+      // What a person chooses from to map a role, in the file's order.
+      rows: [
+        row('1', 'Assets', 'Actifs', null, null, false),
+        row('101', 'Till', 'Caisse', '1', 'cash.main', true),
+        row('12', 'Receivables', 'Clients', '1', null, true),
+      ],
       unmappedRoles: ['ar.trade'],
       // The template uses code 12 for receivables.
       suggestedMapping: { 'ar.trade': '12' },

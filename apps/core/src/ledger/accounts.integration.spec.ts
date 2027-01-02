@@ -451,6 +451,10 @@ describeWithPostgres('the chart of accounts', () => {
     expect(answer.status).toBe(200);
     const preview = chartImportPreview.parse(answer.body);
     expect(preview.accounts).toBe(2);
+    expect(preview.rows.map((row) => [row.code, row.name.fr])).toEqual([
+      ['411', 'Clients'],
+      ['521', 'Banque'],
+    ]);
     expect(preview.unmappedRoles).not.toContain('ar.trade');
     expect(await chart('?includeArchived=true')).toEqual(before);
 
