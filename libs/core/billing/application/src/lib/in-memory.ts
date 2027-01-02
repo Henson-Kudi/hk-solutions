@@ -1,5 +1,6 @@
 import {
   TAX_STANDING_ERRORS,
+  type CountryProducts,
   type PriceBook,
   type TaxStanding,
   type UsageCounts,
@@ -406,9 +407,12 @@ export const createInMemoryBillingStore = (): InMemoryBillingStore => {
 export const createFixedBusinessProfiles = (
   businesses: Readonly<Record<string, BusinessProfile>>,
   currencies: Readonly<Record<string, readonly string[]>>,
+  /** What each country's pack offers (ADR 0144): none when left out. */
+  products: Readonly<Record<string, CountryProducts>> = {},
 ): BusinessProfiles => ({
   profileOf: async (scope) => businesses[keyOf(scope)] ?? null,
   currenciesOf: async (country) => currencies[country] ?? [],
+  productsOf: async (country) => products[country] ?? {},
 });
 
 /** What a business uses FOR TESTS: set it as the test goes. */

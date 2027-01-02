@@ -2,6 +2,7 @@ import type { ProductKey } from '@hk/contracts/product-manifest';
 import type {
   BillingCycle,
   Charge,
+  CountryProducts,
   ChargeStatus,
   PriceBook,
   Quote,
@@ -138,6 +139,11 @@ export interface BusinessProfiles {
   profileOf(scope: BusinessScope): Promise<BusinessProfile | null>;
   /** The currencies a country's businesses keep their books in: ["XAF"]. Empty for a country HK does not serve. */
   currenciesOf(country: string): Promise<readonly string[]>;
+  /**
+   * The products a country's pack offers, AVAILABLE or BETA (ADR 0144).
+   * Empty for a country HK does not serve.
+   */
+  productsOf(country: string): Promise<CountryProducts>;
 }
 
 /** What a business uses of each meter now. On the server, each product counts its own. */

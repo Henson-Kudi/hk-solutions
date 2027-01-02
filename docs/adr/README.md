@@ -148,6 +148,7 @@ these before proposing a change to how the repo is structured.
 | [0141](./0141-registration-numbers-across-accounts.md)                      | Registration numbers held in several accounts, for staff                        | Accepted                           |
 | [0142](./0142-starting-money.md)                                            | A new business’s starting money                                                 | Accepted                           |
 | [0143](./0143-first-costs-per-country.md)                                   | The first costs a country's pack offers                                         | Accepted                           |
+| [0144](./0144-what-a-business-is-offered.md)                                | What a business is offered                                                      | Accepted                           |
 
 ## Adding one
 
