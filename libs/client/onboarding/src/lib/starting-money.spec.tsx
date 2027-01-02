@@ -175,10 +175,9 @@ const amounts = () => screen.getAllByRole('textbox', { name: /Amount/ });
 const whats = () => screen.getAllByRole('button', { name: /What it was for/ });
 
 describe('your starting money', () => {
-  it('records capital split over two accounts and the costs the owners paid', async () => {
+  it('records capital split over two accounts, the owners’ capital on the other side', async () => {
     const { ledger, onContinue } = step();
     await screen.findByRole('heading', { name: 'Capital brought in' });
-
     await pick(nth(paidInto(), 0), 'Account 521');
     await userEvent.type(nth(amounts(), 0), '400000');
     await userEvent.click(
@@ -186,22 +185,7 @@ describe('your starting money', () => {
     );
     await pick(nth(paidInto(), 1), 'Account 571');
     await userEvent.type(nth(amounts(), 1), '100000');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Add a cost' }));
-    await pick(nth(whats(), 0), 'Notary and legal fees');
-    await userEvent.type(nth(amounts(), 2), '85000');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a cost' }));
-    await pick(nth(whats(), 1), 'Something else');
-    await userEvent.type(nth(amounts(), 3), '12000');
-    await userEvent.type(
-      screen.getByRole('combobox', { name: /Account/ }),
-      '6328',
-    );
-    await userEvent.click(await screen.findByRole('option', { name: /6328/ }));
-
-    // The preview balances each side.
     expect(screen.getByText('The owners’ capital')).toBeTruthy();
-    expect(screen.getByText('Owed back to the owners')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(onContinue).toHaveBeenCalled());
@@ -212,6 +196,37 @@ describe('your starting money', () => {
           { accountId: byCode('521').id, branchId: BRANCH, amount: '400000' },
           { accountId: byCode('571').id, branchId: BRANCH, amount: '100000' },
         ],
+        costs: [],
+        replaces: null,
+      },
+    ]);
+  });
+
+  it('records the costs the owners paid, by kind or on an account picked', async () => {
+    const { ledger, onContinue } = step();
+    await screen.findByRole('heading', { name: 'Capital brought in' });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove capital line 1' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add a cost' }));
+    await pick(nth(whats(), 0), 'Notary and legal fees');
+    await userEvent.type(nth(amounts(), 0), '85000');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a cost' }));
+    await pick(nth(whats(), 1), 'Something else');
+    await userEvent.type(nth(amounts(), 1), '12000');
+    await userEvent.type(
+      screen.getByRole('combobox', { name: /Account/ }),
+      '6328',
+    );
+    await userEvent.click(await screen.findByRole('option', { name: /6328/ }));
+    expect(screen.getByText('Owed back to the owners')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(onContinue).toHaveBeenCalled());
+    expect(ledger.posted).toEqual([
+      {
+        date: TODAY,
+        capital: [],
         costs: [
           {
             accountId: byCode('6324').id,

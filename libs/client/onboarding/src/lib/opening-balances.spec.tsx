@@ -250,44 +250,67 @@ function step(
 }
 
 const box = (name: RegExp | string) => screen.getByRole('textbox', { name });
+const nthBox = (name: RegExp, index: number): HTMLElement => {
+  const found = screen.getAllByRole('textbox', { name })[index];
+  if (found === undefined) throw new Error(`no box ${index}`);
+  return found;
+};
+const keptText = () =>
+  screen
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.includes('Profit kept'))?.textContent;
 
 describe('your opening balances', () => {
-  it('records money, stock, a loan, capital and the year so far, the rest kept', async () => {
+  it('records money, stock and a loan, the rest kept, the day after the last', async () => {
     const { ledger, onContinue } = step();
     await screen.findByRole('heading', { name: 'Your money' });
     expect(screen.getByText('HK starts on 1 March 2027.')).toBeTruthy();
-
     await userEvent.type(box('Account 521'), '800000');
     // One stock account: a new line names it already.
     await userEvent.click(screen.getByRole('button', { name: 'Add stock' }));
-    await userEvent.type(
-      screen.getAllByRole('textbox', { name: /Amount/ })[0] as HTMLElement,
-      '300000',
-    );
+    await userEvent.type(nthBox(/Amount/, 0), '300000');
     await userEvent.click(screen.getByRole('button', { name: 'Add a loan' }));
-    await userEvent.type(
-      screen.getAllByRole('textbox', { name: /Amount/ })[1] as HTMLElement,
-      '500000',
-    );
-    await userEvent.type(
-      screen.getAllByRole('textbox', { name: /Amount/ })[2] as HTMLElement,
-      '100000',
-    );
-    await userEvent.type(box(/Sales so far/), '900000');
-    await userEvent.type(box(/Costs so far/), '600000');
-    const kept = screen
-      .getAllByRole('listitem')
-      .find((item) => item.textContent?.includes('Profit kept'));
-    expect(kept?.textContent).toMatch(/200[\s\u202f\u00a0,.]?000/u);
+    await userEvent.type(nthBox(/Amount/, 1), '500000');
+    // Own 1,100,000; owe 500,000: 600,000 kept.
+    expect(keptText()).toMatch(/600[\s\u202f\u00a0,.]?000/u);
 
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(onContinue).toHaveBeenCalled());
-    expect(ledger.openingsPosted).toHaveLength(1);
-    expect(ledger.openingsPosted[0]).toMatchObject({
-      asOf: '2027-03-01',
-      difference: { accountId: byCode('121').id },
+    const line = (code: string, debit: string, credit: string) => ({
+      accountId: byCode(code).id,
+      branchId: BRANCH,
+      debit,
+      credit,
     });
-    expect(ledger.openingsPosted[0]?.lines).toHaveLength(6);
+    expect(ledger.openingsPosted).toEqual([
+      {
+        asOf: '2027-03-01',
+        lines: [
+          line('521', '800000', '0'),
+          line('311', '300000', '0'),
+          line('162', '0', '500000'),
+        ],
+        difference: { accountId: byCode('121').id, branchId: BRANCH },
+        replaces: null,
+      },
+    ]);
+  });
+
+  it('records the capital and the year so far, the profit shown apart', async () => {
+    const { ledger, onContinue } = step();
+    await screen.findByRole('heading', { name: 'Your money' });
+    await userEvent.type(box('Account 521'), '800000');
+    await userEvent.type(nthBox(/Amount/, 0), '100000');
+    await userEvent.type(box(/Sales so far/), '900000');
+    await userEvent.type(box(/Costs so far/), '600000');
+    // Own 800,000; owe 100,000; this year 300,000: 400,000 kept.
+    expect(keptText()).toMatch(/400[\s\u202f\u00a0,.]?000/u);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(onContinue).toHaveBeenCalled());
+    expect(ledger.openingsPosted[0]?.lines.map((l) => l.accountId)).toEqual(
+      ['521', '101', '701', '601'].map((code) => byCode(code).id),
+    );
   });
 
   it('hides the year so far when HK starts the year', async () => {
