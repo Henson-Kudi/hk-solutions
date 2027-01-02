@@ -115,7 +115,7 @@ describe('the web app', () => {
     await heading('First, secure your account');
   });
 
-  it('starts a business, then asks the role and sets the books up', async () => {
+  it('starts a business, asks the role, sets the books up, then asks where it starts', async () => {
     const { router, onboarding, core, user } = await renderApp({
       signedInAs: ADA,
       businesses: [],
@@ -142,10 +142,77 @@ describe('the web app', () => {
 
     await user.click(screen.getByRole('radio', { name: /I keep the books/ }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await heading('Ada Boutique');
-    expect(at(router)).toBe(`/b/${businessId}`);
+    await heading('Where are you starting from?');
+    expect(at(router)).toBe(`/b/${businessId}/setup/start`);
     expect(onboarding.books).toEqual([{ chart: { from: 'template' } }]);
     expect(core.held(businessId ?? '')?.access.homeFocus).toBe('accountant');
+  });
+
+  it('goes from the starting point to the money, and adds a wallet in Cameroon', async () => {
+    const { router, chart, user } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}/setup/start`,
+    });
+    await heading('Where are you starting from?');
+    await user.click(screen.getByRole('radio', { name: /A new business/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Where does your money go?');
+    expect(at(router)).toBe(`/b/${PORT_ID}/setup/money`);
+    expect(router.state.location.search).toBe('?from=new');
+    await user.click(
+      await screen.findByRole('button', { name: 'Add a wallet' }),
+    );
+    await user.click(screen.getByRole('button', { name: /Service/ }));
+    await user.click(
+      await screen.findByRole('option', { name: 'MTN Mobile Money' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('MTN Mobile Money');
+    // Cameroon's wallets sit beneath 552, the first taking it over.
+    expect(chart.added).toMatchObject([
+      { code: '5521', takesOverParent: true },
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await heading('Boutique du Port');
+    expect(at(router)).toBe(`/b/${PORT_ID}`);
+  });
+
+  it('offers a business in the UAE no wallet, and keeps its codes to four digits', async () => {
+    const { router, chart, user } = await renderApp({
+      signedInAs: ADA,
+      businesses: [
+        { ...ATELIER, business: { ...ATELIER.business, isOwner: true } },
+      ],
+      path: `/b/${ATELIER_ID}/setup/money?from=existing`,
+    });
+    await heading('Where does your money go?');
+    expect(screen.queryByRole('button', { name: 'Add a wallet' })).toBeNull();
+    await user.click(
+      await screen.findByRole('button', { name: 'Add a bank account' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /Bank and account/ }),
+      'Harbour Bank',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Harbour Bank');
+    expect(chart.added).toMatchObject([
+      { code: '1211', name: { en: 'Harbour Bank', fr: 'Harbour Bank' } },
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await heading('Where are you starting from?');
+    expect(at(router)).toBe(`/b/${ATELIER_ID}/setup/start`);
+    expect(router.state.location.search).toBe('?from=existing');
+  });
+
+  it('sends the money step without a starting point back to choose one', async () => {
+    const { router } = await renderApp({
+      signedInAs: ADA,
+      path: `/b/${PORT_ID}/setup/money`,
+    });
+    await heading('Where are you starting from?');
+    expect(at(router)).toBe(`/b/${PORT_ID}/setup/start`);
   });
 
   it('opens a business still in setup at its next step', async () => {

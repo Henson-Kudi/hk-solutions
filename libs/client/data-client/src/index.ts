@@ -29,6 +29,18 @@ export {
   type SecurityPort,
 } from './lib/core/security-port';
 export {
+  httpChart,
+  type ChartPort,
+  type RenameAccount,
+} from './lib/core/chart-port';
+export {
+  FakeChart,
+  fakeAccount,
+  fakeChartFromTemplate,
+  type FakeChartOptions,
+  type FakeTemplateAccount,
+} from './lib/core/fake-chart';
+export {
   httpOnboarding,
   type OnboardingPort,
 } from './lib/core/onboarding-port';

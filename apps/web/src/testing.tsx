@@ -1,7 +1,9 @@
 import { FakeAuth, SessionStore, type FakeAccount } from '@hk/client/auth';
 import {
+  FakeChart,
   FakeCore,
   FakeOnboarding,
+  fakeChartFromTemplate,
   FakeSecurity,
   type FakeBusiness,
   type FakeOnboardingOptions,
@@ -167,6 +169,17 @@ export async function renderApp(options: RenderAppOptions = {}) {
       backedUp: true,
     });
   const onboarding = new FakeOnboarding(core, options.onboarding);
+  // A business's chart is its country's first template, as core makes it.
+  const packs = [cmPack, aePack];
+  const chart = new FakeChart({
+    chartFor: (businessId) => {
+      const country = core.held(businessId)?.business.country;
+      const pack = packs.find((one) => one.code === country);
+      return pack === undefined
+        ? undefined
+        : fakeChartFromTemplate(pack.chart.templates[0]?.accounts ?? []);
+    },
+  });
   const storage = options.storage ?? memoryStorage();
   const router = createMemoryRouter(ROUTES, {
     initialEntries: [options.path ?? '/'],
@@ -174,11 +187,21 @@ export async function renderApp(options: RenderAppOptions = {}) {
   const user = userEvent.setup();
   render(
     <App
-      services={{ auth: store, core, security, onboarding, storage }}
+      services={{ auth: store, core, security, onboarding, chart, storage }}
       queryClient={createQueryClient()}
       router={router}
       locale={options.locale ?? 'en'}
     />,
   );
-  return { auth, store, core, security, onboarding, storage, router, user };
+  return {
+    auth,
+    store,
+    core,
+    security,
+    onboarding,
+    chart,
+    storage,
+    router,
+    user,
+  };
 }
