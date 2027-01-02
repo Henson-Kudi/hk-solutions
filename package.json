@@ -33,7 +33,7 @@
     "@formatjs/icu-messageformat-parser": "^3.5.24",
     "@hookform/resolvers": "^7.1.1",
     "@internationalized/date": "3.12.4",
-    "@nestjs/common": "^12.6.3",
+    "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
     "@opentelemetry/api": "^1.10.0",
